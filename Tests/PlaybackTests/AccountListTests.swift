@@ -300,6 +300,16 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// Nor is a second refusal, with YouTube's 200 on it, or a list that leads back to where it's been.
+    @Test(arguments: ["refused again", "round in a circle"]) func aRemovalThatDidntHappenSaysSo(_ way: String) async throws {
+        let youTube = youTube { path, _ in
+            path == "browse" ? Self.page([Self.row(way == "refused again" ? 1 : 2)], next: "next") : ["status": "STATUS_FAILED"]
+        }
+        await #expect(throws: AppFailure.self) { try await YouTubeAccount.setWatchLater(videoID: FeedVideo.sample(1).id, saved: false) }
+        #expect(youTube.calls.map(\.apiPath) == ["browse/edit_playlist", "browse", way == "refused again" ? "browse/edit_playlist" : "browse"])
+        leaveYouTube()
+    }
+
     /// No network, or another account by now: paging the list wouldn't do better, or would do it to theirs.
     @Test func onlyARefusalPagesTheList() async throws {
         let youTube = youTube { _, _ in throw URLError(.notConnectedToInternet) }

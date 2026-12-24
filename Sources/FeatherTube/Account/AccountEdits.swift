@@ -44,12 +44,14 @@ extension YouTubeAccount {
             try PremiumSession.check(epoch)
             let (entry, page) = try await client.ask("browse", payload, as: .change) { (entryID(of: videoID, in: $0), AccountList.parse($0)) }
             if let entry {
-                try await client.ask("browse/edit_playlist", ["playlistId": "WL", "actions": [["action": "ACTION_REMOVE_VIDEO", "setVideoId": entry]]], as: .change) { _ in }
+                guard try await edit(["playlistId": "WL", "actions": [["action": "ACTION_REMOVE_VIDEO", "setVideoId": entry]]]) else { break }
                 return
             }
             // Listed without an ID of its own, or in a form the reader doesn't know: YouTube refused, and it's still there.
             guard page.recognized, !page.videos.contains(where: { $0.id == videoID }) else { break }
-            guard let next = page.continuation, visited.insert(next).inserted else { return }
+            guard let next = page.continuation else { return }
+            // Back at a page it has read: this isn't the list's end.
+            guard visited.insert(next).inserted else { break }
             payload = ["continuation": next]
         }
         throw AppFailure(message: "YouTube didn’t remove this video from Watch Later. Refresh the list and try again.")
