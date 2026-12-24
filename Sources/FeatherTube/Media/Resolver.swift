@@ -137,7 +137,7 @@ final class Resolver {
     func cancel() { if let process { Self.terminate(process) } }
 
     /// The bundled helper's version (from versions.json), so caches never outlive the helper that wrote them.
-    static let helperVersion: String = {
+    nonisolated static let helperVersion: String = {
         let urls = [Bundle.main.resourceURL?.appendingPathComponent("versions.json"),
                     URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/.tools/versions.json")].compactMap { $0 }
         for url in urls {
@@ -336,10 +336,13 @@ final class Resolver {
         ["cookies are no longer valid", "cookies have expired", "unable to log in", "not logged in"].contains(where: detail.lowercased().contains)
     }
 
+    /// Per helper version: the plugin enables a player cache that upstream doesn't version.
+    nonisolated static func helperCache(in caches: URL = AppFolders.caches) -> URL {
+        caches.appendingPathComponent("Resolver").appendingPathComponent(helperVersion)
+    }
+
     /// Options every helper run shares, one-shot or warm.
     static func sharedArguments(executable: URL) -> [String] {
-        // Per helper version: the plugin enables a player cache that upstream doesn't version.
-        let cache = AppFolders.caches.appendingPathComponent("Resolver").appendingPathComponent(helperVersion)
         var runtime: [String] = []
         let denoCandidates = [executable.deletingLastPathComponent().appendingPathComponent("deno"),
                               Bundle.main.resourceURL?.appendingPathComponent("deno"),
@@ -347,7 +350,7 @@ final class Resolver {
         if let bundledDeno = denoCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) {
             runtime = ["--js-runtimes", "deno:\(bundledDeno.path)"]
         }
-        return ["--cache-dir", cache.path, "--socket-timeout", "10", "--retries", "1"] + runtime
+        return ["--cache-dir", helperCache().path, "--socket-timeout", "10", "--retries", "1"] + runtime
     }
 
     static func playbackCacheKey(_ url: URL, height: Int, av1: Bool) -> String {

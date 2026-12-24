@@ -66,7 +66,7 @@ final class ApplicationLifecycle: NSObject, NSApplicationDelegate {
         #endif
     }
 
-    /// Caches of what has been removed from the app. Each is gone after the first launch.
+    /// Caches of what has been removed from the app, the helper's earlier versions among them. Each is gone after the first launch.
     nonisolated static func removeLeftovers(from caches: URL) {
         let leftovers = [
             "OpeningFragments-v1",   // "Preload subscription videos" (2026-11-14)
@@ -75,6 +75,10 @@ final class ApplicationLifecycle: NSObject, NSApplicationDelegate {
             "LocalHome",             // the suggestions' lists, kept in FreshPicks since
         ]
         for name in leftovers { try? FileManager.default.removeItem(at: caches.appendingPathComponent(name)) }
+        let helpers = Resolver.helperCache(in: caches).deletingLastPathComponent()
+        for version in (try? FileManager.default.contentsOfDirectory(atPath: helpers.path)) ?? [] where version != Resolver.helperVersion {
+            try? FileManager.default.removeItem(at: helpers.appendingPathComponent(version))
+        }
     }
 
     private func removeLegacySpotlightEntries() {
