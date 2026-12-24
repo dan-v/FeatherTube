@@ -91,6 +91,7 @@ struct GridCard: Equatable {
         avatar.cornerRadius = GridMetrics.metaLine / 2; avatar.masksToBounds = true; avatar.contentsGravity = .resizeAspectFill
         for layer in [picture, words, avatar, chip, more] { root.addSublayer(layer) }
     }
+    deinit { pictureLoad?.cancel(); avatarLoad?.cancel() }   // they ask until they're told to stop
 
     // MARK: Showing a video
 

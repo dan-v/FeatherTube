@@ -19,6 +19,9 @@ public enum CardArtwork {
         URL(string: "https://i.ytimg.com/vi/\(videoID)/hqdefault\(primary.map(isLiveFrame) == true ? "_live" : "").jpg")
     }
 
+    /// Whether an answer without a picture means there is none, rather than not just now. A 200 is one that couldn't be read.
+    public static func isGone(status: Int) -> Bool { (200..<500).contains(status) && ![408, 425, 429].contains(status) }
+
     /// What a picture view does when its load starts.
     public enum LoadStart: Equatable, Sendable {
         /// Its state already holds this picture.
