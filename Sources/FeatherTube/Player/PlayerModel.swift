@@ -532,8 +532,12 @@ final class PlayerModel {
 
     /// `patience`: how long to wait for the files' indexes.
     private func prepareMedia(_ stream: Stream, patience: TimeInterval) async throws -> PreparedMedia {
-        if audioOnly, let audio = stream.listeningAudio { return try await NativeMedia.audioOnlyItem(audio, duration: stream.duration) }
-        return try await NativeMedia.item(for: stream, adaptive: qualityOverride == nil, patience: patience)
+        let sound = audioOnly ? stream.listeningAudio : nil
+        let prepared = if let sound { try await NativeMedia.audioOnlyItem(sound, duration: stream.duration) }
+            else { try await NativeMedia.item(for: stream, adaptive: qualityOverride == nil, patience: patience) }
+        // Audio Only was switched while it was made: once more, as it's wanted now.
+        guard (audioOnly && stream.listeningAudio != nil) == (sound != nil) else { return try await prepareMedia(stream, patience: patience) }
+        return prepared
     }
 
     // MARK: A-B loop

@@ -168,6 +168,20 @@ import TubeCore
         model.stop()
     }
 
+    /// A pressed on the way in counts for the video that's coming, whatever has been made of it so far.
+    @Test(arguments: [true, false]) func audioOnlySwitchedWhileAVideoOpensIsWhatPlays(on: Bool) async throws {
+        let server = try await serve(), stream = try stream(server), model = PlayerModel.quiet { _ in stream }
+        model.setAudioOnly(!on)
+        server.set { $0.hanging = true }
+        model.openVideo(.sample(1))
+        await until({ server.count("sound") > 0 }, "it's being made")
+        model.setAudioOnly(on)
+        server.set { $0.hanging = false }
+        await until({ model.phase == .playing }, "it plays")
+        #expect(model.audioOnly == on && model.audioOnlyInstalled == on)
+        model.stop()
+    }
+
     /// Slow, but it answers: the first try gives up after two seconds, the second waits for it, and nothing is said.
     @Test func slowServersAreWaitedForTheSecondTime() async throws {
         let server = try await serve(), stream = try stream(server), network = FakeNetwork()
