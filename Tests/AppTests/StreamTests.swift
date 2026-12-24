@@ -106,6 +106,20 @@ import TubeCore
         await #expect { try await solver.solve(script, n: ["x"], sig: []) } throws: { ($0 as? Solver.Failure)?.reason == "stuck" }
     }
 
+    /// A busy Mac, or one that slept meanwhile, can hold a solve past its time: the solver is off until it ends, not for good.
+    @MainActor @Test func aLateSolveTurnsTheSolverOffUntilItEnds() async throws {
+        let ends = DispatchSemaphore(value: 0)
+        let solver = Solver(testJob: { _, n, _ in
+            if n == ["late"] { ends.wait() }
+            return Solver.Answer(solutions: .init(), seconds: 0.01)
+        })
+        await #expect { try await solver.solve(script, n: ["late"], sig: [], timeout: 0.05) } throws: { ($0 as? Solver.Failure)?.reason == "timeout" }
+        #expect(solver.stuck)
+        ends.signal()
+        await until({ !solver.stuck })
+        #expect(try await solver.solve(script, n: ["x"], sig: [], timeout: 10).seconds == 0.01)
+    }
+
     @Test func anAnswerInTimeIsTheAnswer() async throws {
         let solver = Solver(testJob: { _, _, _ in Solver.Answer(solutions: .init(), seconds: 0.01) })
         #expect(try await solver.solve(script, n: ["x"], sig: [], timeout: 10).seconds == 0.01 && !solver.stuck)

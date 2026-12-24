@@ -7,7 +7,8 @@ import TubeCore
 /// script (loaded from disk in about 0.05 s; a solve then takes a few milliseconds). The 1.3 s parse of a new player runs in a
 /// context of its own at utility priority (`preprocess`), so a click's solve never queues behind it.
 /// Anything the solver does that isn't an answer (an exception, an error result, an unsolved challenge, no answer within a few
-/// seconds) is a failure the caller treats as a miss; a solve that never returns leaves it off until the next launch.
+/// seconds) is a failure the caller treats as a miss. One past its time leaves the solver off until it ends; one that never does,
+/// until the next launch.
 final class Solver: @unchecked Sendable {
     static let shared = Solver()
     private let queue = DispatchQueue(label: "FeatherTube.NativePremium.solver", qos: .userInitiated)
@@ -15,8 +16,9 @@ final class Solver: @unchecked Sendable {
     private var jsc: JSValue?
     private var loaded: (script: URL, preprocessed: String)?
     private let lock = NSLock()
-    private var stuckFlag = false
-    var stuck: Bool { lock.withLock { stuckFlag } }
+    /// Solves past their deadline and still on the queue, where another would only wait behind them.
+    private var overdue = 0
+    var stuck: Bool { lock.withLock { overdue > 0 } }
 
     struct Answer: Sendable { let solutions: PlayerChallenge.Solutions; let seconds: Double }
     struct Failure: Error { let reason: String }
@@ -88,12 +90,15 @@ final class Solver: @unchecked Sendable {
         // Past the deadline the job is left to finish (or not) on the queue; nothing waits for it.
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Answer, Error>) in
             let once = ResumeOnce(continuation)
-            queue.async { once.resume(with: Result { try self.testJob?(script, n, sig) ?? self.solveNow(script, n: n, sig: sig) }) }
+            queue.async {
+                let inTime = once.resume(with: Result { try self.testJob?(script, n, sig) ?? self.solveNow(script, n: n, sig: sig) })
+                if !inTime { self.lock.withLock { self.overdue -= 1 } }
+            }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
-                // The queue is still busy with it, and JavaScriptCore can't be interrupted: no more solves this launch. Marked
+                // The queue is still busy with it, and JavaScriptCore can't be interrupted: no more solves until it ends. Counted
                 // before the caller hears of it, so what it checks next (`stuck`) already says so.
                 once.resume(with: .failure(Failure(reason: "timeout"))) {
-                    self.lock.withLock { self.stuckFlag = true }
+                    self.lock.withLock { self.overdue += 1 }
                     NativePremium.note("net.native_premium.solver_stuck")
                 }
             }
