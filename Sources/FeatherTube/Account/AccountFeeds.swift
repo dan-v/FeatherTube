@@ -3,11 +3,9 @@ import TubeCore
 
 /// The lists read as the account, or as nobody when signed out: one or a few requests each, instead of a helper process.
 extension YouTubeAccount {
-    /// Videos read so far, whether the response's layout was recognized (so an empty list is real), and
-    /// where the next page starts, for feeds that load more as you scroll.
+    /// Videos read so far, none when the list is truly empty, and where the next page starts, for feeds that load more as you scroll.
     struct Paged: Sendable {
         let videos: [FeedVideo]
-        let recognized: Bool
         let continuation: String?
         /// A playlist's title, owner and count, from its first page.
         var details: PlaylistDetails? = nil
@@ -45,18 +43,27 @@ extension YouTubeAccount {
         }
     }
 
+    /// A page in a form the reader doesn't know: neither an empty list nor the end of one.
+    private static let unfamiliar = AppFailure(message: "YouTube changed how it sends this list. Try refreshing.")
+
     private static func paged(_ path: String = "browse", first: [String: Any], limit: Int, pages: Int, reachingBack: Double? = nil, progress: Progress? = nil,
                               stopAfterVideos: Bool = false, details readDetails: (@Sendable ([String: Any]) -> PlaylistDetails?)? = nil,
                               parse: @escaping @Sendable ([String: Any]) -> BrowseFeed.Page) async throws -> Paged {
         let epoch = PremiumSession.generation
         var payload = first
         var usedTokens = Set((first["continuation"] as? String).map { [$0] } ?? [])
-        var videos: [FeedVideo] = [], seen = Set<String>(), recognized = false, next: String?, details: PlaylistDetails?
+        var videos: [FeedVideo] = [], seen = Set<String>(), next: String?, details: PlaylistDetails?
         for index in 0..<pages {
             try PremiumSession.check(epoch)
             let readsDetails = index == 0 ? readDetails : nil
             let page: BrowseFeed.Page, found: PlaylistDetails?
-            do { (page, found) = try await client.ask(path, payload) { (parse($0), readsDetails?($0)) } } catch {
+            do {
+                (page, found) = try await client.ask(path, payload) { (parse($0), readsDetails?($0)) }
+                guard page.recognized else {
+                    // A playlist that's private or gone has no title either.
+                    throw readsDetails != nil && found == nil ? AppFailure(message: "YouTube doesn’t show this playlist. It may be private or deleted.") : unfamiliar
+                }
+            } catch {
                 try Task.checkCancellation()
                 try PremiumSession.check(epoch)
                 // Home and Search show pages as they come: what's here stays, and scrolling asks for the rest again. Latest, which
@@ -64,7 +71,7 @@ extension YouTubeAccount {
                 guard progress != nil, !videos.isEmpty, !(error is SessionRejected || error is CancellationError) else { throw error }
                 break
             }
-            if index == 0 { recognized = page.recognized; details = found }
+            if index == 0 { details = found }
             videos += page.videos.filter { seen.insert($0.id).inserted }
             next = page.continuation.flatMap { usedTokens.insert($0).inserted ? $0 : nil }
             // A continuation may contain only hidden cards. Look past a few such pages
@@ -77,22 +84,18 @@ extension YouTubeAccount {
             payload = ["continuation": token]
         }
         let kept = reachingBack == nil ? limit : max(limit, FeedMerge.limit)
-        return Paged(videos: Array(videos.prefix(kept)), recognized: recognized, continuation: next, details: details)
+        return Paged(videos: Array(videos.prefix(kept)), continuation: next, details: details)
     }
 
-    /// The account's subscribed channels, nil when the page isn't in a form this reader knows.
-    static func subscriptions() async throws -> [Channel]? {
+    /// The account's subscribed channels, all of them: any that a part left out would be taken as unsubscribed.
+    static func subscriptions() async throws -> [Channel] {
         guard PremiumSession.read() != nil else { throw SessionRejected() }
         let epoch = PremiumSession.generation
         var found: [Channel] = [], payload: [String: Any] = ["browseId": "FEchannels"], seen = Set<String>()
-        for index in 0..<40 {
+        for _ in 0..<40 {
             try PremiumSession.check(epoch)
             let page = try await client.ask("browse", payload) { SubscriptionList.parse($0) }
-            // A later page in an unfamiliar form isn't the end of the list: the channels it named would be taken as unsubscribed.
-            guard page.recognized else {
-                if index == 0 { return nil }
-                throw AppFailure(message: "YouTube’s list of subscriptions stopped partway. Your current channel list was kept.")
-            }
+            guard page.recognized else { throw unfamiliar }
             found += page.channels.filter { seen.insert($0.id).inserted }
             guard let token = page.continuation else { return found }
             payload = ["continuation": token]

@@ -45,7 +45,7 @@ extension SharedStateTests {
         var shown: [Int] = []
         let found = try await YouTubeAccount.browseFeed("FEsubscriptions", limit: 12, progress: { shown.append($0.count) })
         #expect(found.videos.map(\.id) == (1...10).map { FeedVideo.sample($0).id }, "in order, each once")
-        #expect(found.recognized && found.continuation == "3" && shown == [4, 7], "three quarters is near enough; shown as they come")
+        #expect(found.continuation == "3" && shown == [4, 7], "three quarters is near enough; shown as they come")
         #expect(youTube.calls.map { $0.json["browseId"] as? String ?? $0.json["continuation"] as? String } == ["FEsubscriptions", "1", "2"])
         #expect(try await YouTubeAccount.browseFeed("FEsubscriptions", limit: 100, pages: 2).videos.count == 7, "or to its number of pages")
         #expect(try await YouTubeAccount.browseFeed("FEsubscriptions", limit: 2).videos.count == 2)
@@ -90,7 +90,7 @@ extension SharedStateTests {
         let youTube = youTube(answer)
         var shown: [FeedVideo] = []
         let page = try await YouTubeAccount.browseFeed("FEwhat_to_watch", limit: 300, pages: 2, progress: { shown = $0 })
-        #expect(shown.count == 2 && page.videos == shown && page.recognized && page.continuation == "next", "scrolling asks for it again")
+        #expect(shown.count == 2 && page.videos == shown && page.continuation == "next", "scrolling asks for it again")
         youTube.answer = { _, body in body["continuation"] == nil ? Self.page([Self.card(1), Self.card(2)], next: "next") : ["error": ["code": 400]] }
         #expect(try await YouTubeAccount.browseFeed("FEwhat_to_watch", limit: 300, pages: 2, progress: { _ in }).videos.count == 2, "nor does it matter how it says so")
         youTube.answer = answer
@@ -106,11 +106,9 @@ extension SharedStateTests {
         let youTube = youTube { _, body in
             body["continuation"] == nil ? Self.page([Self.subscription(1), Self.subscription(2)], next: "next") : Self.page([Self.subscription(2), Self.subscription(3)])
         }
-        #expect(try await YouTubeAccount.subscriptions()?.map(\.id) == (1...3).map { Channel.sample($0).id })
+        #expect(try await YouTubeAccount.subscriptions().map(\.id) == (1...3).map { Channel.sample($0).id })
         youTube.answer = { _, body in body["continuation"] == nil ? Self.page([Self.subscription(1)], next: "next") : ["unfamiliar": 1] }
         await #expect(throws: AppFailure.self, "a part would unsubscribe the rest") { try await YouTubeAccount.subscriptions() }
-        youTube.answer = { _, _ in ["unfamiliar": 1] }
-        #expect(try await YouTubeAccount.subscriptions() == nil)
         leaveYouTube()
     }
 
@@ -120,6 +118,36 @@ extension SharedStateTests {
         helper.answer = Data(#"{"entries":[{"id":"\#(FeedVideo.sample(1).id)","title":"Video 1"}]}"#.utf8)
         #expect(try await Resolver().subscriptionVideos(since: Date(timeIntervalSinceNow: -days * 86_400)).count == 1)
         #expect(helper.runs == 1 && helper.lastAsked.contains("--playlist-end \(count) "))
+        leaveYouTube()
+    }
+
+    /// Rows in a form nobody can read aren't an empty list, which would replace the one that's kept, nor the end of one.
+    @Test func whatNobodyCanReadIsNotTheEndOfAList() async throws {
+        let unreadable = Self.page([["playlistVideoRenderer": ["videoId": FeedVideo.sample(3).id]]])
+        let youTube = youTube { _, _ in unreadable }
+        helper.answer = Data(#"{"entries":[{"id":"\#(FeedVideo.sample(2).id)","title":"Video 2"}]}"#.utf8)
+        #expect(try await Resolver().watchLaterPage().videos.map(\.id) == [FeedVideo.sample(2).id] && helper.runs == 1)
+        #expect(try await Resolver().accountHistory().videos.map(\.id) == [FeedVideo.sample(2).id] && helper.runs == 2)
+        youTube.answer = { _, body in body["continuation"] == nil ? Self.page([Self.row(1)], next: "next") : unreadable }
+        let list = Page()
+        list.replace(with: try await Resolver().watchLaterPage(), read: Date())
+        list.loadMore()
+        await until({ !list.loadingMore })
+        #expect(list.videos.count == 1 && list.moreError != nil && list.more != nil && helper.runs == 2)
+        leaveYouTube()
+    }
+
+    /// A playlist that's gone is a page with a message and nothing else.
+    @Test func aPlaylistNobodyCanSeeSaysSo() async throws {
+        let youTube = youTube { _, _ in ["alerts": [["alertRenderer": ["type": "ERROR", "text": ["runs": [["text": "The playlist does not exist."]]]]]]] }
+        func said() async -> String? { do { _ = try await Resolver().playlistPage(id: "PL0123456789"); return nil } catch { return error.localizedDescription } }
+        #expect(await said() == "YouTube doesn’t show this playlist. It may be private or deleted.")
+        let titled: JSON = ["header": ["pageHeaderRenderer": ["pageTitle": "Title"]], "contents": ["twoColumnBrowseResultsRenderer": JSON()]]
+        youTube.answer = { _, _ in titled }
+        #expect(try await Resolver().playlistPage(id: "PL0123456789").details?.title == "Title")
+        youTube.answer = { _, _ in titled.merging(["contents": ["listViewModel": JSON()]]) { $1 } }
+        #expect(await said() == "YouTube changed how it sends this list. Try refreshing.")
+        #expect(helper.runs == 0)
         leaveYouTube()
     }
 

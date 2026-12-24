@@ -22,35 +22,33 @@ enum PublicChannel {
     /// A channel page's tabs, by the browse parameter YouTube's own page sends for each.
     enum Tab: String { case videos = "EgZ2aWRlb3PyBgQKAjoA", live = "EgdzdHJlYW1z8gYECgJ6AA==", playlists = "EglwbGF5bGlzdHPyBgQKAkIA", search = "EgZzZWFyY2jyBgQKAloA" }
 
-    /// The Live tab's first page: streams in progress, upcoming ones with a length are skipped by the parser, and past
-    /// broadcasts as recordings. One request; no RSS dates (streams aren't in the uploads feed's order).
+    /// The Live tab's first page: streams in progress, and past broadcasts as recordings; the parser skips upcoming ones. One request.
     static func streams(for channel: Channel) async throws -> [FeedVideo] {
-        let data = try await browse(channel, .live)
-        return try await Task.detached(priority: .userInitiated) { () throws -> [FeedVideo] in
-            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-            return BrowseFeed.parse(object, now: Date()).videos
-        }.value.map { $0.listed(by: channel) }
+        try await list(.live, of: channel) { let page = BrowseFeed.parse($0); return (page.videos, page.recognized) }.map { $0.listed(by: channel) }
     }
 
     /// The Playlists tab's first page, as YouTube orders it (its own pick, then the newest). One request.
     static func playlists(for channel: Channel) async throws -> [Playlist] {
-        let data = try await browse(channel, .playlists)
-        return try await Task.detached(priority: .userInitiated) { () throws -> [Playlist] in
-            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-            let page = PlaylistList.parse(object)
-            guard page.recognized else { throw AppFailure(message: "YouTube changed its channel page. Try refreshing.") }
-            return page.playlists
+        try await list(.playlists, of: channel) { let page = PlaylistList.parse($0); return (page.playlists, page.recognized) }
+    }
+
+    private static func list<Entry: Sendable>(_ tab: Tab, of channel: Channel, read: @escaping @Sendable ([String: Any]) -> (entries: [Entry], recognized: Bool)) async throws -> [Entry] {
+        let data = try await browse(channel, tab)
+        return try await Task.detached(priority: .userInitiated) { () throws -> [Entry] in
+            let response = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            let page = read(response)
+            guard page.recognized else { throw unfamiliar }
+            return page.entries
         }.value
     }
+    nonisolated private static let unfamiliar = AppFailure(message: "YouTube changed its channel page. Try refreshing.")
 
     /// The About panel, straight from its continuation: one request, with the description's links made once, off the main actor.
     static func about(for channel: Channel) async throws -> ChannelAboutPage {
         guard Channel.isValidID(channel.id) else { throw AppFailure(message: "Invalid channel.") }
         let data = try await ask("browse", ["continuation": ChannelAbout.continuation(channelID: channel.id)])
         return try await Task.detached(priority: .userInitiated) { () throws -> ChannelAboutPage in
-            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], let about = ChannelAbout.parse(object) else {
-                throw AppFailure(message: "YouTube changed its channel page. Try refreshing.")
-            }
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any], let about = ChannelAbout.parse(object) else { throw unfamiliar }
             return ChannelAboutPage(about: about, description: LinkedText.attributed(about.description, duration: nil))
         }.value
     }
@@ -111,7 +109,7 @@ enum PublicChannel {
     private static func page(_ data: Data, of channel: Channel, read: @escaping Reader) async throws -> FeedPage {
         // Off the main thread, as the first page's: a few hundred KB, parsed exactly while the list is being scrolled.
         let page = try await Task.detached(priority: .userInitiated) { read(try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]) }.value
-        guard page.recognized else { throw AppFailure(message: "YouTube changed its channel page. Try refreshing.") }
+        guard page.recognized else { throw unfamiliar }
         let videos = page.videos.map { $0.listed(by: channel) }
         guard let token = page.continuation else { return FeedPage(videos: videos, more: nil) }
         return FeedPage(videos: videos) { try await continuation(token, channel: channel, read: read) }

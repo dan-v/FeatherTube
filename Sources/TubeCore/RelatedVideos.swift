@@ -33,7 +33,7 @@ public enum BrowseFeed {
         public let videos: [FeedVideo]
         public let continuation: String?
         /// The response had the structure this reader expects, so an empty `videos` is a real empty list
-        /// (an empty Watch Later, a search with no results), not a format the reader doesn't know.
+        /// (an empty Watch Later, a search with no results), not a format or rows the reader doesn't know.
         public let recognized: Bool
     }
 
@@ -47,13 +47,7 @@ public enum BrowseFeed {
     /// Lockups in document order, deduplicated; `now` turns "7h ago" into an approximate timestamp,
     /// the same precision the helper's approximate dates provide.
     public static func parse(_ response: [String: Any], now: Date = Date()) -> Page {
-        var items: [NSDictionary] = [], token: String?
-        Lockups.scanPage(response, containers: ["onResponseReceivedActions", "contents"], items: ["lockupViewModel"],
-                         skipping: ["richSectionRenderer"], into: &items, continuation: &token)
-        var seen = Set<String>()
-        let videos = items.compactMap { ($0["lockupViewModel"] as? [String: Any]).flatMap { Lockups.video($0, now: now)?.video } }
-            .filter { seen.insert($0.id).inserted }
-        return Page(videos: videos, continuation: token, recognized: recognized(response))
+        Lockups.page(response, containers: ["onResponseReceivedActions", "contents"], rows: ["lockupViewModel"], skipping: ["richSectionRenderer"], now: now)
     }
 }
 
@@ -87,20 +81,11 @@ extension RelatedVideos {
 
 public enum SearchResults {
     public static func parse(_ response: [String: Any], now: Date = Date()) -> BrowseFeed.Page {
-        var found: [NSDictionary] = [], token: String?
         // A later page's items are in the appended actions or commands; some later pages also repeat the page's shell (empty)
         // under "contents", so those come first. First pages carry neither.
-        Lockups.scanPage(response, containers: ["onResponseReceivedActions", "onResponseReceivedCommands", "contents"],
-                         items: ["videoRenderer", "playlistVideoRenderer", "lockupViewModel"],
-                         skipping: ["shelfRenderer", "richSectionRenderer", "horizontalCardListRenderer"], into: &found, continuation: &token)
-        let items = found.map { $0 as? [String: Any] ?? [:] }
-        var seen = Set<String>()
-        let videos = items.compactMap { item -> FeedVideo? in
-            if let renderer = (item["videoRenderer"] ?? item["playlistVideoRenderer"]) as? [String: Any] { return Lockups.video(renderer: renderer, now: now) }
-            if let lockup = item["lockupViewModel"] as? [String: Any] { return Lockups.video(lockup, now: now)?.video }
-            return nil
-        }.filter { seen.insert($0.id).inserted }
-        return BrowseFeed.Page(videos: videos, continuation: token, recognized: BrowseFeed.recognized(response))
+        Lockups.page(response, containers: ["onResponseReceivedActions", "onResponseReceivedCommands", "contents"],
+                     rows: ["videoRenderer", "playlistVideoRenderer", "lockupViewModel"],
+                     skipping: ["shelfRenderer", "richSectionRenderer", "horizontalCardListRenderer"], now: now)
     }
 
     /// A search within a channel. Its first page is the channel's own page with the Search tab filled in: with another tab filled
@@ -114,10 +99,48 @@ public enum SearchResults {
 }
 
 enum Lockups {
+    /// A page's videos, each once. `rows`: what its rows are called, in the forms a video comes in.
+    static func page(_ response: [String: Any], containers: [String], rows: [String], skipping: [String], now: Date) -> BrowseFeed.Page {
+        var found: [NSDictionary] = [], token: String?
+        scanPage(response, containers: containers, items: rows, skipping: skipping, into: &found, continuation: &token)
+        var seen = Set<String>()
+        let videos = found.compactMap { row -> FeedVideo? in
+            if let lockup = row["lockupViewModel"] as? [String: Any] { return video(lockup, now: now)?.video }
+            return ((row["videoRenderer"] ?? row["playlistVideoRenderer"]) as? [String: Any]).flatMap { video(renderer: $0, now: now) }
+        }.filter { seen.insert($0.id).inserted }
+        let recognized = BrowseFeed.recognized(response)
+            && (!videos.isEmpty || isEmpty(response, containers: containers, skipping: skipping, rows: found, leavesOut: leavesOut))
+        return BrowseFeed.Page(videos: videos, continuation: token, recognized: recognized)
+    }
+
+    /// Whether a page that nothing was read from has nothing on it: all its rows are left out on purpose, or it has no row and nothing
+    /// that leads to a video. Otherwise YouTube has renamed something, and that mustn't pass for an empty list, which would take the
+    /// place of the one that's kept.
+    static func isEmpty(_ response: [String: Any], containers: [String], skipping: [String], rows: [NSDictionary], leavesOut: (NSDictionary) -> Bool) -> Bool {
+        guard rows.isEmpty else { return rows.allSatisfy(leavesOut) }
+        var links: [NSDictionary] = [], token: String?
+        scanPage(response, containers: containers, items: ["watchEndpoint"], skipping: skipping + ["adSlotRenderer", "showMiniplayerCommand"],
+                 into: &links, continuation: &token)
+        return links.isEmpty
+    }
+
+    /// A row that's understood and left out: a Short, something paid, a playlist or a course, or a video that can't play, yet or at all.
+    private static func leavesOut(_ row: NSDictionary) -> Bool {
+        if let lockup = row["lockupViewModel"] as? [String: Any] {
+            if containsShortsLink(lockup) || PaidContent.isPaid(lockup: lockup) { return true }
+            // Neither its kind nor its ID is a video's.
+            if let type = lockup["contentType"] as? String, type != videoType, let id = lockup["contentId"] as? String, !VideoLink.validID(id) { return true }
+            // "Upcoming" stands where the length will.
+            return durationBadge(lockup).map { !$0.contains(where: \.isNumber) } == true && !liveBadge(lockup)
+        }
+        guard let renderer = (row["videoRenderer"] ?? row["playlistVideoRenderer"]) as? [String: Any] else { return false }
+        return containsShortsLink(renderer) || PaidContent.isPaid(renderer: renderer) || renderer["upcomingEventData"] != nil || renderer["isPlayable"] as? Bool == false
+    }
+    private static let videoType = "LOCKUP_CONTENT_TYPE_VIDEO"
+
     /// The older row formats still used by search (videoRenderer) and playlists (playlistVideoRenderer).
     static func video(renderer: [String: Any], now: Date) -> FeedVideo? {
-        guard let id = renderer["videoId"] as? String, id.count == 11,
-              id.unicodeScalars.allSatisfy({ CharacterSet.videoID.contains($0) }), !containsShortsLink(renderer), !PaidContent.isPaid(renderer: renderer),
+        guard let id = renderer["videoId"] as? String, VideoLink.validID(id), !containsShortsLink(renderer), !PaidContent.isPaid(renderer: renderer),
               let title = ((path(renderer, "title", "runs") as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined())
                 ?? path(renderer, "title", "simpleText") as? String, !title.isEmpty,
               case let badges = renderer["badges"] as? [[String: Any]] ?? [],
@@ -163,12 +186,9 @@ enum Lockups {
             // A Shorts wrapper can contain a nested renderer with an ordinary watch URL.
             if dictionary["reelShelfRenderer"] != nil || dictionary["shortsLockupViewModel"] != nil { return .skip }
             for key in keys where dictionary[key] != nil { items.append(dictionary); return .skip }
-            if continuation == nil, let renderer = dictionary["continuationItemRenderer"] {
-                continuation = path(renderer, "continuationEndpoint", "continuationCommand", "token") as? String
-            }
-            // The newer view-model form (playlist pages since late 2026) keeps its token one level deeper.
-            if continuation == nil, let model = dictionary["continuationItemViewModel"] {
-                continuation = path(model, "continuationCommand", "innertubeCommand", "continuationCommand", "token") as? String
+            // Wherever the item keeps its token: under an endpoint, one level deeper in the view-model form (playlist pages since late 2026).
+            if continuation == nil, let item = dictionary["continuationItemRenderer"] ?? dictionary["continuationItemViewModel"] {
+                continuation = JSONTree.first(in: item) { ($0["continuationCommand"] as? NSDictionary)?["token"] as? String }
             }
             let skipped = skipping.compactMap { dictionary[$0] as AnyObject? }
             return skipped.isEmpty ? .descend : .into(dictionary.allValues.filter { child in !skipped.contains { $0 === child as AnyObject } })
@@ -176,9 +196,8 @@ enum Lockups {
     }
 
     static func video(_ lockup: [String: Any], now: Date? = nil) -> RelatedVideo? {
-        guard lockup["contentType"] as? String == "LOCKUP_CONTENT_TYPE_VIDEO",
-              let id = lockup["contentId"] as? String, id.count == 11,
-              id.unicodeScalars.allSatisfy({ CharacterSet.videoID.contains($0) }),
+        guard lockup["contentType"] as? String == videoType,
+              let id = lockup["contentId"] as? String, VideoLink.validID(id),
               !containsShortsLink(lockup), !PaidContent.isPaid(lockup: lockup),
               let metadata = path(lockup, "metadata", "lockupMetadataViewModel") as? [String: Any],
               let title = path(metadata, "title", "content") as? String, !title.isEmpty,
@@ -339,10 +358,6 @@ enum Lockups {
         }
         return current
     }
-}
-
-private extension CharacterSet {
-    static let videoID = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 }
 
 /// Watch Later edits, as YouTube's own thumbnail toggle sends them (`playlistEditEndpoint` in search answers, checked against a

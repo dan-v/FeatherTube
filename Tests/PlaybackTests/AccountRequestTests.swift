@@ -74,7 +74,7 @@ extension SharedStateTests {
     @Test func signedOutReadsCarryNothingAndChangesAreRefused() async throws {
         let youTube = youTube { _, _ in ["responseContext": ["mainAppWebResponseContext": ["loggedOut": true]], "contents": ["twoColumnSearchResultsRenderer": JSON()]] }
         session.disconnect()
-        #expect(try await YouTubeAccount.search("cats", limit: 20).recognized)
+        #expect(try await YouTubeAccount.search("cats", limit: 20).videos.isEmpty)
         #expect(youTube.paths == ["search"] && youTube.sent[0].url?.query == "prettyPrint=false")
         #expect(youTube.sent[0].allHTTPHeaderFields == ["Content-Type": "application/json", "User-Agent": PublicChannel.userAgent])
         #expect(youTube.sent[0].json["context"] as? NSDictionary == PublicChannel.context as NSDictionary)
