@@ -788,12 +788,17 @@ final class PlayerModel {
         startup.indexReads = { IndexedMedia.reads(for: stream) }
         progress.codec = stream.vcodec ?? ""
         startup.path = "preparing"   // the prepared item says how it plays
+        noteFormats(stream)
+        startup.record("resolved")
+        pendingTitle = stream.title(orOpenedAs: pendingTitle)
+    }
+
+    /// For the startup log, where losing Premium's formats would show.
+    private func noteFormats(_ stream: Stream) {
         startup.media = ["video_codec": stream.vcodec ?? "unknown", "audio_codec": stream.acodec ?? "unknown",
                         "audio_format": stream.requested_formats?.first { $0.vcodec == "none" }?.format_id ?? "unknown",
                         "video_format": stream.requested_formats?.first { $0.vcodec != "none" }?.format_id ?? "unknown",
                         "fps": stream.fps ?? 0, "width": stream.width ?? 0, "height": stream.height ?? 0]
-        startup.record("resolved")
-        pendingTitle = stream.title(orOpenedAs: pendingTitle)
     }
 
     /// Prepares the stream's item, resolving once more when a reused stream can't be prepared, and when a source's files are refused
@@ -826,6 +831,7 @@ final class PlayerModel {
             startup.record("reuse_retry_resolved")
             if let audioOverride, let selected = stream.selecting(height: height, av1: av1, audioID: audioOverride) { stream = selected }
             progress.codec = stream.vcodec ?? ""
+            noteFormats(stream)
             return try await prepareItem(&stream, source: .resolved, request, &progress, refusals: refused ? refusals + 1 : refusals)
         }
     }

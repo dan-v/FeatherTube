@@ -510,7 +510,9 @@ private struct Refusing: MediaSource {
         let refusing = indexes(), serving = indexes(), videos = [31, 32].map { FeedVideo.sample($0) }
         refusing.set { $0.refusing = true }
         func source(_ name: String, _ server: DistantServer) -> Canned {
-            Canned(name: name, asksAccount: name == "account", replies: Dictionary(uniqueKeysWithValues: videos.map { ($0.id, server.reply()) }))
+            // The account's sound is Premium's.
+            let reply = String(decoding: server.reply(), as: UTF8.self).replacingOccurrences(of: #""140""#, with: name == "account" ? #""141""# : #""140""#)
+            return Canned(name: name, asksAccount: name == "account", replies: Dictionary(uniqueKeysWithValues: videos.map { ($0.id, Data(reply.utf8)) }))
         }
         Resolver.standIns = [source("account", refusing), source("second", refusing), source("third", serving)]
         let model = PlayerModel.quiet()
@@ -520,6 +522,7 @@ private struct Refusing: MediaSource {
             #expect(model.installed?.stream.source == "third" && model.error == nil && helper.runs == 0)
             // The next click doesn't find out again.
             #expect((model.startup.details["refused_source"] != nil) == (n == 0))
+            #expect(model.startup.media["audio_format"] as? String == "140", "the log has what plays")
             #expect(MediaEngine.shared.offReason("account") == "forbidden" && MediaEngine.shared.offReason("second") == "forbidden")
         }
         await finish(model)
