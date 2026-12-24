@@ -154,8 +154,8 @@ public enum InnerTubePlayer {
         public let storyboards: [StoryboardLevel]
         /// The creator's tracks (WebVTT), by yt-dlp's language key.
         public let subtitles: [Caption]
-        /// The spoken language's automatic track, under its "-orig" key, as `feathertube_captions.py` leaves it.
-        public let originalAutomatic: Caption?
+        /// Each spoken language's automatic track, under its "-orig" key, as `feathertube_captions.py` leaves them.
+        public let automatic: [Caption]
     }
 
     public enum Outcome: Sendable {
@@ -218,7 +218,7 @@ public enum InnerTubePlayer {
         guard formats.contains(where: \.isVideoOnly), formats.contains(where: \.isAudioOnly) else { return .miss(.incomplete) }
 
         let captions = Self.captions(root)
-        // yt-dlp gives audio with no track of its own the original caption track's language.
+        // yt-dlp gives audio with no track of its own the automatic captions' language. Where those are in several, it could be any.
         if let spoken = captions.spoken {
             for index in formats.indices where formats[index].acodec != "none" && formats[index].language == nil { formats[index].language = spoken }
         }
@@ -229,7 +229,7 @@ public enum InnerTubePlayer {
                             description: details["shortDescription"] as? String,
                             viewCount: (details["viewCount"] as? String).flatMap(Int.init),
                             formats: formats, storyboards: storyboards(root, duration: length),
-                            subtitles: captions.manual, originalAutomatic: captions.original))
+                            subtitles: captions.manual, automatic: captions.automatic))
     }
 
     /// What the player says for an answer that refuses the video for a reason no other client changes: private, members-only, blocked
@@ -472,13 +472,14 @@ public enum InnerTubePlayer {
         return components.url
     }
 
-    private static func captions(_ root: [String: Any]) -> (manual: [Caption], original: Caption?, spoken: String?) {
-        guard let renderer = (root["captions"] as? [String: Any])?["playerCaptionsTracklistRenderer"] as? [String: Any] else { return ([], nil, nil) }
+    /// The creator's tracks, the automatic ones, and the language of those if they're all in one.
+    private static func captions(_ root: [String: Any]) -> (manual: [Caption], automatic: [Caption], spoken: String?) {
+        guard let renderer = (root["captions"] as? [String: Any])?["playerCaptionsTracklistRenderer"] as? [String: Any] else { return ([], [], nil) }
         var translations: [String: String] = [:]
         for case let language as [String: Any] in renderer["translationLanguages"] as? [Any] ?? [] {
             if let code = language["languageCode"] as? String, !code.isEmpty, let name = text(language["languageName"]) { translations[code] = name }
         }
-        var manual: [Caption] = [], original: Caption?, spoken: String?
+        var manual: [Caption] = [], automatic: [Caption] = [], spoken = Set<String>()
         var keys = Set<String>()
         for case let track as [String: Any] in renderer["captionTracks"] as? [Any] ?? [] {
             guard let base = track["baseUrl"] as? String else { continue }
@@ -492,16 +493,12 @@ public enum InnerTubePlayer {
                 if keys.insert(key).inserted { manual.append(Caption(key: key, name: name, url: url)) }
                 continue
             }
-            guard original == nil else { continue }
             let code = key.hasPrefix("a-") ? String(key.dropFirst(2)) : key
-            if let translated = translations[code] {
-                original = Caption(key: code + "-orig", name: translated + " (Original)", url: url); spoken = code
-            } else if track["isTranslatable"] as? Bool == true {
-                let plain = name.hasSuffix(" (auto-generated)") ? String(name.dropLast(" (auto-generated)".count)) : name
-                original = Caption(key: code + "-orig", name: plain + " (Original)", url: url); spoken = code
-            }
+            let plain = name.hasSuffix(" (auto-generated)") ? String(name.dropLast(" (auto-generated)".count)) : name
+            guard let language = translations[code] ?? (track["isTranslatable"] as? Bool == true ? plain : nil) else { continue }
+            if spoken.insert(code).inserted { automatic.append(Caption(key: code + "-orig", name: language + " (Original)", url: url)) }
         }
-        return (manual, original, spoken)
+        return (manual, automatic, spoken.count == 1 ? spoken.first : nil)
     }
 
     /// The sharpest scrub previews up to `maxWidth` in any client's player response (the web client's go to 320 px, this
@@ -566,10 +563,9 @@ public enum InnerTubePlayer {
         if let description = video.description { stream["description"] = description }
         if let views = video.viewCount { stream["view_count"] = views }
         let caption: (Caption) -> [[String: Any]] = { [["ext": "vtt", "url": $0.url.absoluteString, "name": $0.name]] }
-        if !video.subtitles.isEmpty {
-            stream["subtitles"] = Dictionary(video.subtitles.map { ($0.key, caption($0)) }, uniquingKeysWith: { first, _ in first })
+        for (name, tracks) in [("subtitles", video.subtitles), ("automatic_captions", video.automatic)] where !tracks.isEmpty {
+            stream[name] = Dictionary(tracks.map { ($0.key, caption($0)) }, uniquingKeysWith: { first, _ in first })
         }
-        if let original = video.originalAutomatic { stream["automatic_captions"] = [original.key: caption(original)] }
         let boards: [[String: Any]] = video.storyboards.sorted { $0.width < $1.width }.map { level in
             ["format_note": "storyboard", "width": level.width, "columns": level.columns, "rows": level.rows, "fps": level.fps,
              "fragments": level.sheets.map { ["url": $0.url.absoluteString, "duration": $0.duration] }]

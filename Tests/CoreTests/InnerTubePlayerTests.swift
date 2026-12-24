@@ -41,13 +41,15 @@ import TubeCore
 
     // MARK: The reply, the helper's three lines
 
-    private func line(_ index: Int) throws -> Data {
+    private func line(_ index: Int, of video: InnerTubePlayer.Video) throws -> Data {
         let choice = try #require(InnerTubePlayer.choose(from: video.formats, height: 1080, av1: false, lowPower: false, audioLanguage: nil))
         let lines = try #require(InnerTubePlayer.helperReply(video, choice: choice)).split(separator: UInt8(ascii: "\n"))
         try #require(lines.count == 3)
         return Data(lines[index])
     }
-    private func stream() throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: line(0)) as? [String: Any]) }
+    private func line(_ index: Int) throws -> Data { try line(index, of: video) }
+    private func stream(of video: InnerTubePlayer.Video) throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: line(0, of: video)) as? [String: Any]) }
+    private func stream() throws -> [String: Any] { try stream(of: video) }
 
     @Test func theFirstLineIsTheStream() throws {
         let stream = try stream()
@@ -135,14 +137,32 @@ import TubeCore
         #expect(!otf.formats.contains { $0.itag == 136 } && pick(1080, av1: false, in: otf.formats) == "134+140", "OTF is skipped, as yt-dlp skips it")
     }
 
-    @Test func captionsThatWantATokenAreLeftOut() throws {
-        let gated = try recorded.with("captions") { captions in
+    private func withCaptions(_ change: (_ tracks: inout [[String: Any]]) throws -> Void) throws -> InnerTubePlayer.Video {
+        let answer = try recorded.with("captions") { captions in
             var renderer = try #require(captions["playerCaptionsTracklistRenderer"] as? [String: Any]), tracks = try #require(renderer["captionTracks"] as? [[String: Any]])
-            for index in tracks.indices { tracks[index]["baseUrl"] = try #require(tracks[index]["baseUrl"] as? String) + "&exp=xpe" }
+            try change(&tracks)
             renderer["captionTracks"] = tracks; captions["playerCaptionsTracklistRenderer"] = renderer
         }
-        let video = try #require(try gated.video())
-        #expect(video.subtitles.isEmpty && video.originalAutomatic == nil, "as yt-dlp leaves them")
+        return try #require(try answer.video())
+    }
+
+    @Test func captionsThatWantATokenAreLeftOut() throws {
+        let gated = try withCaptions { tracks in
+            for index in tracks.indices { tracks[index]["baseUrl"] = try #require(tracks[index]["baseUrl"] as? String) + "&exp=xpe" }
+        }
+        #expect(gated.subtitles.isEmpty && gated.automatic.isEmpty, "as yt-dlp leaves them")
+    }
+
+    @Test func eachSpokenLanguageKeepsItsAutomaticCaptions() throws {
+        let dubbed = try withCaptions { tracks in
+            var spanish = try #require(tracks.last)
+            spanish["vssId"] = "a.es"; spanish["languageCode"] = "es"; spanish["name"] = ["simpleText": "Spanish (auto-generated)"]
+            tracks.insert(spanish, at: 0)
+        }
+        #expect(dubbed.automatic.map(\.key) == ["es-orig", "en-orig"], "whichever YouTube lists first")
+        #expect(dubbed.formats.allSatisfy { $0.language == nil }, "audio that doesn't say isn't taken for either")
+        let written = try #require(stream(of: dubbed)["automatic_captions"] as? [String: Any])
+        #expect(Set(written.keys) == ["en-orig", "es-orig"])
     }
 
     /// The original track by its name, the others by language, and each itag's IDs made unique.

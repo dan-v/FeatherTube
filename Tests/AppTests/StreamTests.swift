@@ -28,6 +28,31 @@ import TubeCore
         #expect(VideoChapters((odd.chapters ?? []).map { ($0.start_time, $0.title ?? "") }, duration: odd.duration).chapters.map(\.title) == ["Two", "Three"])
     }
 
+    /// With the Mac's captions on Automatic: the creator's for someone who doesn't follow the audio that plays, and nothing for a video
+    /// that doesn't say what's spoken.
+    @Test func automaticCaptionsGoByTheAudioThatPlays() throws {
+        func video(playing: Int = 0, _ sounds: String...) throws -> FeatherTube.Stream {
+            let captions = #""subtitles":{"en":[{"ext":"vtt","url":"https://example.invalid/en"}]},"automatic_captions":{"de-orig":[{"ext":"vtt","url":"https://example.invalid/de"}],"es-orig":[{"ext":"vtt","url":"https://example.invalid/es"}]}"#
+            let formats = sounds.enumerated().map { #"{"url":"https://example.invalid/\#($0)","format_id":"140-\#($0)","vcodec":"none"\#($1)}"# }
+            return try stream(#"{"title":"","requested_formats":[{"url":"https://example.invalid/picture","vcodec":"avc1"},{"url":"https://example.invalid/\#(playing)","vcodec":"none"}],\#(captions)}"#,
+                              formats: "[" + formats.joined(separator: ",") + "]")
+        }
+        func shown(_ stream: FeatherTube.Stream, to reader: String) -> String? {
+            CaptionPreference.systemChoice(display: .automatic, ids: stream.captionTracks.map(\.id), captionLanguages: [], preferredLanguages: [reader], spokenLanguage: stream.spokenLanguage)
+        }
+        let ordinary = try video(#","language":"de","language_preference":-1"#)
+        #expect(ordinary.spokenLanguage == "de" && shown(ordinary, to: "en-US") == "en" && shown(ordinary, to: "de-DE") == nil)
+        let silent = try video("")
+        #expect(silent.spokenLanguage == nil && shown(silent, to: "en-US") == nil)
+        // Dubbed: the audio that plays, whichever is the original.
+        let sounds = [#","language":"de","language_preference":10"#, #","language":"es","language_preference":-1"#]
+        for (playing, spoken) in ["de", "es"].enumerated() {
+            let dubbed = try video(playing: playing, sounds[0], sounds[1])
+            #expect(dubbed.spokenLanguage == spoken && shown(dubbed, to: "en") == "en" && shown(dubbed, to: spoken) == nil)
+            #expect(dubbed.captionTracks.map(\.id) == ["en", "auto:\(spoken)-orig"], "in the words that are heard")
+        }
+    }
+
     /// An address that has run out can only be refused, so its stream is as good as unknown.
     @Test func aStreamPastItsTimeIsntHandedOut() {
         let cache = StreamCache(networkSince: { .distantPast }), now = Date()

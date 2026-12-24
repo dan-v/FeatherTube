@@ -197,7 +197,7 @@ enum Fixtures {
         #expect(video.formats.contains { $0.isVideoOnly && $0.height ?? 0 >= 720 && $0.indexRange != nil && $0.initRange != nil }, "no indexed 720p video")
         #expect(video.formats.contains { $0.isAudioOnly && $0.ext == "m4a" && $0.indexRange != nil }, "no indexed m4a audio")
         #expect(video.formats.allSatisfy { $0.url.host?.hasSuffix(".googlevideo.com") == true && $0.contentLength ?? 0 > 0 }, "a format without a stream address or length")
-        #expect(!video.subtitles.isEmpty && video.originalAutomatic != nil, "captions: \(video.subtitles.count) tracks, original \(video.originalAutomatic?.key ?? "nil")")
+        #expect(!video.subtitles.isEmpty && !video.automatic.isEmpty, "captions: \(video.subtitles.count) tracks, automatic \(video.automatic.map(\.key))")
         #expect(!video.storyboards.isEmpty, "no storyboards")
         let choice = InnerTubePlayer.choose(from: video.formats, height: 1080, av1: false, lowPower: false, audioLanguage: nil)
         #expect(choice.map { $0.video.isVideoOnly && $0.audio.isAudioOnly } == true, "no stream choice")

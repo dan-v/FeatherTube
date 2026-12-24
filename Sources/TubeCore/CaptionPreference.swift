@@ -11,11 +11,11 @@ public enum CaptionPreference {
         return plain.split(separator: "-").first.map(String.init) ?? plain
     }
 
-    /// A dubbed video has an "-orig" auto track for each dub. The one to offer is the language actually spoken in the original,
+    /// A dubbed video has an "-orig" auto track for each dub. The one to offer is in the language spoken in the audio that plays,
     /// else one you read. Taken from a dictionary, this was a different language each launch: German, then Japanese, on an English video.
-    public static func automaticOriginal(keys: [String], originalAudio: String?, languages: [String]) -> String? {
+    public static func automaticOriginal(keys: [String], spokenLanguage: String?, languages: [String]) -> String? {
         let originals = keys.filter { $0.hasSuffix("-orig") }.sorted()
-        for wanted in [originalAudio].compactMap({ $0 }) + languages {
+        for wanted in [spokenLanguage].compactMap({ $0 }) + languages {
             if let match = originals.first(where: { base($0) == base(wanted) }) { return match }
         }
         return originals.first
