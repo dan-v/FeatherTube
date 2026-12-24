@@ -101,7 +101,9 @@ import TubeCore
     }
 
     @Test func stopAfterThisVideoStopsOnceAndLeavesTheQueue() async {
-        let library = PlaybackLibrary.empty(), model = PlayerModel.quiet(library: library)
+        // With streams of its own it gets nothing ready for what comes next. Without, YouTube itself was asked for video 2, hasn't got it,
+        // and every page in this process then leaves that video out.
+        let library = PlaybackLibrary.empty(), model = PlayerModel.quiet(library: library) { _ in throw Refused() }
         library.enqueue(.sample(2))
         model.continuesQueue = true; model.stopsAfterThisVideo = true
         await playing(model, startAt: 30)
