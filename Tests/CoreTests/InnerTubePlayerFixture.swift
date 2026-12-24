@@ -1,3 +1,37 @@
+import Foundation
+import Testing
+import TubeCore
+
+/// The answer recorded below, as a test changes it before it's read.
+struct RecordedAnswer {
+    static let videoID = "8jPQjjsBbIc"
+    private(set) var root: [String: Any]
+    init() throws { root = try #require(JSONSerialization.jsonObject(with: Data(innerTubePlayerFixture.utf8)) as? [String: Any]) }
+
+    /// With one of its parts (`videoDetails`, say) changed, or added.
+    func with(_ part: String, _ change: (inout [String: Any]) throws -> Void) rethrows -> RecordedAnswer {
+        var copy = self, value = root[part] as? [String: Any] ?? [:]
+        try change(&value)
+        copy.root[part] = value
+        return copy
+    }
+    func withFormats(_ change: (inout [[String: Any]]) throws -> Void) throws -> RecordedAnswer {
+        try with("streamingData") { streaming in
+            var formats = try #require(streaming["adaptiveFormats"] as? [[String: Any]])
+            try change(&formats)
+            streaming["adaptiveFormats"] = formats
+        }
+    }
+
+    var data: Data { get throws { try JSONSerialization.data(withJSONObject: root) } }
+    func video() throws -> InnerTubePlayer.Video? {
+        if case .video(let video) = InnerTubePlayer.parse(try data, videoID: Self.videoID) { video } else { nil }
+    }
+    func miss(for id: String = videoID, solutions: PlayerChallenge.Solutions? = nil) throws -> InnerTubePlayer.Miss? {
+        if case .miss(let miss) = InnerTubePlayer.parse(try data, videoID: id, solutions: solutions) { miss } else { nil }
+    }
+}
+
 // A visionOS player response for a TED talk (8jPQjjsBbIc), recorded signed out and trimmed: ten of its formats, three caption
 // tracks, three translation languages. Every URL's signature, address and session fields are replaced; no cookies or visitor ID.
 let innerTubePlayerFixture = #"""
