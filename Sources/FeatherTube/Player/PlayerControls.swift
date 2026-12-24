@@ -1,0 +1,164 @@
+import TubeCore
+
+/// Where the video is shown. Each draws the controls its own way (SwiftUI on the window's stage and in full screen and the mini
+/// picture, AppKit in the Floating Player); what they do and say comes from `PlayerControls`.
+enum VideoSurface: CaseIterable {
+    case stage, fullScreen, mini, floating
+
+    /// The play disc says a video is still opening (a spinner) or has finished (replay): the mini picture's, which is often the
+    /// only thing on screen about the video. The transport and the Floating Player's say play or pause.
+    var showsOpening: Bool { self == .mini }
+    var showsEnded: Bool { self == .mini }
+    /// Its help text names the keys: the window's stage and full screen take them.
+    var namesKeys: Bool { self == .stage || self == .fullScreen }
+}
+
+enum ControlID: CaseIterable {
+    case playPause, back10, forward10, next, mute, captions, speed, quality, audioLanguage, floatingPlayer, fullScreen, close, returnToPlayer
+}
+
+/// One control as a surface draws it: its glyph, what it says, whether it can be pressed, and what pressing it does.
+struct ControlSpec {
+    let id: ControlID
+    /// An SF Symbol name; empty when `busy`.
+    var symbol: String
+    /// What pressing it does, for VoiceOver.
+    var label: String
+    /// The tooltip.
+    var help: String
+    var enabled = true
+    /// A spinner in place of the glyph: the video is still opening.
+    var busy = false
+    /// What it's set to, for VoiceOver and the speed pill's words ("Muted", "1.5×").
+    var value: String? = nil
+    let perform: () -> Void
+    /// The choices behind it (speed, the captions' languages), as menu entries any renderer can draw.
+    var menu: (() -> [MenuEntry])? = nil
+}
+
+/// What each video control does and says, decided once for every surface. Specs are computed when read, so a view that draws
+/// one observes only what that control depends on (the play disc: the failure and whether it's meant to play), never the clock.
+@MainActor
+struct PlayerControls {
+    let model: PlayerModel
+    var surface: VideoSurface = .stage
+    /// The mini picture: its disc on a failed video goes to the watch page, where the failure says what can be done.
+    var showFailure: (() -> Void)? = nil
+
+    /// The parity table: which controls each surface offers. The one place a "works here, not there" is decided.
+    static func offered(on surface: VideoSurface) -> Set<ControlID> {
+        switch surface {
+        case .stage, .fullScreen: [.playPause, .back10, .forward10, .mute, .captions, .speed, .quality, .audioLanguage, .floatingPlayer, .fullScreen]
+        case .mini: [.playPause, .back10, .forward10, .next, .close, .returnToPlayer]
+        case .floating: [.playPause, .back10, .forward10, .next, .mute, .captions, .speed, .close, .returnToPlayer]
+        }
+    }
+
+    // MARK: Play and pause
+
+    /// What the play disc shows on this surface.
+    var state: PlayState {
+        let failure = model.playbackFailure
+        return PlayState(failed: failure != nil, retryable: failure.map { FailureMessage.Kind(message: $0).retryable } ?? true,
+                         opening: surface.showsOpening && model.loading,
+                         ended: surface.showsEnded && model.phase == .ended, wantsToPlay: model.wantsToPlay)
+    }
+
+    var playPause: ControlSpec { playPause(in: state) }
+
+    /// The disc for `state`, which a surface may hold back from the model (the mini picture follows it only while shown).
+    func playPause(in state: PlayState) -> ControlSpec {
+        let model = model
+        if case .failed = state, surface == .mini {
+            // Its own glyph for the cause; the press goes to where the failure is explained.
+            let kind = FailureMessage.Kind(message: model.playbackFailure ?? "")
+            return ControlSpec(id: .playPause, symbol: kind.symbol, label: "Play", help: "Play", perform: showFailure ?? {})
+        }
+        let label = state.label
+        let help = surface.namesKeys && state.press == .toggle ? "Play / Pause (Space or K)" : label
+        return ControlSpec(id: .playPause, symbol: state.symbol ?? "", label: label, help: help, enabled: state.press != PlayState.Press.none,
+                           busy: state == .opening, perform: model.togglePlayback)
+    }
+
+    // MARK: Back and forward
+
+    /// ±10 has something to seek in: the player has an item. One rule on every surface: a video still opening has none until it's
+    /// resolved, and `phase` (which a view observes) says so; otherwise they work, the next video opening
+    /// behind this one included.
+    private var canSkip: Bool { model.phase != .idle && model.phase != .resolving && model.player.currentItem != nil }
+
+    var back: ControlSpec {
+        let model = model
+        return ControlSpec(id: .back10, symbol: "gobackward.10", label: "Back 10 seconds", help: surface.namesKeys ? "Back 10 seconds (J)" : "Back 10 seconds",
+                           enabled: canSkip) { model.skip(by: -10) }
+    }
+
+    /// The queue's next video, where this surface offers it in place of +10.
+    var next: FeedVideo? { Self.offered(on: surface).contains(.next) ? model.library?.nextVideo : nil }
+
+    /// +10, or with something queued where the surface offers it, the next video (`perform(.next)`).
+    var forward: ControlSpec {
+        let model = model
+        if let next {
+            return ControlSpec(id: .next, symbol: "forward.end.fill", label: "Next video", help: "Next: \(next.title)") { _ = model.playNextInQueue?() }
+        }
+        return ControlSpec(id: .forward10, symbol: "goforward.10", label: "Forward 10 seconds", help: surface.namesKeys ? "Forward 10 seconds (L)" : "Forward 10 seconds",
+                           enabled: canSkip) { model.skip(by: 10) }
+    }
+
+    // MARK: Sound, speed and captions
+
+    /// Mutes or unmutes, with the volume over the picture to say so, as M does: on the stage too, where the button used not to.
+    var mute: ControlSpec {
+        let model = model, muted = model.muted
+        return ControlSpec(id: .mute, symbol: model.speakerSymbol, label: muted ? "Unmute" : "Mute", help: muted ? "Unmute (M)" : "Mute (M)",
+                           value: muted ? "Muted" : "Sound on") { PlayerControls(model: model).perform(.mute) }
+    }
+
+    /// The speed pill: its words are the rate, its menu the rates (`SpeedMenu`).
+    var speed: ControlSpec {
+        let model = model
+        return ControlSpec(id: .speed, symbol: "", label: "Playback speed", help: "Playback speed (Shift-< / Shift->)", value: SpeedMenu.label(model.playbackRate),
+                           perform: {}, menu: { SpeedMenu.entries(model) })
+    }
+
+    /// The captions button, when the video has captions: a press turns them on or off (C), the menu picks the track
+    /// (`CaptionMenu`).
+    var captions: ControlSpec? { Self.captions(model.captions) }
+
+    static func captions(_ captions: CaptionPlayback) -> ControlSpec? {
+        guard CaptionMenu.available(captions) else { return nil }
+        let on = captions.selected != nil
+        return ControlSpec(id: .captions, symbol: on ? "captions.bubble.fill" : "captions.bubble", label: on ? "Turn captions off" : "Turn captions on",
+                           help: captions.error ?? (on ? "Captions off (C) — hold for languages" : "Captions on (C) — hold for languages"),
+                           perform: { captions.toggle() }, menu: { CaptionMenu.entries(captions) })
+    }
+
+    // MARK: Keys, hot keys and menus
+
+    /// What a key, a hot key, a menu item or a media key for the control does: what its button does, wherever that is. False
+    /// when nothing happened (a failure trying again can't help, nothing queued, no picture to float), so a key can beep or
+    /// leave out its confirmation.
+    @discardableResult
+    func perform(_ id: ControlID) -> Bool {
+        switch id {
+        case .playPause:
+            guard state.press != .none else { return false }
+            model.togglePlayback()
+        case .back10: model.skip(by: -10)
+        case .forward10: model.skip(by: 10)
+        // One way to the next video for the ⏭ discs, ⇧N, the Playback and menu-bar menus and the media key (set by the app).
+        case .next: return model.playNextInQueue?() ?? false
+        case .mute: model.muted.toggle(); model.showVolumeHUD()
+        case .captions: model.captions.toggle()
+        case .floatingPlayer:
+            guard !model.audioOnlyInstalled else { return false }
+            model.toggleFloatingPlayer()
+        case .fullScreen: model.toggleFullScreen()
+        case .close: model.stop()
+        // Menus, or the surface's own (the mini picture's return goes through the app's navigation).
+        case .speed, .quality, .audioLanguage, .returnToPlayer: return false
+        }
+        return true
+    }
+}
