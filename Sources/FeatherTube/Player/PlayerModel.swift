@@ -497,13 +497,18 @@ final class PlayerModel {
     }
 
     func openVideo(_ video: FeedVideo, revealPlayer: Bool = true, trigger: OpenTrigger = .user, startAt: Double? = nil, preview: CarriedPreview? = nil, origin: StartOrigin = StartOrigin()) {
-        if currentVideo?.id == video.id, player.currentItem?.status == .readyToPlay, !state.ended, !loading {
+        if isUp(video.id) {
             if revealPlayer && !floatingPlayerOpen { showingPlayer = true }
             if let startAt { seek(to: startAt) }
             preview?.stop()
             return
         }
         startOpen(video.url.absoluteString, video: video, revealPlayer: revealPlayer, trigger: trigger, startAt: startAt, preview: preview, origin: origin, continuing: false)
+    }
+
+    /// This video is in and fine: neither over nor failed, with nothing opening over it. Asked for again, it's only shown.
+    private func isUp(_ id: String?) -> Bool {
+        id != nil && currentVideo?.id == id && player.currentItem?.status == .readyToPlay && !itemIsFailed && !state.ended && !loading
     }
 
     // MARK: Listening
@@ -599,9 +604,13 @@ final class PlayerModel {
     /// `recoveryReason`: what led to a network recovery (a stream that couldn't be prepared, a playing item that failed with its
     /// last error codes, the network back or a stall), for the startup log.
     private func reopen(_ url: URL, video: FeedVideo?, revealPlayer: Bool = true, trigger: OpenTrigger, continuing: Bool, recoveryReason: String? = nil) {
-        let start = OpenPlan.reopenStart(url, currentURL: currentURL, hasItem: player.currentItem != nil, openingStart: pipeline.openingStart)
         startOpen(url.absoluteString, video: video, revealPlayer: revealPlayer, trigger: trigger,
-                  startAt: start, continuing: continuing, recoveryReason: recoveryReason)
+                  startAt: startAskedFor(url), continuing: continuing, recoveryReason: recoveryReason)
+    }
+
+    /// The start this video was asked for with, while it still holds (`OpenPlan.reopenStart`).
+    private func startAskedFor(_ url: URL) -> Double? {
+        OpenPlan.reopenStart(url, currentURL: currentURL, hasItem: player.currentItem != nil, openingStart: pipeline.openingStart)
     }
 
     /// The same open again, after it failed: what it asked for still holds, its start and the play or pause it answers to.
@@ -617,10 +626,8 @@ final class PlayerModel {
     private func startOpen(_ text: String, video: FeedVideo?, revealPlayer: Bool, trigger: OpenTrigger, startAt: Double?, preview: CarriedPreview? = nil,
                            origin: StartOrigin = StartOrigin(), continuing: Bool, recoveryReason: String? = nil, answering: UInt64? = nil) {
         guard let url = VideoLink.canonicalURL(text) else { preview?.stop(); error = "Enter a YouTube video link or video ID. Shorts links are disabled."; return }
-        let id = VideoLink.videoID(in: url)
         let plan = OpenPlan.make(trigger: trigger, continuing: continuing, switchUnderway: switchingQuality, url: url, currentURL: currentURL,
-                                 hasItem: player.currentItem != nil,
-                                 sameVideoReady: id != nil && currentVideo?.id == id && player.currentItem?.status == .readyToPlay && !state.ended && !loading,
+                                 hasItem: player.currentItem != nil, sameVideoReady: isUp(VideoLink.videoID(in: url)),
                                  linkTime: startAt ?? VideoLink.startTime(text), floatingOpen: floatingPlayerOpen)
         let resolve: OpenPlan.Resolve
         switch plan {
@@ -1209,7 +1216,9 @@ final class PlayerModel {
             evictStream(url)
             reopen(url, video: currentVideo, revealPlayer: showingPlayer, trigger: .networkRecovery, continuing: true,
                    recoveryReason: "item: " + FailureMessage.logReason(message) + " " + statuses.filter { $0 != 0 }.map(String.init).joined(separator: ","))
-        case .show: showFailure(message)
+        case .show:
+            evictStream(url)   // however it's opened next, that isn't what it gets
+            showFailure(message)
         }
     }
 
@@ -1368,7 +1377,7 @@ final class PlayerModel {
         } else {
             evictStream(url)
             guard player.currentItem != nil, url == currentURL else {
-                open(url.absoluteString, video: video)
+                open(url.absoluteString, video: video, startAt: startAskedFor(url))
                 return
             }
             // From where it stopped, its last picture held, as a recovery does.

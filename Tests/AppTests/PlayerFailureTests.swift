@@ -21,6 +21,15 @@ import TubeCore
         NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item,
                                         userInfo: error.map { [AVPlayerItemFailedToPlayToEndTimeErrorKey: $0] })
     }
+    /// Twice: the first failure is recovered from without a word, the second is shown.
+    func failForGood(_ model: PlayerModel) async {
+        for _ in 0..<2 {
+            let item = model.player.currentItem
+            fail(item)
+            await until({ model.phase == .failed || model.player.currentItem !== item && !model.loading })
+        }
+        #expect(model.phase == .failed)
+    }
     /// An answer nothing can be made of: two sounds and no picture.
     var unusable: FeatherTube.Stream {
         var stream = FeatherTube.Stream.minute()
@@ -59,12 +68,7 @@ import TubeCore
         model.onWatchFinished = { video, _, _ in left.append(video.id) }
         await open(first, in: model, at: 50)
         if forTheNextOne { model.floatingPlayerChanged(open: true) }   // which keeps it up until that one is ready
-        for _ in 0..<2 {   // the first is recovered from
-            let item = model.player.currentItem
-            fail(item)
-            await until({ model.phase == .failed || model.player.currentItem !== item && !model.loading })
-        }
-        #expect(model.phase == .failed)
+        await failForGood(model)
         model.saveProgress()   // as another app comes forward
         if forTheNextOne { await open(second, in: model) } else { model.stop() }
         #expect(!library.isWatched(first.id) && library.resumePosition(for: first.id).map { $0 >= 49 } == true && left.isEmpty)
@@ -207,14 +211,48 @@ import TubeCore
         model.floatingPlayerChanged(open: true)
         model.openVideo(second)
         await until({ model.error != nil && !model.loading })
-        for _ in 0..<2 {
-            let item = model.player.currentItem
-            fail(item)
-            await until({ model.phase == .failed || model.player.currentItem !== item && !model.loading })
-        }
-        await until({ model.phase == .failed })
+        await failForGood(model)
         model.retry()
         await playing(first, in: model)
+        model.stop()
+    }
+
+    @Test func tryAgainStartsWhereTheLinkSaid() async {
+        let answers = Answer<FeatherTube.Stream>(), start = ContinuousClock.now
+        let model = PlayerModel.quiet { _ in try await answers() }
+        model.open(first.url.absoluteString + "&t=20", video: first)
+        await until({ answers.isWaiting }); answers.fail()
+        await until({ model.phase == .failed })
+        model.retry()
+        await until({ answers.isWaiting }); answers.give(.minute())
+        await playing(first, in: model)
+        #expect(model.isOn(from: 20, since: start))
+        model.stop()
+    }
+
+    /// In the Floating Player its card is still there to click, and that's as good as Try Again.
+    @Test func choosingAVideoThatFailedOpensItAgain() async {
+        let video = FeedVideo.sample(77, duration: 60), start = ContinuousClock.now
+        let streams = MediaEngine.shared.streams, key = Resolver.playbackCacheKey(video.url, height: 1080, av1: false)
+        var asked = 0
+        let model = PlayerModel.quiet { _ in
+            asked += 1
+            streams.restore(.minute(), for: key, until: .distantFuture)   // as the resolver does
+            return .minute()
+        }
+        model.maxHeight = 1080
+        await open(video, in: model)
+        model.floatingPlayerChanged(open: true)
+        await failForGood(model)
+        #expect(Resolver.cachedPlayback(key) == nil, "the stream that failed isn't used again")
+        model.openVideo(video, startAt: 20)
+        await playing(video, in: model)
+        #expect(asked == 3 && model.playbackFailure == nil && model.isOn(from: 20, since: start))
+        await failForGood(model)
+        model.open(video.url.absoluteString + "&t=30")
+        await playing(video, in: model)
+        #expect(model.playbackFailure == nil && model.isOn(from: 30, since: start))
+        streams.forget(key)
         model.stop()
     }
 

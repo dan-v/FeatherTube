@@ -52,7 +52,7 @@ public enum OpenPlan: Equatable, Sendable {
     /// - Parameters:
     ///   - continuing: the caller carries on the installed item (a switch or a recovery of it), rather than a person's open.
     ///   - switchUnderway: a switch of the current video is already preparing; an open of the same video carries it on.
-    ///   - sameVideoReady: the video asked for is the one installed, ready, not ended, and no other open is under way.
+    ///   - sameVideoReady: the video asked for is the one installed, ready, neither over nor failed, and no other open is under way.
     ///   - linkTime: the time the open asks for (its start, or the link's).
     public static func make(trigger: OpenTrigger, continuing: Bool, switchUnderway: Bool, url: URL, currentURL: URL?, hasItem: Bool,
                             sameVideoReady: Bool, linkTime: Double?, floatingOpen: Bool) -> OpenPlan {
