@@ -1,7 +1,7 @@
 import Foundation
 
 /// The feed grid's single keys: letters act on a card because `/` is what searches. Pure, so the mapping is checked without a window;
-/// the grid's responder (`GridKeys` in FeedScreen) only reads the event and runs what this returns.
+/// the page only reads the event (`GridKeys` has the keys) and runs what this returns.
 public enum GridKey: Equatable, Sendable {
     public enum Direction: Sendable { case left, right, up, down }
     case move(Direction)
@@ -57,7 +57,7 @@ public enum GridKey: Equatable, Sendable {
     }
 }
 
-/// Where the selection goes in a grid laid out as rows of IDs (a day section starts a new row, so rows can be short).
+/// Where the selection goes when its card leaves a list: a page's, or Up Next's.
 public enum GridFocus {
     /// The card to select after `removed` leaves the list (dismissed, or taken out of Up Next): the one that takes its place,
     /// or the one before it when it was last, or nothing when the list empties. A card that isn't in the list leaves the
