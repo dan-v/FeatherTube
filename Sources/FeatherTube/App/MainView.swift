@@ -19,7 +19,6 @@ struct RootView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 app.personal.retryLoading(with: app.playbackLibrary)
                 app.retrySession()
-                app.session.signIn.cameBack()
                 guard !app.library.signedOut, !app.playback.fullScreenMode else { return }
                 app.library.loadSelectedPageIfNeeded(); app.library.refreshLatestQuietly(); app.library.syncSubscriptionsIfDue()
             }

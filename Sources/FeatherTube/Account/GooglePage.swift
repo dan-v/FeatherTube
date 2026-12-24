@@ -7,7 +7,7 @@ import WebKit
 /// nothing typed on it. It looks at the address, to know which step it's at, and at the end takes YouTube's cookies.
 ///
 /// The page is told plainly what it's in: the web view's own user agent, not a browser's. Google may turn down a page inside an app,
-/// and then that's said (`Place.refused`) and a browser is the way in.
+/// and then that's said (`Place.refused`).
 @MainActor @Observable
 final class GooglePage: NSObject {
     /// Where on the way it is. The names go in Copy Details, so they're only ever these.
@@ -56,11 +56,11 @@ final class GooglePage: NSObject {
 
     /// YouTube's cookies as the session file, or nil while they don't speak for anyone. Google's own never leave the web view.
     static func session(in cookies: [HTTPCookie]) -> Data? {
-        let jar = BrowserCookies.jar(cookies.map { cookie in
-            BrowserCookie(host: cookie.domain, path: cookie.path, name: cookie.name, value: cookie.value,
+        let jar = CookieJar.file(cookies.map { cookie in
+            Cookie(host: cookie.domain, path: cookie.path, name: cookie.name, value: cookie.value,
                           expires: cookie.expiresDate.map { Int($0.timeIntervalSince1970) } ?? 0, secure: cookie.isSecure, httpOnly: cookie.isHTTPOnly)
         })
-        guard let session = try? BrowserCookies.session(in: jar), SignInReport.Cookies(session).canSign else { return nil }
+        guard let session = try? CookieJar.session(in: jar), SignInReport.Cookies(session).canSign else { return nil }
         return session
     }
 

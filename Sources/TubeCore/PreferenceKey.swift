@@ -19,10 +19,6 @@ public enum PreferenceKey {
     public static let sessionDisconnected = "sessionDisconnected"
     public static let accountName = "accountName"
     public static let accountHandle = "accountHandle"
-    /// The browser profile the session came from. It says Chrome because that was the only browser at first.
-    public static let browserProfileBookmark = "chromeProfileBookmark"
-    public static let browserProfileKind = "browserProfileKind"
-    /// Whether the app read that browser itself, or the helper did: the same one refreshes the session.
-    public static let browserReadByApp = "browserReadByApp"
-    public static let browserSessionRefreshedAt = "browserSessionRefreshedAt"
+    /// From when sessions were copied from a browser: removed at launch.
+    public static let retired = ["chromeProfileBookmark", "browserProfileKind", "browserReadByApp", "browserSessionRefreshedAt"]
 }

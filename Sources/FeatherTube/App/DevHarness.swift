@@ -19,7 +19,7 @@ import TubeCore
 ///           frontmost on|off  hover as if the app were in front   warp X Y  the real pointer, which takes the screen
 /// Pages:    page ROUTE   route   back   forward   search WORDS   playlist ID [TITLE]   channel ID   channeltab TAB [ORDER]   refresh
 ///           select [ID]   playcard ID   cardframe   queue|palette [off]   settings [TAB]   fakeError [TEXT]
-///           signin [expired|off|google|browser|pick N]
+///           signin [expired|off|google]
 ///           description more|less   comments [open|sort N|replies ROW|more ROW]   netlog  what was asked of the network
 /// Player:   state  (everything worth asserting, title last)   open ID   seek S   toggle   stop   fs   controls [hide|hold]   enqueue ID
 ///           audio on|off   captions [select ID|off]   quality [HEIGHT]   seekable   floating open|close|return|hover|corner|tuck|untuck|dodge
@@ -561,15 +561,12 @@ extension DevHarness {
                 return "\(item.state == .on ? "✓" : "")\(item.title)\(item.keyEquivalent.isEmpty ? "" : " [\(option)\(shift)\(item.keyEquivalent)]")\(item.isEnabled ? "" : " (off)")"
             }.joined(separator: " | ")
         }
-        // `signin [expired|off|google|browser|pick N]`: the sign-in's steps, over the made-up browsers in the data folder's `Browsers` (AppFolders.browsers).
-        // Picking one there reads nothing: a Chromium one answers as if macOS's question was refused, Firefox as signed out.
+        // `signin [expired|off|google]`: the sign-in's steps. `google` loads Google's real page; nothing is typed on it.
         DevHarness.commands["signin"] = { args in
             let flow = app.session.signIn
             switch args.first {
             case "off": flow.dismiss()
             case "google": flow.signInWithGoogle()
-            case "browser": flow.useBrowser()
-            case "pick": if case .choose(let choices) = flow.step, let row = args.last.flatMap(Int.init), choices.indices.contains(row) { flow.pick(choices[row]) }
             case let how: app.session.beginSignIn(expired: how == "expired")
             }
             return "\(flow.step)".prefix(120) + ""

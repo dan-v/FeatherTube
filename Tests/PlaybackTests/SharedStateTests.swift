@@ -131,28 +131,6 @@ private struct Refusing: MediaSource {
         await finish()
     }
 
-    /// Refused, the saved session is copied again from the browser, and the request made once more.
-    @Test func aRefusedSessionIsCopiedAgainFromTheBrowser() async throws {
-        let browser = try Browser(preferences)
-        _ = try await Resolver().run(["--check-saved-session"], authenticated: true, playbackRequest: true)
-        #expect(helper.signIns == ["saved"])
-        helper.rejectsSavedSession = true; helper.exports(cookies)
-        _ = try await Resolver().run(["--check-saved-session"], authenticated: true, playbackRequest: true)
-        #expect(helper.signIns == ["saved", "saved", "browser"])
-        withExtendedLifetime(browser) {}
-        await finish()
-    }
-
-    /// Nothing says whose cookies the browser's are now: what was read with them isn't shown as this account's.
-    @Test func anAnswerFromAnUncheckedAccountIsAskedForAgain() async throws {
-        let browser = try Browser(preferences)
-        _ = try await Resolver().run(["--check-saved-session"], authenticated: true, forceBrowserRefresh: true)
-        #expect(helper.signIns == ["browser", "saved"] && PremiumSession.read() == cookies)
-        #expect(preferences.object(forKey: PreferenceKey.browserSessionRefreshedAt) is Date, "kept with the rest of the session's, not in this Mac's own")
-        withExtendedLifetime(browser) {}
-        await finish()
-    }
-
     @Test func quittingLeavesNoHelperAndNoCookies() async throws {
         func folders() throws -> [String] {
             try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("FeatherTube-resolver-\(getpid())-") }
@@ -167,55 +145,6 @@ private struct Refusing: MediaSource {
         await #expect(throws: (any Error).self) { try await run.value }
         #expect(Resolver.outstandingHelpers == 0)
         await finish()
-    }
-
-    /// A made-up browser profile, remembered as the one the session came from.
-    final class Browser {
-        let database: Database
-        init(_ preferences: UserDefaults) throws {
-            let profile = TestMedia.folder.appending(path: "profile-\(UUID())", directoryHint: .isDirectory)
-            database = try Database(profile.appending(path: "Cookies"))
-            database.run("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT); CREATE TABLE cookies(host_key TEXT, name TEXT); INSERT INTO cookies VALUES ('.youtube.com', 'n')")
-            preferences.set(try profile.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil),
-                            forKey: PreferenceKey.browserProfileBookmark)
-        }
-    }
-    /// This process's own: the app, or tests elsewhere on this Mac, may be making theirs.
-    func copies() -> Set<String> {
-        Set(((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("FeatherTube-session-\(getpid())-") })
-    }
-
-    /// A copy begun while the browser holds its lock, which goes once `meanwhile` has run. A copy waits a second for it: a Mac too busy
-    /// to let go in time gets another go.
-    func copyWhileLocked(_ meanwhile: () -> Void = {}) async throws -> Result<URL?, any Error> {
-        var result: Result<URL?, any Error> = .success(nil)
-        for _ in 0..<5 {
-            let browser = try Browser(preferences), began = ContinuousClock.now
-            browser.database.run("BEGIN EXCLUSIVE")
-            let copying = Task { try await PremiumSession.browserSnapshot()?.folder }
-            // It has begun by the end of this, and met the lock unless the Mac is busy. Not looked for among the copies: thousands of
-            // other files in the temporary folder can take longer to list than it waits.
-            try await Task.sleep(for: .milliseconds(100))
-            meanwhile()
-            browser.database.run("COMMIT")
-            let held = ContinuousClock.now - began
-            result = await copying.result
-            if held < .milliseconds(900) { break }
-        }
-        return result
-    }
-
-    /// This actor holds the lock: a copy waiting for it here would never see it let go.
-    @Test func theCookieCopyWaitsAwayFromTheMainActor() async throws {
-        let folder = try #require(try await copyWhileLocked().get())
-        #expect(try Database(folder.appending(path: "Cookies")).rows("SELECT host_key FROM cookies") == [".youtube.com"])
-        try FileManager.default.removeItem(at: folder)
-    }
-
-    @Test func aCopyThatOutlivesItsSessionIsThrownAway() async throws {
-        let before = copies(), result = try await copyWhileLocked { session.disconnect() }
-        #expect(throws: CancellationError.self) { try result.get() }
-        #expect(copies().subtracting(before).isEmpty)
     }
 
     /// A development session may be a real account's: watching here is never told to YouTube, and nothing leaves Watch Later.

@@ -456,7 +456,6 @@ private struct FeedPageView: View {
         else { library.channelPages.load(channelTab, of: channel, force: true) }
     }
 
-    /// The session expired and refreshing it from the same browser didn't help: the one-click sign-in again, from that profile first.
     private var reconnectButton: some View {
         Button(app.session.connecting ? "Signing In…" : "Sign In Again…") { app.session.beginSignIn(expired: true) }
             .disabled(app.session.connecting)
