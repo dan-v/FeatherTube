@@ -39,6 +39,7 @@ final class PlaybackClock {
     }
 
     func setVisible(_ visible: Bool) {
+        guard visible != self.visible else { return }
         self.visible = visible
         updateTimer()
         if visible { refresh() }

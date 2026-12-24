@@ -3,9 +3,9 @@ import AppKit
 import SwiftUI
 import TubeCore
 
-/// The floating player's content: the video, captions and the compact chrome (`CompactChromeView`), which shows the mini picture's
-/// controls while the pointer is over it. The panel's own behaviour is here: dragging, resizing, the tucked sliver, a drop, the
-/// right-click menu, and the pointer's comings and goings, which arm the hot keys and the peek.
+/// The floating player's content: the video, captions, and while the pointer is over it the controls (`FloatingChromeView`). The
+/// panel's own behaviour is here: dragging, resizing, the tucked sliver, a drop, the right-click menu, and the pointer's comings
+/// and goings, which arm the hot keys and the peek.
 final class FloatingStageView: NSView {
     private enum Interaction {
         case drag(start: NSRect, from: NSPoint, moved: Bool)
@@ -13,7 +13,7 @@ final class FloatingStageView: NSView {
         case scrub
     }
     let videoLayer = AVPlayerLayer()
-    let chrome: CompactChromeView
+    let chrome: FloatingChromeView
     private let captionHost: NSView
     /// How far the captions stand above the bottom edge: clear of the title and time while the hover bar is up.
     private let captionLift: FloatingCaptionLift
@@ -39,7 +39,7 @@ final class FloatingStageView: NSView {
         let lift = FloatingCaptionLift()
         captionLift = lift
         captionHost = PassThroughHost(rootView: FloatingCaptions(model: owner.model, lift: lift))
-        chrome = CompactChromeView(model: owner.model, clock: owner.clock)
+        chrome = FloatingChromeView(owner: owner, captionLift: lift)
         super.init(frame: NSRect(x: 0, y: 0, width: 480, height: 270))
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
@@ -51,7 +51,6 @@ final class FloatingStageView: NSView {
         videoLayer.videoGravity = .resizeAspect
         layer?.addSublayer(videoLayer)
         addSubview(captionHost)
-        chrome.host = self
         chrome.frame = bounds
         chrome.autoresizingMask = [.width, .height]
         addSubview(chrome)
@@ -150,7 +149,7 @@ final class FloatingStageView: NSView {
         if on { owner?.startWatchingModifiers() }
     }
 
-    private func showChrome() { chrome.setHovered(hovered || tuckedEdge == nil && assistive?.on == true) }
+    private func showChrome() { chrome.setShown(hovered || tuckedEdge == nil && assistive?.on == true) }
 
     /// The panel is closing, and takes the controls and their clock with it, whatever kept them up.
     func retire() {
@@ -171,10 +170,6 @@ final class FloatingStageView: NSView {
     /// One tick of the clock, once a second and only while hovered.
     func clockTicked(position: Double, duration: Double) { chrome.clockTicked(position: position, duration: duration) }
 
-    private func press(at point: NSPoint) -> FloatingPress {
-        FloatingGeometry.press(at: point, in: bounds.size, scrubs: chrome.scrubs)
-    }
-
     // MARK: Pressing
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -194,7 +189,7 @@ final class FloatingStageView: NSView {
         if tuckedEdge != nil { owner?.untuck(); return }
         owner?.cancelSpring()
         let point = convert(event.locationInWindow, from: nil)
-        switch press(at: point) {
+        switch FloatingGeometry.press(at: point, in: bounds.size, scrubs: chrome.scrubs) {
         case .resize(let x, let y): interaction = .resize(start: window.frame, from: NSEvent.mouseLocation, x: x, y: y)
         case .scrub:
             interaction = .scrub
@@ -242,21 +237,6 @@ final class FloatingStageView: NSView {
     var captionBottom: CGFloat { captionLift.bottom }
     var harnessSummary: String { "hovered=\(hovered) controls=\(chrome.shown) playSymbol=\(playButton.symbol) layerHasPlayer=\(videoLayer.player != nil) ready=\(videoLayer.isReadyForDisplay) trackingAreas=\(trackingAreas.count) captionBottom=\(captionLift.bottom)" }
     #endif
-}
-
-extension FloatingStageView: CompactChromeHost {
-    func press(at point: NSPoint, in size: NSSize, scrubs: Bool) -> FloatingPress {
-        FloatingGeometry.press(at: convert(point, from: chrome), in: bounds.size, scrubs: scrubs)
-    }
-    func close() { owner?.closeButton() }
-    func returnToPlayer() { owner?.returnToMain() }
-    func showMenu(_ entries: [MenuEntry], from view: NSView) { owner?.showMenu(entries, from: view) }
-    func perform(_ action: PlaybackFailureAction) { owner?.perform(action) }
-    /// Above the highest label the bar shows (the title, or the time when the title is hidden), or 8 off the edge without it.
-    func chromeMoved() {
-        let lift = chrome.captionFloor
-        if captionLift.bottom != lift { withAnimation(Motion.settle) { captionLift.bottom = lift } }
-    }
 }
 
 // MARK: Dropping a video on the picture
