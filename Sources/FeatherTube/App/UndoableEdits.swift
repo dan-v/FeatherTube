@@ -1,8 +1,8 @@
 import Foundation
 import TubeCore
 
-/// Every change ⌘Z takes back: to Up Next, to what the feeds and History show, to Watch Later. Each is undone by its opposite, made the
-/// same way, so ⇧⌘Z makes it again.
+/// Every change ⌘Z takes back: to Up Next, to what the feeds and History show, to Watch Later, to subscriptions. Each is undone by its
+/// opposite, made the same way, so ⇧⌘Z makes it again.
 @MainActor final class UndoableEdits {
     private let playbackLibrary: PlaybackLibrary, personal: PersonalLibrary, library: Library
     private let undoManager: @MainActor () -> UndoManager?
@@ -89,7 +89,7 @@ import TubeCore
         made(name) { $0.arrangeQueue(before, name: name) }
     }
 
-    // MARK: Watch Later and History
+    // MARK: The account's lists
 
     /// ⌘Z does the opposite even before YouTube has answered (the account's write is followed by another), and only in the account it
     /// was made in. A video still listed is one YouTube didn't remove: there's nothing to put back.
@@ -101,6 +101,20 @@ import TubeCore
             $0.setWatchLater(video, saved: !saved, name: name)
         }
     }
+
+    /// As Watch Later's, and only while the channel is still followed, or not, as this left it: one that YouTube refused changed nothing.
+    /// A card knows less of a channel than the list does, which is how it goes back.
+    func setSubscribed(_ channel: Channel, _ subscribed: Bool, name: String? = nil) {
+        let account = PremiumSession.generation, name = name ?? (subscribed ? "Subscribe" : "Unsubscribe")
+        let channel = library.channel(forID: channel.id) ?? channel
+        library.changeSubscription(channel, subscribed: subscribed)
+        made(name) {
+            guard PremiumSession.generation == account, $0.library.wantsToFollow(channel.id) == subscribed else { return }
+            $0.setSubscribed(channel, !subscribed, name: name)
+        }
+    }
+
+    // MARK: History
 
     /// ⌘Z puts back exactly what was there: how far in you were, or, for a video you'd never played, no entry in History at all.
     func toggleWatched(_ video: FeedVideo) {

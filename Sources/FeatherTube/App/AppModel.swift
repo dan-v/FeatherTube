@@ -512,9 +512,7 @@ final class AppModel {
         }
     }
 
-    func changeSubscription(_ channel: Channel, subscribed: Bool) {
-        library.changeSubscription(channel, subscribed: subscribed)
-    }
+    func changeSubscription(_ channel: Channel, subscribed: Bool) { edits.setSubscribed(channel, subscribed) }
 
     /// Saved or removed. What it is now: true for saved.
     @discardableResult

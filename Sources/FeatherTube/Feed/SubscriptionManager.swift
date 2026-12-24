@@ -56,7 +56,7 @@ struct SubscriptionManager: View {
                                 Label("Subscribed", systemImage: "checkmark").font(TubeStyle.meta).foregroundStyle(.secondary)
                             } else {
                                 if library.changingChannels.contains(channel.id) { ProgressView().controlSize(.small) }
-                                Button("Subscribe") { library.changeSubscription(channel, subscribed: true) }
+                                Button("Subscribe") { app.changeSubscription(channel, subscribed: true) }
                                     .primaryButton().disabled(library.changingChannels.contains(channel.id))
                             }
                         }
@@ -79,7 +79,7 @@ struct SubscriptionManager: View {
                         Text(channel.title).font(TubeStyle.cardTitle)
                         Spacer()
                         if library.changingChannels.contains(channel.id) { ProgressView().controlSize(.small) }
-                        Button("Unsubscribe") { library.changeSubscription(channel, subscribed: false) }
+                        Button("Unsubscribe") { app.changeSubscription(channel, subscribed: false) }
                             .buttonStyle(.borderless).foregroundStyle(.secondary).frame(minHeight: 30)
                             .accessibilityLabel("Unsubscribe from \(channel.title)").disabled(library.changingChannels.contains(channel.id))
                     }.padding(.vertical, Space.s6).listRowBackground(TubeStyle.canvas)

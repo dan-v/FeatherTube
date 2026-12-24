@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import TubeCore
 
-/// The channels the account follows: the list as last read, and the changes to it on their way to YouTube. What a change means for the
-/// pages is the library's to say.
+/// The channels the account follows: the list as last read, and the changes to it on their way to YouTube: one at a time for each channel,
+/// followed by the newest wish if that has changed meanwhile, as Watch Later's are. What a change means for the pages is the library's to say.
 @MainActor @Observable
 final class Subscriptions {
     enum Event {
@@ -25,6 +25,8 @@ final class Subscriptions {
     private var byID: [String: Channel] = [:]
     private(set) var syncing = false
     private(set) var changing = Set<String>()
+    /// The newest wish for each channel with a change on its way.
+    @ObservationIgnored private var wishes: [String: (channel: Channel, subscribed: Bool)] = [:]
     /// When the list was read; nil when it's to be read at the next chance.
     @ObservationIgnored private var read: Date?
     /// The account it was read for. Another account signing in doesn't get it: the sidebar, Latest, backups and "already subscribed"
@@ -93,8 +95,12 @@ final class Subscriptions {
 
     // MARK: Changing it
 
+    /// Followed as asked: the newest wish while one is on its way, otherwise as YouTube last said.
+    func wants(_ id: String) -> Bool { wishes[id]?.subscribed ?? (self[id] != nil) }
+
     /// Subscribes or unsubscribes on YouTube.
     func change(_ channel: Channel, subscribed: Bool) {
+        wishes[channel.id] = (channel, subscribed)
         guard !changing.contains(channel.id) else { return }
         revision &+= 1
         changing.insert(channel.id)
@@ -108,6 +114,8 @@ final class Subscriptions {
                 tell(.changed(channel, subscribed: subscribed))
             }
             revision &+= 1; changing.remove(channel.id)
+            // Asked otherwise while this was on its way: that's the answer now. A failure drops what was waiting with it.
+            if let wish = wishes.removeValue(forKey: channel.id), failure == nil, wish.subscribed != subscribed { change(wish.channel, subscribed: wish.subscribed) }
             tell(.settled)
         }
     }
@@ -140,7 +148,7 @@ final class Subscriptions {
     /// Another account, or a restore: what was on its way no longer counts here.
     func reset() {
         epoch = UUID(); revision &+= 1
-        changing.removeAll(); syncing = false
+        changing.removeAll(); wishes.removeAll(); syncing = false
     }
 
     // MARK: Files

@@ -82,6 +82,35 @@ import TubeCore
         #expect(library.changingWatchLater.isEmpty && account.writes.count == 1)
     }
 
+    // MARK: Subscriptions
+
+    /// From a card, which knows less of the channel than the list.
+    @Test func anUnsubscribeGoesBackAndForth() async throws {
+        let channel = Channel(id: Channel.sample(1).id, title: "Channel 1", avatarURL: URL(string: "https://example.test/avatar.jpg"))
+        func taken() async {
+            await until({ account.subscriptionWrites.isWaiting })
+            account.subscriptionWrites.give(())
+            await until({ library.changingChannels.isEmpty })
+        }
+        try library.restoreChannels([channel], merge: false)
+        step { app.changeSubscription(.sample(1), subscribed: false) }
+        await taken()
+        #expect(library.channels.isEmpty && undo.undoActionName == "Unsubscribe")
+        undo.undo(); await taken()
+        #expect(library.channels == [channel] && undo.redoActionName == "Unsubscribe")
+        undo.redo(); await taken()
+        #expect(library.channels.isEmpty && account.writes.map(\.added) == [false, true, false])
+    }
+
+    @Test func aSubscriptionYouTubeRefusedLeavesNothingToTakeBack() async {
+        step { app.changeSubscription(.sample(1), subscribed: true) }
+        await until({ account.subscriptionWrites.isWaiting })
+        account.subscriptionWrites.fail()
+        await until({ library.changingChannels.isEmpty })
+        undo.undo()
+        #expect(library.changingChannels.isEmpty && account.writes.count == 1)
+    }
+
     // MARK: What ends it
 
     @Test func anotherAccountHasNothingToUndo() async {

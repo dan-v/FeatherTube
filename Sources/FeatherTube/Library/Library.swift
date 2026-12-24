@@ -710,6 +710,7 @@ final class Library {
     var syncingSubscriptions: Bool { subscriptions.syncing }
     var changingChannels: Set<String> { subscriptions.changing }
     func isFollowing(_ id: String) -> Bool { subscriptions[id] != nil }
+    func wantsToFollow(_ id: String) -> Bool { subscriptions.wants(id) }
     func changeSubscription(_ channel: Channel, subscribed: Bool) { subscriptions.change(channel, subscribed: subscribed) }
     func syncSubscriptions() { subscriptions.sync() }
     /// Coming back to the app: subscriptions made on a phone or the web reach the sidebar, and Latest's fourteen days, without Manage

@@ -46,16 +46,38 @@ import TubeCore
         #expect(failures == 1 && list.channels == [.sample(1)])
     }
 
+    /// ⌘Z before YouTube has answered.
+    @Test func theNewestWishFollowsTheChangeOnItsWay() async {
+        let channel = Channel.sample(1)
+        func answer(_ taken: Bool = true) async {
+            await until({ account.subscriptionWrites.isWaiting })
+            if taken { account.subscriptionWrites.give(()) } else { account.subscriptionWrites.fail() }
+        }
+        list.change(channel, subscribed: true); list.change(channel, subscribed: false)
+        #expect(!list.wants(channel.id))
+        await answer(); await answer()
+        await until({ list.changing.isEmpty })
+        #expect(list.channels.isEmpty && account.writes.map(\.added) == [true, false])
+        list.change(channel, subscribed: true); list.change(channel, subscribed: false); list.change(channel, subscribed: true)
+        await answer()
+        await until({ list.changing.isEmpty })
+        #expect(list.channels == [channel] && account.writes.count == 3, "wanted as it came out")
+        list.change(channel, subscribed: false); list.change(channel, subscribed: true)
+        await answer(false)
+        await until({ list.changing.isEmpty })
+        #expect(list.wants(channel.id) && account.writes.count == 4, "refused, it's as it was")
+    }
+
     @Test func aChangeForTheLastAccountCountsForNothing() async throws {
         list.belong(to: "one", fingerprint: nil)
         var told = 0
         list.tell = { _ in told += 1 }
-        list.change(.sample(1), subscribed: true); list.sync()
+        list.change(.sample(1), subscribed: true); list.change(.sample(1), subscribed: false); list.sync()
         await until({ account.subscriptionWrites.isWaiting && feeds.subscriptions.isWaiting })
         list.reset(); list.belong(to: "another", fingerprint: nil)
         account.subscriptionWrites.give(()); feeds.subscriptions.give([.sample(2)])
         try await Task.sleep(for: .milliseconds(5))
-        #expect(told == 0 && list.channels.isEmpty && !list.syncing && list.changing.isEmpty)
+        #expect(told == 0 && list.channels.isEmpty && !list.syncing && list.changing.isEmpty && account.writes.count == 1)
     }
 
     @Test func aChannelsOwnPageFillsInOnlyOneThatIsFollowed() throws {
