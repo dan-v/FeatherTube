@@ -128,6 +128,7 @@ extension LibraryTests {
         #expect(pages.asked == [0, 1, 2] && !library.hasMore(page))
         library.selection = .latest
         #expect(await library.loadEntirePlaylist(page, limit: 500).count == 5, "leaving it loses nothing")
+        account.key = "another"; account.fingerprint = "another session"
         library.invalidateAccount()
         #expect(library.videos(forPlaylistPage: page).isEmpty, "another account sees none of it")
         #expect(account.writes.isEmpty)

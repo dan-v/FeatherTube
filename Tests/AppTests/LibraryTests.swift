@@ -253,6 +253,48 @@ import TubeCore
         #expect(feeds.latestSince.last == .some(nil), "it starts with the newest, as a first read does")
     }
 
+    /// The app stopped between a new sign-in and the cache's write. Whose lists they are is noted by handle once there is one, before that
+    /// by the sign-in.
+    @Test(arguments: [("another", "another session", false), ("account", "a newer session", true), ("its handle", "account", true)])
+    func aLaunchKeepsOnlyTheListsOfWhoeverIsSignedIn(_ key: String, _ fingerprint: String, _ kept: Bool) async throws {
+        _ = try await signedInLibrary()
+        account.key = key; account.fingerprint = fingerprint
+        let relaunched = library()
+        #expect(relaunched.channels.isEmpty != kept && relaunched.videos.isEmpty != kept && relaunched.homeVideos.isEmpty != kept)
+        relaunched.flush()
+        let saved = FeedCache(url: file).load()
+        #expect(saved.channels.isEmpty != kept && saved.pages["latest"]?.videos.isEmpty != kept, "in the file, too")
+    }
+
+    /// The Keychain didn't say at launch who's signed in.
+    @Test func anotherAccountsListsGoOnceTheKeychainAnswers() async throws {
+        _ = try await signedInLibrary()
+        account.signedIn = nil; account.key = nil; account.fingerprint = nil
+        let library = library()
+        #expect(library.channels.count == 2)
+        account.signedIn = true; account.key = "another"; account.fingerprint = "another session"
+        library.sessionRead()
+        #expect(library.channels.isEmpty && library.videos.isEmpty)
+        await give([], to: feeds.latest, for: library)
+    }
+
+    /// The file from before there was a database is an account's lists as well.
+    @Test(arguments: [true, false]) func signingOutRemovesTheEarlierFile(_ launchedSignedOut: Bool) async throws {
+        let earlier = TestMedia.folder.appending(path: "\(UUID()).json")
+        try Data(#"{"channels":[{"id":"\#(Channel.sample(1).id)","title":"Channel 1"}]}"#.utf8).write(to: earlier)
+        account.signedIn = !launchedSignedOut
+        let library = Library(cacheURL: file, importing: earlier, account: account, makeResolver: { feeds })
+        #expect(library.channels.isEmpty == launchedSignedOut)
+        if !launchedSignedOut {
+            library.flush()
+            #expect(FileManager.default.fileExists(atPath: earlier.path))
+            account.signedIn = false
+            sessionChanges()
+        }
+        library.flush()
+        #expect(!FileManager.default.fileExists(atPath: earlier.path))
+    }
+
     /// The same words are asked again for the same account. For another they aren't: it never searched for them.
     @Test(arguments: [true, false]) func theLastSearchIsItsAccounts(_ same: Bool) async throws {
         let app = AppModel.quiet(feeds: feeds, account: account), library = app.library

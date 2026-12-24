@@ -39,7 +39,7 @@ public final class FeedCache: @unchecked Sendable {
     private var stored = Contents()
 
     /// Starts reading at once; `load` waits for it. `earlier`: the `library.json` from before there was a database, read when the
-    /// database is first made and never written.
+    /// database is first made, never written, and there until its account goes (`forgetEarlier`).
     public init(url: URL, importing earlier: URL? = nil) {
         self.url = url; self.earlier = earlier
         queue.async { self.open() }
@@ -49,6 +49,9 @@ public final class FeedCache: @unchecked Sendable {
 
     /// Everything as it now is; the pages and lists that changed are written, off the main thread.
     public func save(_ contents: Contents) { queue.async { self.write(contents) } }
+
+    /// The earlier file holds an account's lists, too: they go with it.
+    public func forgetEarlier() { queue.async { if let earlier = self.earlier { try? FileManager.default.removeItem(at: earlier) } } }
 
     /// Waits for what's been saved to be in the file.
     public func flush() { queue.sync { try? database?.checkpoint() } }

@@ -189,7 +189,8 @@ final class Library {
             ?? FeedCache(url: AppFolders.support.appendingPathComponent(FeedCache.fileName), importing: AppFolders.support.appendingPathComponent("library.json"))
         show(cache.load())
         noteSession()
-        if signedOut { forgetAccountPages() }
+        // The app may have stopped between a sign-in or a sign-out and the cache's write: what was kept is the last account's then.
+        if signedOut || isSameAccount() == false { forgetAccountPages(); save() }
         subscriptions.tell = { [weak self] in self?.heard($0) }
         watchLater.tell = { [weak self] in self?.heard($0) }
         requests.started = { [weak self] page, message in
@@ -216,6 +217,11 @@ final class Library {
         signedOut = !signedIn
         if signedOut { subscriptions.forget() }
     }
+    /// Whether the lists here are those of whoever is signed in, whose they are from now on; nil when that can't be told.
+    private func isSameAccount() -> Bool? {
+        guard !signedOut, let key = account.key else { return nil }
+        return subscriptions.belong(to: key, fingerprint: account.fingerprint)
+    }
 
     /// Told once an account has come or gone: what was done as the last one is over. `same`: it's the last one, signed in again.
     @ObservationIgnored var accountChanged: (_ same: Bool) -> Void = { _ in }
@@ -233,12 +239,13 @@ final class Library {
         updateChannelFacts()
         freshTask?.cancel(); freshTask = nil; freshVideos = []; freshBuiltAt = nil; heldFresh = nil
         latestStale = false; latestLacksChannel = false
+        cache.forgetEarlier()
     }
 
     func invalidateAccount() {
         noteSession()
         // Someone signing in again finds everything as they left it; another account finds nothing of theirs.
-        let same = if !signedOut, let key = account.key { subscriptions.belong(to: key, fingerprint: account.fingerprint) } else { false }
+        let same = isSameAccount() == true
         connectionTrouble(false)
         requests.backoff = RetryBackoff(); clearPageErrors()
         subscriptions.reset(); watchLater.reset()
@@ -546,7 +553,9 @@ final class Library {
     /// The Keychain has answered after all: with the session these pages are of, or that there's none.
     func sessionRead() {
         noteSession()
-        if signedOut { invalidateAccount() } else { refreshAfterConnecting() }
+        guard !signedOut else { invalidateAccount(); return }
+        if isSameAccount() == false { forgetAccountPages() }
+        refreshAfterConnecting()
     }
 
     func refreshAfterConnecting() {

@@ -136,11 +136,12 @@ final class Subscriptions {
 
     /// Signed in as `account`, in the session `fingerprint` names. Lists from before this was recorded are taken as this account's, and
     /// so is one recorded under this same session's fingerprint (before handles were used); another account's goes and is read again.
-    /// True when it's known to be the account from before.
-    @discardableResult func belong(to account: String, fingerprint: String?) -> Bool {
+    /// True when it's known to be the account from before, false when it's known to be another, nil when that wasn't recorded.
+    @discardableResult func belong(to account: String, fingerprint: String?) -> Bool? {
         defer { owner = account }
-        let same = owner != nil && (owner == account || owner == fingerprint)
-        if owner != nil, !same { channels = []; read = nil }
+        guard let owner else { return nil }
+        let same = owner == account || owner == fingerprint
+        if !same { channels = []; read = nil }
         return same
     }
     func forget() { channels = []; read = nil; owner = nil }
