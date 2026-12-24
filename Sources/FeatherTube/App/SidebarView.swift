@@ -97,23 +97,33 @@ private struct SelectableList<Content: View>: View {
 
 /// A page row: its symbol in the accent and its title. The system styles the selected row (semibold on macOS 27, WWDC26 289),
 /// so page rows and channel rows select alike, as Finder's and Mail's do.
-private struct SidebarPageLabel: View {
+struct SidebarPageLabel: View {
     let title: String
     let symbol: String
-    @Environment(\.appearsActive) private var active
 
     var body: some View {
-        Label {
-            Text(title).lineLimit(1)
-        } icon: {
-            // In the accent (grey in an inactive window), as Finder's and Mail's are, in a 20 pt box as tall as a channel's avatar, so page and
-            // channel rows share one rhythm.
-            // Outlines throughout: the sidebar fills some symbols on its own (Home, Latest) and not others. 13 pt, so the widest
-            // (Home) still fits the box: at 15 several overflowed it and sat off-centre against the label.
-            Image(systemName: symbol).symbolVariant(.none).font(.system(size: 13))
-                .foregroundStyle(active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                .frame(width: 20, height: 20)
-        }
+        Label { Text(title).lineLimit(1) } icon: { SidebarSymbol(name: symbol) }
     }
 }
 
+/// In the accent, as Finder's and Mail's are: grey in an inactive window, and white, as the title is, on the chosen row while that's
+/// filled with the accent (the sidebar has the keyboard). A view of its own because only what's inside the icon is told of the fill.
+private struct SidebarSymbol: View {
+    let name: String
+    @Environment(\.appearsActive) private var active
+    @Environment(\.backgroundProminence) private var background
+
+    private var style: AnyShapeStyle {
+        if background == .increased { return AnyShapeStyle(.primary) }
+        return active ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary)
+    }
+
+    var body: some View {
+        // Outlines throughout: the sidebar fills some symbols on its own (Home, Latest) and not others. 13 pt, so the widest
+        // (Home) still fits the box: at 15 several overflowed it and sat off-centre against the label.
+        Image(systemName: name).symbolVariant(.none).font(.system(size: 13))
+            .foregroundStyle(style)
+            // A 20 pt box, as tall as a channel's avatar, so page and channel rows share one rhythm.
+            .frame(width: 20, height: 20)
+    }
+}
