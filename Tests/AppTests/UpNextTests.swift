@@ -67,6 +67,54 @@ import TubeCore
         model.stop()
     }
 
+    /// No connection when it's the next one's turn, and then there is. In the Floating Player the first one's end stays up meanwhile.
+    @Test(arguments: [false, true], [false, true]) func whatCouldntConnectComesInPlayingOnceItCan(floating: Bool, pausedMeanwhile: Bool) async {
+        let network = FakeNetwork(), library = PlaybackLibrary.empty(), answers = Answer<FeatherTube.Stream>()
+        let model = PlayerModel.quiet(library: library, recovery: PlaybackRecovery(waits: .init(window: 0, settle: 0), network: network.source)) { [first] url in
+            url == first.url ? .minute() : try await answers()
+        }
+        library.enqueue(second)
+        model.openVideo(first)
+        await until({ model.phase == .playing })
+        if floating { model.floatingPlayerChanged(open: true) }
+        model.player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: model.seconds + 0.2, preferredTimescale: 600)
+        await until({ answers.isWaiting })
+        network.report(false); answers.fail(URLError(.notConnectedToInternet))
+        await until({ model.error == FailureMessage.unreachable && !model.loading }, "it says so")
+        network.report(true)
+        await until({ answers.isWaiting }, "it's asked for again")
+        if pausedMeanwhile { model.togglePlayback() }
+        answers.give(.minute())
+        await until({ model.currentVideo?.id == second.id && !model.loading && model.player.currentItem?.status == .readyToPlay })
+        #expect(model.wantsToPlay == !pausedMeanwhile && (model.player.rate > 0) == !pausedMeanwhile && model.error == nil)
+        await until({ library.queue.isEmpty })
+        model.stop()
+    }
+
+    /// The first answer was no good, or never came: it's still Up Next's turn for the second.
+    @Test(arguments: [false, true], [false, true]) func whatTurnsOutPrivateOnARetryIsPassedOver(floating: Bool, unanswered: Bool) async {
+        let library = PlaybackLibrary.empty(), network = FakeNetwork()
+        var asked = 0
+        let model = PlayerModel.quiet(library: library, recovery: PlaybackRecovery(waits: .init(settle: 0), network: network.source)) { [second] url in
+            guard url == second.url else { return .minute() }
+            asked += 1
+            if asked > 1 { throw AppFailure(message: "This video is private.") }
+            if unanswered { throw URLError(.networkConnectionLost) }
+            var stream = FeatherTube.Stream.minute()
+            stream.vcodec = "avc1.64001e"
+            stream.requested_formats = stream.requested_formats.map { $0 + $0 }   // two sounds and no picture
+            return stream
+        }
+        library.enqueue(second); library.enqueue(third)
+        model.openVideo(first)
+        await until({ model.phase == .playing })
+        if floating { model.floatingPlayerChanged(open: true) }
+        model.player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: model.seconds + 0.2, preferredTimescale: 600)
+        await until({ model.currentVideo?.id == third.id && model.phase == .playing })
+        #expect(asked == 2 && model.error == "Skipped “\(second.title)”. This video is private.")
+        model.stop()
+    }
+
     @Test func nextGoesPastTheOneThatFailed() async {
         let setup = Setup([second, third], refusing: second), model = setup.model!
         model.openVideo(second)

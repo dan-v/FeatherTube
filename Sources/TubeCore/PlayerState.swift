@@ -87,10 +87,13 @@ public struct PlayerState: Equatable, Sendable {
     }
 
     /// The network is back and the video is opened again: it plays if nothing but the failure stopped it, and where leaving the page
-    /// wouldn't have paused it.
-    public mutating func retryAfterNetwork(away: Bool) {
-        guard wantsToPlay || intent.revision == failurePause else { return }
-        if away { leave() } else { intent.request(true) }
+    /// wouldn't have paused it. `revision`: what an open tried again answers to. While that stands it's to play, though the player is paused
+    /// at the end of the video before it, which the Floating Player keeps up. Returns what it answers to from now on.
+    @discardableResult
+    public mutating func retryAfterNetwork(away: Bool, answering revision: UInt64? = nil) -> UInt64? {
+        guard wantsToPlay || intent.revision == failurePause || intent.revision == revision else { return revision }
+        if away { leave(); return revision }
+        return intent.request(true)
     }
 
     /// The person asked for it, wherever it's shown: leaving isn't why it's paused any more.

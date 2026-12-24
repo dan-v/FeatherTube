@@ -102,13 +102,21 @@ import Testing
         #expect(state.sleep() == .pause)
         state.failed("Offline"); state.retryAfterNetwork(away: false); state.retryAfterNetwork(away: true)
         #expect(!state.wantsToPlay && !state.pausedByLeaving, "paused when it failed")
-        // The queue's next video, under a Floating Player that shows the last one's end.
+        // The queue's next video, under a Floating Player that shows the last one's end. It played on, or it stopped there.
         _ = state.toggle(atEnd: false)
         state.finished(pausing: false)
         _ = state.showOpenFailure("Offline", .init(), hasItem: true)
         #expect(!state.wantsToPlay)
         state.retryAfterNetwork(away: false)
         #expect(state.wantsToPlay)
+        state.finished(pausing: true)
+        let next = state.request(.selection(keepingCurrentPlayback: true))
+        for revision in [nil, next.map { $0 &- 1 }] { state.retryAfterNetwork(away: false, answering: revision); #expect(!state.wantsToPlay) }
+        var away = state
+        away.accept(requestedAt: away.retryAfterNetwork(away: true, answering: next))
+        #expect(!away.wantsToPlay && away.pausedByLeaving)
+        let again = state.retryAfterNetwork(away: false, answering: next)
+        #expect(state.wantsToPlay && again == state.intent.revision, "and no later word than that")
     }
 
     // MARK: Opening
@@ -230,7 +238,7 @@ import Testing
             case 25:
                 _ = state.sleep()
                 var back = state
-                back.retryAfterNetwork(away: flip())
+                back.retryAfterNetwork(away: flip(), answering: asked)
                 #expect(!state.wantsToPlay && !back.wantsToPlay, "nobody asked to hear it")
             case 26: state.openFailed(); _ = state.showOpenFailure("x", .init(rollsBack: flip(), stopsFailedItem: flip()), hasItem: flip())
             default: state.itemReleased(); state.stopped()
