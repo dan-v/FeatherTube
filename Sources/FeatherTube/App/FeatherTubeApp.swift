@@ -41,9 +41,8 @@ public struct FeatherTubeApp: App {
                              playbackLibrary: PlaybackLibrary(store: history), personal: PersonalLibrary(store: history))
         _app = State(initialValue: model)
         // What's still on its way to disk is waited for at quit and before sleep from the start, not only once the main window has appeared
-        // (`launch`, which also stops playback first): a session that never shows it still saves. Flushing twice is harmless.
-        let playbackLibrary = model.playbackLibrary
-        let flush: @Sendable () -> Void = { MainActor.assumeIsolated { library.flush(); playbackLibrary.flush() } }
+        // (`ApplicationLifecycle.app`, which also stops playback first): a session that never shows it still saves. Flushing twice is harmless.
+        let flush: @Sendable () -> Void = { MainActor.assumeIsolated { model.flush() } }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in flush() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { _ in flush() }
     }
@@ -84,30 +83,7 @@ public struct FeatherTubeApp: App {
         }
         PlayerKeyboard.installWatchPageKeys(playback)
         app.gestures.install()
-        // The one way to the queue's next video (`PlayerControls.perform(.next)`): the ⏭ discs, ⇧N, the Playback menu
-        // and the media key. It plays where the current one is (the watch page, full screen, the mini picture or the
-        // Floating Player), as the queue's own step at the end of a video does; with nothing open, as a click on it would.
-        playback.playNextInQueue = { [weak app] in
-            guard let app, !app.library.signedOut, let next = app.playbackLibrary.nextVideo else { return false }
-            if app.playback.hasSelection { app.playback.openVideo(next, revealPlayer: false, trigger: .queue) }
-            else { app.play(next) }
-            return true
-        }
-        lifecycle.keepRunningWithoutWindow = { [weak playback] in playback?.continuesWithoutWindow == true }
-        lifecycle.dockMenu = { MenuEntries.menu(DockMenu.entries(app)) }
-        lifecycle.onQuit = {
-            library.cancelRefresh()
-            playback.stop()
-            library.flush(); app.playbackLibrary.flush()   // the last position is written as playback stops; it must land before exit
-        }
-        // Sleep, whether or not the main window is open (Audio Only and the Floating Player play without it): playback pauses,
-        // and what's on its way to disk is written before the Mac stops.
-        lifecycle.sleepObserver = lifecycle.sleepObserver ?? NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                playback.pauseForSleep()
-                library.flush(); app.playbackLibrary.flush()
-            }
-        }
+        lifecycle.app = app
         NSApp.servicesProvider = lifecycle
         #if DEBUG || DEV_HARNESS
         DevHarness.installCommands(app)

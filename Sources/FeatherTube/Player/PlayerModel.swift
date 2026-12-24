@@ -1465,7 +1465,7 @@ final class PlayerModel {
     /// The loop is kept in the stream's own times.
     var loopOnTimeline: ABLoop { loop.isOff ? loop : loop.shifted(by: -timelineStart) }
 
-    /// Plays the queue's next video: where the current one is when something's open, otherwise as a click would. Set by the app.
+    /// Plays the queue's next video (`AppModel.playNext`). Set by the app.
     @ObservationIgnored var playNextInQueue: (() -> Bool)?
 
     /// `,` and `.`: one frame back or forward, pausing first, as on YouTube. Streamed items often can't `step(byCount:)`: a seek.

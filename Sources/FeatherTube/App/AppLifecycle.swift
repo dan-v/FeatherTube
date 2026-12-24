@@ -34,26 +34,20 @@ final class ApplicationLifecycle: NSObject, NSApplicationDelegate {
         guard let url = DroppedLinks.firstLink(urls: urls, text: pasteboard.string(forType: .string)) else { error.pointee = "Select a YouTube link."; return }
         receive(url)
     }
-    var onQuit: (() -> Void)?
-    /// The app's own sleep handling (pause, save), set up once at launch.
-    var sleepObserver: NSObjectProtocol?
-    var keepRunningWithoutWindow: (() -> Bool)?
+    /// Once the main window is up. Before that there's nothing playing to show, pause or stop.
+    var app: AppModel?
     /// The Dock icon's menu: what's playing, and the queue.
-    var dockMenu: (() -> NSMenu?)?
-    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { dockMenu?() }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        keepRunningWithoutWindow?() != true
-    }
-    func applicationWillTerminate(_ notification: Notification) { Resolver.quit(); onQuit?() }
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { app.map { MenuEntries.menu(DockMenu.entries($0)) } }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { app?.playback.continuesWithoutWindow != true }
+    func applicationWillTerminate(_ notification: Notification) { Resolver.quit(); app?.stop() }
     /// Coming back to the app is the moment a click is likely: have the helper warm before it arrives.
     func applicationDidBecomeActive(_ notification: Notification) { WarmResolver.shared.warm(); AutomaticBackup.runSoon() }
-    private var quitMonitor: Any?
+    @objc private func macWillSleep(_ notification: Notification) { app?.prepareForSleep() }
 
-    /// Quit always quits. An open sheet otherwise swallows ⌘Q and the quit Apple Event
-    /// (Dock, logout, shutdown); dismiss it first, then terminate normally.
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Here, not when the window appears: a Services request that launched the app can arrive before it.
         NSApp.servicesProvider = self
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(macWillSleep), name: NSWorkspace.willSleepNotification, object: nil)
         Task { await Resolver.restorePersistedPlayback() }
         removeLegacySpotlightEntries()
         DispatchQueue.global(qos: .utility).async {

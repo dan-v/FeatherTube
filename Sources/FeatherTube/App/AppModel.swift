@@ -95,6 +95,7 @@ final class AppModel {
         playback.showShortcuts = { [weak self] in self?.showingShortcuts = true }
         playback.toggleUpNext = { [weak self] in self?.showingQueue.toggle() }
         playback.focusSearch = { [weak self] in self?.focusSearch() }
+        playback.playNextInQueue = { [weak self] in self?.playNext() ?? false }
         playback.signIn = { [weak self] in
             guard let self else { return }
             // The sheet is the window's, which full screen covers.
@@ -326,6 +327,15 @@ final class AppModel {
                            origin: StartOrigin(inputTime: inputTime, hoverPreviewPosition: preview?.seconds, hoverSeconds: hoverSeconds, pressLeadSeconds: pressLead))
     }
 
+    /// The one way to the queue's next video (`PlayerControls.perform(.next)`): the ⏭ discs, ⇧N, the Playback menu and the media key.
+    /// It plays where the current one is (the watch page, full screen, the mini picture or the Floating Player), as the queue's own
+    /// step at the end of a video does; with nothing open, as a click on it would. False when there's none.
+    private func playNext() -> Bool {
+        guard !library.signedOut, let next = playbackLibrary.nextVideo else { return false }
+        if playback.hasSelection { playback.openVideo(next, revealPlayer: false, trigger: .queue) } else { play(next) }
+        return true
+    }
+
     /// The picture's own rectangle on the watch page at 16:9, before the page has laid out.
     private var playerTargetFrame: CGRect {
         guard !detailFrame.isEmpty else { return .zero }
@@ -368,6 +378,24 @@ final class AppModel {
 
     /// The mini picture's place: the stage shrinks into it and grows out of it.
     private var miniPictureFrame: CGRect { MiniPictureMetrics.frame(in: detailFrame, aspect: playback.videoAspectRatio) }
+
+    // MARK: Sleep and quitting
+
+    /// The Mac is going to sleep, with the main window open or not (Audio Only and the Floating Player play without it).
+    func prepareForSleep() {
+        playback.pauseForSleep()
+        flush()
+    }
+
+    /// The last position is written as playback stops, and must be on disk before the app exits.
+    func stop() {
+        library.cancelRefresh()
+        playback.stop()
+        flush()
+    }
+
+    /// Waits for what's on its way to disk.
+    func flush() { library.flush(); playbackLibrary.flush() }
 
     // MARK: Playlists
 
