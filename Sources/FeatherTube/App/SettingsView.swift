@@ -271,7 +271,10 @@ private struct AccountSettings: View {
             }
             Section {
                 // Signed out it reads as off, since nothing can be sent.
-                Toggle("Add videos I watch to my YouTube history", isOn: Binding(get: { signedIn && addsToHistory }, set: { addsToHistory = $0 }))
+                Toggle("Add videos I watch to my YouTube history", isOn: Binding(get: { signedIn && addsToHistory }, set: {
+                    addsToHistory = $0
+                    app.playback.historySettingChanged()
+                }))
                     .disabled(!signedIn)
             } footer: {
                 Text(historyFooter(connected: signedIn))

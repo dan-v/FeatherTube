@@ -25,7 +25,7 @@ final class WatchReporter {
         let cpn = WatchReport.newCPN()
         let lookup = Lookup()
         var ledger = WatchLedger()
-        /// `over`: its end has been told. What plays of the video after that is another watch.
+        /// `over`: its end has been told, or the setting was found off. What plays of the video after that is another watch.
         var playing = false, over = false
     }
 
@@ -39,6 +39,8 @@ final class WatchReporter {
     private let now: @MainActor () -> Date
     private var watch: Watch?
     private var lastSend: Task<Void, Never>?
+    /// How often the setting was found off. A report from before that isn't sent, even if it's on again by its turn.
+    private var timesOff = 0
     /// Reports handed over and not done with yet: quitting gives them a moment.
     private(set) var unsent = 0
 
@@ -54,10 +56,15 @@ final class WatchReporter {
         self.developmentSession = developmentSession; self.session = session; self.now = now
     }
 
-    /// Off costs one preference read. `wanted` false is the person's pause rather than a stall or a seek.
+    /// Off costs one preference read. `wanted` false is the person's pause rather than a stall or a seek. Also to be called when the
+    /// setting is switched: off, what it knew goes, with what's waiting to be sent; on again, another watch begins from here.
     func sync(playing: Bool, wanted: Bool, position: @autoclosure () -> Double) {
+        guard enabled() else {
+            timesOff += 1
+            watch?.ledger = WatchLedger(); watch?.playing = false; watch?.over = true
+            return
+        }
         guard watch != nil else { return }
-        guard enabled() else { watch?.ledger = WatchLedger(); watch?.playing = false; return }   // turned off: what it knew goes
         if playing != watch?.playing {
             if playing, let last = watch, last.over { watch = Watch(videoID: last.videoID, session: session(), duration: last.duration, began: now()) }
             watch?.playing = playing
@@ -90,26 +97,28 @@ final class WatchReporter {
     /// For checks: everything already handed over has been sent.
     func settled() async { await lastSend?.value }
 
-    private func allowed(_ expected: UUID) -> Bool { enabled() && signedIn() && !developmentSession() && session() == expected }
+    private func allowed(_ expected: UUID, _ offs: Int) -> Bool {
+        enabled() && offs == timesOff && signedIn() && !developmentSession() && session() == expected
+    }
 
     private func report(leaving: Bool) {
-        guard let current = watch, allowed(current.session), let report = watch?.ledger.report(leaving: leaving) else { return }
-        let previous = lastSend, lookup = current.lookup, id = current.videoID, cpn = current.cpn, expected = current.session
+        guard let current = watch, allowed(current.session, timesOff), let report = watch?.ledger.report(leaving: leaving) else { return }
+        let previous = lastSend, lookup = current.lookup, id = current.videoID, cpn = current.cpn, expected = current.session, offs = timesOff
         let moment = WatchReport.Moment(length: current.duration, elapsed: now().timeIntervalSince(current.began), leaving: leaving)
         // In order, one at a time, and each checks again: the setting or the account can change while they wait.
         unsent += 1
         lastSend = Task { [weak self] in
             defer { self?.unsent -= 1 }
             await previous?.value
-            guard let self, self.allowed(expected) else { return }
+            guard let self, self.allowed(expected, offs) else { return }
             // Paused on YouTube: the account asked for nothing to be added, so nothing is said. Unknown goes ahead; YouTube
             // itself keeps a paused history out.
-            if await self.historyPaused() == true { return }
+            guard await self.historyPaused() != true, self.allowed(expected, offs) else { return }
             let loader = self.tracking
             if lookup.task == nil { lookup.task = Task { @MainActor in await loader(id) } }
             guard let tracking = await lookup.task?.value else { return }
             for url in report.urls(tracking: tracking, cpn: cpn, at: moment) {
-                guard self.allowed(expected) else { return }
+                guard self.allowed(expected, offs) else { return }
                 await self.send(url)
             }
         }

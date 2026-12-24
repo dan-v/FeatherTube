@@ -23,6 +23,8 @@ final class PlayerModel {
     @ObservationIgnored private let watchReports: WatchReporter
     /// YouTube is still being told of something that was watched.
     var reportsWatch: Bool { watchReports.unsent > 0 }
+    /// Whether to tell it was switched. Steady playback says nothing by itself, and what plays while that's off isn't for YouTube.
+    func historySettingChanged() { publish() }
     /// A watch finished by the app's rule: the end, or left in the outro. The position is where it stopped.
     @ObservationIgnored var onWatchFinished: ((_ video: FeedVideo, _ reachedEnd: Bool, _ position: Double) -> Void)?
     @ObservationIgnored private var sessionChanging = false
