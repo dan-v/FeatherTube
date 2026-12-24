@@ -251,7 +251,7 @@ private struct ErrorNotice: View {
         .animation(Motion.snappy, value: app.notice)
         .onChange(of: app.notice, initial: true) { _, message in
             guard let message else { return }
-            AccessibilityNotification.Announcement(message).post()
+            AccessibilityNotification.Announcement(FailureMessage.summary(message)).post()
             dismissal?.cancel()
             dismissal = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(10))
