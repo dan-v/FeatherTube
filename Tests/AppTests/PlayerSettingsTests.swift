@@ -86,6 +86,7 @@ import TubeCore
         model.openVideo(.sample(1))
         await until({ model.audioOnlyInstalled })
         #expect(!controls.perform(.fullScreen) && !controls.perform(.floatingPlayer) && page.toggles == 0)
+        #expect(!controls.fullScreen.enabled && !controls.floatingPlayer.enabled)
         model.setAudioOnly(false)
         await until({ !model.audioOnlyInstalled })
         #expect(controls.perform(.fullScreen) && page.toggles == 1)

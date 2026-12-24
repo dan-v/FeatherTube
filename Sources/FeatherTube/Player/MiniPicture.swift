@@ -118,8 +118,6 @@ final class MiniChromeSlot: NSView, CompactChromeHost {
             guard let self, self.shown, self.chrome == nil, let app = self.app else { return }
             let chrome = CompactChromeView(model: app.playback, style: .mini)
             chrome.host = self
-            // Steps as −10 and +10 do, a sponsor segment behind included.
-            chrome.voiceOverStep = { [weak app] direction in app?.playback.skip(by: direction * 10) }
             chrome.frame = self.bounds
             chrome.autoresizingMask = [.width, .height]
             self.addSubview(chrome)

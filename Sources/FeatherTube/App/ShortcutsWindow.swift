@@ -34,7 +34,7 @@ private struct ShortcutSheet: View {
     /// Two columns: what you do while browsing on the left, the player on the right.
     private var columns: [[ShortcutCatalog.Group]] {
         let groups = ShortcutCatalog.groups
-        let right = Set(["Player", "Floating player"])
+        let right = Set(["Player", "Floating Player"])
         return [groups.filter { !right.contains($0.title) }, groups.filter { right.contains($0.title) }]
     }
 

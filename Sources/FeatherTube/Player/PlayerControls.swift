@@ -36,6 +36,7 @@ struct ControlSpec {
     let perform: () -> Void
     /// The choices behind it (speed, the captions' languages), as menu entries any renderer can draw.
     var menu: (() -> [MenuEntry])? = nil
+    var words: (label: String, help: String) { (label, help) }
 }
 
 /// What each video control does and says, decided once for every surface. Specs are computed when read, so a view that draws
@@ -55,6 +56,9 @@ struct PlayerControls {
         case .floating: [.playPause, .back10, .forward10, .next, .mute, .captions, .speed, .close, .returnToPlayer]
         }
     }
+
+    /// A tooltip, with the key where the surface takes it.
+    private func help(_ words: String, _ key: String) -> String { surface.namesKeys ? "\(words) (\(key))" : words }
 
     // MARK: Play and pause
 
@@ -91,7 +95,7 @@ struct PlayerControls {
 
     var back: ControlSpec {
         let model = model
-        return ControlSpec(id: .back10, symbol: "gobackward.10", label: "Back 10 seconds", help: surface.namesKeys ? "Back 10 seconds (J)" : "Back 10 seconds",
+        return ControlSpec(id: .back10, symbol: "gobackward.10", label: "Back 10 seconds", help: help("Back 10 seconds", "J"),
                            enabled: canSkip) { model.skip(by: -10) }
     }
 
@@ -104,7 +108,7 @@ struct PlayerControls {
         if let next {
             return ControlSpec(id: .next, symbol: "forward.end.fill", label: "Next video", help: "Next: \(next.title)") { _ = model.playNextInQueue?() }
         }
-        return ControlSpec(id: .forward10, symbol: "goforward.10", label: "Forward 10 seconds", help: surface.namesKeys ? "Forward 10 seconds (L)" : "Forward 10 seconds",
+        return ControlSpec(id: .forward10, symbol: "goforward.10", label: "Forward 10 seconds", help: help("Forward 10 seconds", "L"),
                            enabled: canSkip) { model.skip(by: 10) }
     }
 
@@ -112,28 +116,51 @@ struct PlayerControls {
 
     /// Mutes or unmutes, with the volume over the picture to say so, as M does: on the stage too, where the button used not to.
     var mute: ControlSpec {
-        let model = model, muted = model.muted
-        return ControlSpec(id: .mute, symbol: model.speakerSymbol, label: muted ? "Unmute" : "Mute", help: muted ? "Unmute (M)" : "Mute (M)",
+        let model = model, muted = model.muted, label = muted ? "Unmute" : "Mute"
+        return ControlSpec(id: .mute, symbol: model.speakerSymbol, label: label, help: help(label, "M"),
                            value: muted ? "Muted" : "Sound on") { PlayerControls(model: model).perform(.mute) }
     }
 
     /// The speed pill: its words are the rate, its menu the rates (`SpeedMenu`).
     var speed: ControlSpec {
         let model = model
-        return ControlSpec(id: .speed, symbol: "", label: "Playback speed", help: "Playback speed (Shift-< / Shift->)", value: SpeedMenu.label(model.playbackRate),
+        return ControlSpec(id: .speed, symbol: "", label: "Playback speed", help: help("Playback speed", "Shift-< / Shift->"), value: SpeedMenu.label(model.playbackRate),
                            perform: {}, menu: { SpeedMenu.entries(model) })
     }
 
     /// The captions button, when the video has captions: a press turns them on or off (C), the menu picks the track
     /// (`CaptionMenu`).
-    var captions: ControlSpec? { Self.captions(model.captions) }
+    var captions: ControlSpec? { Self.captions(model.captions, on: surface) }
 
-    static func captions(_ captions: CaptionPlayback) -> ControlSpec? {
+    static func captions(_ captions: CaptionPlayback, on surface: VideoSurface = .stage) -> ControlSpec? {
         guard CaptionMenu.available(captions) else { return nil }
         let on = captions.selected != nil
         return ControlSpec(id: .captions, symbol: on ? "captions.bubble.fill" : "captions.bubble", label: on ? "Turn captions off" : "Turn captions on",
-                           help: captions.error ?? (on ? "Captions off (C) — hold for languages" : "Captions on (C) — hold for languages"),
+                           help: captions.error ?? (on ? "Captions off" : "Captions on") + (surface.namesKeys ? " (C) — hold for languages" : " — right-click for languages"),
                            perform: { captions.toggle() }, menu: { CaptionMenu.entries(captions) })
+    }
+
+    // MARK: Where it plays
+
+    /// Sound alone has no picture for either.
+    var floatingPlayer: ControlSpec {
+        let model = model
+        return ControlSpec(id: .floatingPlayer, symbol: "macwindow", label: "Open Floating Player", help: help("Open Floating Player", "I"),
+                           enabled: !model.audioOnlyInstalled) { PlayerControls(model: model).perform(.floatingPlayer) }
+    }
+
+    var fullScreen: ControlSpec {
+        let model = model, on = model.fullScreenMode, label = on ? "Exit full screen" : "Full screen"
+        return ControlSpec(id: .fullScreen, symbol: on ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", label: label, help: help(label, "F"),
+                           enabled: !model.audioOnlyInstalled) { PlayerControls(model: model).perform(.fullScreen) }
+    }
+
+    /// What the small surfaces' corner discs say. What they do is their own: one closes a window too, the other goes back through
+    /// the app's pages.
+    var closing: (label: String, help: String) { surface == .floating ? ("Close Floating Player", "Close") : ("Close video", "Close video (⌘.)") }
+    var returning: (label: String, help: String) {
+        let label = surface == .floating ? "Return to the main window" : "Back to the video"
+        return (label, label)
     }
 
     // MARK: The picture

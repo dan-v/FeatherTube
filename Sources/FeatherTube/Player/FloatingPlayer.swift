@@ -112,7 +112,7 @@ final class FloatingPlayer: NSObject {
         untuckWork?.cancel()
         tuckedEdge = nil
         cancelSpring()
-        stage?.setHovered(false)
+        stage?.retire()
         readyObservation = nil
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         screenObserver = nil
@@ -490,6 +490,7 @@ final class FloatingPanel: NSPanel {
         hasShadow = true
         isReleasedWhenClosed = false
         isExcludedFromWindowsMenu = true
+        allowsToolTipsWhenApplicationIsInactive = true   // it's mostly over another app
         animationBehavior = .none
         appearance = NSAppearance(named: .darkAqua)   // the controls are always over a picture
     }

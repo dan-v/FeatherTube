@@ -49,18 +49,10 @@ struct TransportControls: View {
                 } label: { Image(systemName: "waveform").accessibilityLabel("Audio language") }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(PlayerIconStyle()).help("Audio language")
             }
             CaptionButton(captions: model.captions)
-            Button { model.toggleFloatingPlayer() } label: {
-                Image(systemName: "macwindow")
+            ForEach([controls.floatingPlayer, controls.fullScreen], id: \.id) { window in
+                Button(action: window.perform) { Image(systemName: window.symbol) }
+                    .disabled(!window.enabled).help(window.help).accessibilityLabel(window.label)
             }
-            .disabled(model.audioOnlyInstalled)
-            .help("Open Floating Player (I)")
-            .accessibilityLabel("Open Floating Player")
-            Button { model.toggleFullScreen() } label: {
-                Image(systemName: model.fullScreenMode ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-            }
-            .disabled(model.audioOnlyInstalled)
-            .help(model.fullScreenMode ? "Exit full screen (F)" : "Full screen (F)")
-            .accessibilityLabel(model.fullScreenMode ? "Exit full screen" : "Full screen")
         }
         .buttonStyle(PlayerIconStyle())
         .foregroundStyle(.white)
@@ -179,11 +171,11 @@ private struct PlaybackProgress<Center: View, Leading: View, Trailing: View>: Vi
         VStack(spacing: 2) {
             Scrubber(clock: clock, override: override, chapters: chapters,
                      heatmap: model.info?.heatmap, storyboard: model.info?.storyboard, sponsors: model.sponsorSpans, highlight: model.communityMarks.highlight,
-                     // Kept in the stream's own times; drawn on the track's, which on live starts at the window's start.
-                     loop: model.loop.isOff ? model.loop : model.loop.shifted(by: -model.timelineStart),
+                     loop: model.loopOnTimeline,
                      loopActions: .init(start: { model.setLoopStart(model.timelineStart + $0) }, end: { model.setLoopEnd(model.timelineStart + $0) }, clear: model.clearLoop),
                      onScrub: { value in if let value { scrub.move(to: value) } else { scrub.release() } },
                      onCommit: { target in scrub.commit(target, from: clock.position) { clock.refresh() } },
+                     onSkip: { model.skip(by: $0); clock.refresh() },
                      gesture: model.gestureScrub)
             // Sides take what they need; the centre cluster stays exactly centred under the picture.
             ViewThatFits(in: .horizontal) {

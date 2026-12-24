@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import SwiftUI
 import Testing
 import TubeCore
 @testable import TestSupport
@@ -110,6 +111,61 @@ import TubeCore
         floating.close()
     }
 
+    /// Neither can hover. Tucked, there's nothing to reach; closing, the clock goes with them.
+    @Test func theControlsStayUpForVoiceOver() async throws {
+        let floating = await Floating(), stage = floating.stage, clock = floating.player.clock, assistive = try #require(stage.assistive)
+        stage.setHovered(false)
+        #expect(!stage.chrome.shown && !clock.isRunning)
+        assistive.on = true
+        #expect(stage.chrome.shown && clock.isRunning)
+        stage.setHovered(true); stage.setHovered(false)
+        #expect(stage.chrome.shown, "the pointer coming and going doesn't take them away")
+        stage.setTucked(.left)
+        #expect(!stage.chrome.shown && !clock.isRunning)
+        stage.setTucked(nil)
+        #expect(stage.chrome.shown)
+        stage.retire()
+        #expect(!stage.chrome.shown && !clock.isRunning)
+        floating.close()
+    }
+
+    /// VoiceOver's steps along the line are the ±10 buttons': ten seconds back into a sponsor segment would only be skipped forward again.
+    @Test func voiceOverStepsAsTheButtonsDo() async throws {
+        let video = FeedVideo.sample(9_015), model = PlayerModel.quiet { _ in .minute() }
+        SponsorBlock.cache[video.id] = [try JSONDecoder().decode(SponsorSegment.self, from: Data(#"{"category":"sponsor","actionType":"skip","segment":[15,28]}"#.utf8))]
+        defer { SponsorBlock.cache[video.id] = nil }
+        model.sponsorBlockEnabled = true
+        model.openVideo(video)
+        await until({ model.player.currentItem?.status == .readyToPlay && model.sponsorSpans.contains { $0.skips } })
+        if model.wantsToPlay { model.togglePlayback() }
+        let player = FloatingPlayer(model: model, showMain: {}), stage = FloatingStageView(player: model.player, owner: player)
+        let window = Self.window(900, 200)
+        window.contentView = NSHostingView(rootView: TransportControls(model: model))
+        window.contentView?.layoutSubtreeIfNeeded()
+        stage.setHovered(true)
+        await until({ player.clock.duration == 60 })
+        func track(in view: NSView?) -> TrackView? { view as? TrackView ?? view?.subviews.lazy.compactMap { track(in: $0) }.first }
+        for track in [stage.chrome.track, try #require(track(in: window.contentView))] {
+            model.seek(to: 30)
+            await until({ model.seekTarget == nil && abs(model.seconds - 30) < 0.1 })
+            player.clock.refresh()
+            #expect(track.accessibilityPerformDecrement() && abs((model.seekTarget ?? 0) - 7) < 0.2, "past the segment, which counts for nothing")
+            await until({ model.seekTarget == nil })
+            #expect(track.accessibilityPerformIncrement() && abs((model.seekTarget ?? 0) - 17) < 0.2)
+            await until({ model.seekTarget == nil })
+        }
+        stage.setHovered(false); window.contentView = nil; model.stop()
+    }
+
+    @Test func itsButtonsSayWhatTheyDo() async {
+        let floating = await Floating(), chrome = floating.stage.chrome
+        floating.stage.showPlaybackState()
+        #expect(chrome.closeButton.toolTip == "Close" && chrome.closeButton.accessibilityLabel() == "Close Floating Player")
+        #expect(chrome.returnButton.toolTip == "Return to the main window" && chrome.muteButton.toolTip == "Unmute" && chrome.playButton.toolTip == "Play")
+        #expect(chrome.toolTip == nil, "the title is in the bar")
+        floating.close()
+    }
+
     /// Hidden, it isn't built and takes nothing; shown, it seeks from its bottom edge, and a drag let go outside the window counts.
     @Test func theMiniPicturesChrome() async throws {
         let model = await PlayerModel.paused(), app = AppModel.quiet(playback: model), window = Self.window(320, 180)
@@ -146,8 +202,10 @@ import TubeCore
         chrome.mouseUp(with: mouse(.leftMouseUp, middle.x, middle.y))
         #expect(expanded ? app.watchTopRequest == top + 1 : model.showingPlayer, "a click goes back to the player")
         #expect(!chrome.scrubSession.dragging && model.seekTarget == nil)
+        #expect(chrome.toolTip == model.title && chrome.closeButton.toolTip == "Close video (⌘.)")
         slot.setShown(false)
         #expect(!chrome.clock.isRunning && !chrome.shown && slot.hitTest(middle) == nil && chrome.trackingAreas.isEmpty)
+        #expect(chrome.toolTip == nil && chrome.closeButton.toolTip == nil && chrome.playButton.toolTip == nil, "they'd pop up over what's under it")
         #expect(slot.accessibilityChildren()?.isEmpty != false)
         window.contentView = nil
         model.stop()

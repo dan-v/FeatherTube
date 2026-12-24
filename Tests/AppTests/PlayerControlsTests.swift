@@ -81,8 +81,17 @@ extension PlayerModel {
         }
         model.muted = true
         let sound = PlayerControls(model: model, surface: .floating)
-        #expect(sound.mute.symbol == model.speakerSymbol && sound.mute.label == "Unmute" && sound.mute.help == "Unmute (M)")
+        #expect(sound.mute.symbol == model.speakerSymbol && sound.mute.label == "Unmute")
         #expect(sound.speed.value == SpeedMenu.label(model.playbackRate))
+    }
+
+    /// A tooltip names a key only where the surface takes it.
+    @Test func theTooltipsNameTheKeysThatWork() {
+        let model = PlayerModel.quiet(), stage = PlayerControls(model: model), floating = PlayerControls(model: model, surface: .floating)
+        #expect(stage.mute.help == "Unmute (M)" && stage.speed.help == "Playback speed (Shift-< / Shift->)")
+        #expect(stage.floatingPlayer.help == "Open Floating Player (I)" && stage.fullScreen.help == "Full screen (F)")
+        #expect(floating.mute.help == "Unmute" && floating.speed.help == "Playback speed" && floating.back.help == "Back 10 seconds")
+        #expect(floating.closing.label == "Close Floating Player" && PlayerControls(model: model, surface: .mini).closing.help == "Close video (⌘.)")
     }
 
     /// The disc, ⇧N, the menus and the media key all ask the app, once each.

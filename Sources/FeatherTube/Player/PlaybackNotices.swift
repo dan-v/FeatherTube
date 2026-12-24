@@ -40,7 +40,7 @@ struct PlayerNotice: Identifiable {
             notices.append(PlayerNotice(id: "captions", text: message, actionTitle: "Dismiss") { model.captions.dismissError() })
         }
         if model.audioOnlyInstalled {
-            notices.append(PlayerNotice(id: "audio", text: "Audio only", actionTitle: "Show Video") { model.setAudioOnly(false) })
+            notices.append(PlayerNotice(id: "audio", text: "Audio Only", actionTitle: "Show Video") { model.setAudioOnly(false) })
         }
         if model.skippedSponsor {
             notices.append(PlayerNotice(id: "sponsor", text: "Skipped " + model.skippedLabel, actionTitle: "Undo", action: model.undoSponsorSkip))

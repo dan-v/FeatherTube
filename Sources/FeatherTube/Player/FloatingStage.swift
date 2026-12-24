@@ -24,6 +24,7 @@ final class FloatingStageView: NSView {
     private weak var owner: FloatingPlayer?
     private var interaction: Interaction?
     private var hovered = false
+    private(set) var assistive: AssistiveTech?
     private var movedTracking: NSTrackingArea?
     var interacting: Bool { interaction != nil }
     // The chrome's, for the checks.
@@ -63,7 +64,8 @@ final class FloatingStageView: NSView {
 
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Floating video player")
+        setAccessibilityLabel("Floating Player")
+        assistive = AssistiveTech { [weak self] in self?.showChrome() }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -90,6 +92,7 @@ final class FloatingStageView: NSView {
         captionHost.isHidden = edge != nil
         sliverTab.isHidden = edge == nil
         needsLayout = true
+        showChrome()
     }
 
     private func layoutSliverTab() {
@@ -132,7 +135,7 @@ final class FloatingStageView: NSView {
     }
 
     func setHovered(_ on: Bool) {
-        guard on != hovered else { return }
+        guard on != hovered else { showChrome(); return }
         hovered = on
         if on {
             addMovedTracking()
@@ -143,8 +146,16 @@ final class FloatingStageView: NSView {
             // Closed or tucked mid-drag: no mouseUp is coming, so the drag ends here without a seek.
             if case .scrub = interaction { interaction = nil }
         }
-        chrome.setHovered(on)
+        showChrome()
         if on { owner?.startWatchingModifiers() }
+    }
+
+    private func showChrome() { chrome.setHovered(hovered || tuckedEdge == nil && assistive?.on == true) }
+
+    /// The panel is closing, and takes the controls and their clock with it, whatever kept them up.
+    func retire() {
+        assistive = nil
+        setHovered(false)
     }
 
     // MARK: Trackpad: a sideways swipe scrubs (on the bar's own track and label), up and down change the volume

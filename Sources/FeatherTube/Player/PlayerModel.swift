@@ -1449,6 +1449,9 @@ final class PlayerModel {
     /// A time as the scrubbers and the clock count it.
     func seekOnTimeline(_ seconds: Double, completion: (@MainActor (Bool) -> Void)? = nil) { seek(to: timelineStart + seconds, completion: completion) }
 
+    /// The loop is kept in the stream's own times.
+    var loopOnTimeline: ABLoop { loop.isOff ? loop : loop.shifted(by: -timelineStart) }
+
     /// Plays the queue's next video: where the current one is when something's open, otherwise as a click would. Set by the app.
     @ObservationIgnored var playNextInQueue: (() -> Bool)?
 
