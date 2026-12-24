@@ -1,0 +1,7 @@
+{
+  "launch_cpu_s": 0.8,
+  "settled_cpu_s": 0.93,
+  "idle_cpu_pct": 1.0,
+  "footprint_mb": 107.9,
+  "rss_mb": 194.0
+}

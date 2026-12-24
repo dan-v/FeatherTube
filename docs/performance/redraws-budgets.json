@@ -1,0 +1,31 @@
+{
+  "refresh Latest": {
+    "FeedGrid": 3,
+    "Toolbar": 3
+  },
+  "Latest > History > Latest": {
+    "FeedGrid": 3,
+    "FeedPageView": 3,
+    "FeedScreen": 3,
+    "SidebarList": 3,
+    "Toolbar": 3
+  },
+  "Latest > Home > Latest": {
+    "FeedGrid": 3,
+    "FeedPageView": 3,
+    "FeedScreen": 3,
+    "SidebarList": 3,
+    "Toolbar": 3
+  },
+  "channel loading behind Latest": {
+    "FeedGrid": 6,
+    "FeedPageView": 5,
+    "FeedScreen": 3,
+    "SidebarList": 3,
+    "Toolbar": 5
+  },
+  "hover six cards on Latest": {},
+  "channel About tab": {
+    "FeedPageView": 2
+  }
+}

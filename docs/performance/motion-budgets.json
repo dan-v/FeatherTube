@@ -1,0 +1,5 @@
+{
+  "cached": { "median": 0.8, "p90": 1.2 },
+  "uncached": { "median": 2.0, "p90": 3.0 },
+  "hover": { "median": 0.8, "p90": 1.0 }
+}

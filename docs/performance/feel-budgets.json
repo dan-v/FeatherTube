@@ -1,0 +1,9 @@
+{
+  "click_to_picture_ms" : 320,
+  "footprint_after_20_mb" : 143,
+  "footprint_grown_by_200_mb" : 25,
+  "page_change_ms" : 78,
+  "palette_letter_ms" : 41,
+  "palette_open_ms" : 58,
+  "search_letter_ms" : 33
+}
