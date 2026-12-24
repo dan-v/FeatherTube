@@ -1,0 +1,205 @@
+import AppKit
+import AVFoundation
+import Testing
+import TubeCore
+@testable import TestSupport
+@testable import FeatherTube
+
+/// Streams that fail while they play, and opens that fail over them, with YouTube's answers given here.
+@MainActor @Suite struct PlayerFailureTests {
+    let first = FeedVideo.sample(1, duration: 60), second = FeedVideo.sample(2, duration: 60)
+
+    func open(_ video: FeedVideo, in model: PlayerModel, at start: Double? = nil) async {
+        model.openVideo(video, startAt: start)
+        await playing(video, in: model)
+    }
+    func playing(_ video: FeedVideo, in model: PlayerModel) async {
+        await until({ model.currentVideo?.id == video.id && !model.loading && model.player.rate > 0 && model.seekTarget == nil
+            && model.player.currentItem?.status == .readyToPlay }, "it plays")
+    }
+    func fail(_ item: AVPlayerItem?) { NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item) }
+
+    @Test func tryAgainCarriesOnFromWhereItFailedNearTheEnd() async throws {
+        let library = PlaybackLibrary.empty(), answers = Answer<FeatherTube.Stream>(), start = ContinuousClock.now
+        let model = PlayerModel.quiet(library: library) { _ in try await answers() }
+        model.openVideo(first, startAt: 50)
+        await until({ answers.isWaiting }); answers.give(.minute())
+        await playing(first, in: model)
+        // The first failure is recovered from without a word, the second is shown.
+        fail(model.player.currentItem)
+        await until({ answers.isWaiting }); answers.give(.minute())
+        await playing(first, in: model)
+        #expect(model.isOn(from: 50, since: start))
+        fail(model.player.currentItem)
+        await until({ model.phase == .failed })
+        #expect(!library.state.isWatched(first.id), "it stopped by itself, short of the end")
+        model.retry()
+        await until({ answers.isWaiting })
+        #expect(model.phase == .preparing && model.waitsForPicture, "the stage says it's on its way")
+        answers.give(.minute())
+        await playing(first, in: model)
+        #expect(model.isOn(from: 50, since: start) && !library.state.isWatched(first.id))
+        model.stop()
+    }
+
+    /// Paused for hours, its addresses run out: opened again where it stopped, instead of playing what's left and failing.
+    @Test func resumingPastTheAddressesEndOpensAgain() async {
+        var asked = 0
+        let start = ContinuousClock.now
+        let model = PlayerModel.quiet { _ in
+            asked += 1
+            return .minute(expiring: asked == 1 ? .distantPast : .distantFuture)
+        }
+        await open(first, in: model, at: 20)
+        model.togglePlayback()
+        #expect(!model.wantsToPlay)
+        model.togglePlayback()
+        await until({ asked == 2 })
+        await playing(first, in: model)
+        #expect(model.isOn(from: 20, since: start))
+        model.togglePlayback(); model.togglePlayback()
+        #expect(!model.loading && asked == 2, "fresh ones just play on")
+        model.stop()
+    }
+
+    /// AVPlayer can tell of one failure twice, by the item's status and by a notification.
+    @Test func aFailureToldTwiceIsRecoveredFromOnce() async {
+        let answers = Answer<FeatherTube.Stream>(), model = PlayerModel.quiet { _ in try await answers() }, start = ContinuousClock.now
+        model.openVideo(first, startAt: 20)
+        await until({ answers.isWaiting }); answers.give(.minute())
+        await playing(first, in: model)
+        let item = model.player.currentItem
+        fail(item); fail(item)
+        await until({ answers.isWaiting })
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(model.phase == .preparing && model.wantsToPlay && model.playbackFailure == nil)
+        answers.give(.minute())
+        await playing(first, in: model)
+        #expect(answers.asked == 2 && model.isOn(from: 20, since: start))
+        model.stop()
+    }
+
+    @Test func anUntitledAnswerKeepsTheNameItWasOpenedBy() async {
+        let model = PlayerModel.quiet { _ in .minute("") }
+        await open(first, in: model)
+        #expect(model.title == first.title && model.currentVideo?.title == first.title)
+        model.stop()
+    }
+
+    /// The Floating Player keeps a video up while the next one opens.
+    @Test func aFailureUnderTheNextVideoLeavesThatOneOpening() async {
+        var asked: [String?] = []
+        let next = Answer<FeatherTube.Stream>()
+        let model = PlayerModel.quiet { url in
+            asked.append(VideoLink.videoID(in: url))
+            return asked.count == 1 ? .minute() : try await next()
+        }
+        await open(first, in: model)
+        model.floatingPlayerChanged(open: true)
+        model.openVideo(second)
+        await until({ next.isWaiting })
+        fail(model.player.currentItem)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(asked == [first.id, second.id], "nothing asks for the old one again")
+        next.give(.minute())
+        await playing(second, in: model)
+        model.stop()
+    }
+
+    @Test func tryAgainIsForTheVideoThatFailedLast() async {
+        let model = PlayerModel.quiet { [second] url in
+            if url == second.url { throw AppFailure(message: "This video is private.") }
+            return .minute()
+        }
+        await open(first, in: model)
+        model.floatingPlayerChanged(open: true)
+        model.openVideo(second)
+        await until({ model.error != nil && !model.loading })
+        for _ in 0..<2 {
+            let item = model.player.currentItem
+            fail(item)
+            await until({ model.phase == .failed || model.player.currentItem !== item && !model.loading })
+        }
+        await until({ model.phase == .failed })
+        model.retry()
+        await playing(first, in: model)
+        model.stop()
+    }
+
+    @Test func switchingWithNoPictureToHoldSaysItIsLoading() async {
+        let answers = Answer<FeatherTube.Stream>()
+        let model = PlayerModel.quiet { _ in try await answers() }
+        model.openVideo(first)
+        await until({ answers.isWaiting }); answers.give(.minute())
+        await playing(first, in: model)
+        model.setAudioOnly(true)
+        await until({ answers.isWaiting }); answers.give(.minute())
+        await until({ !model.loading })
+        #expect(!model.frameHeld)
+        model.stop()
+    }
+
+    /// A resume position past a sponsor at the start: the clock reads 0 until the seek there lands.
+    @Test func aSkipWaitsForTheSeekOnItsWay() async throws {
+        let segment = try JSONDecoder().decode(SponsorSegment.self, from: Data(#"{"category":"sponsor","actionType":"skip","segment":[0,12]}"#.utf8))
+        SponsorBlock.cache[first.id] = [segment]
+        defer { SponsorBlock.cache[first.id] = nil }
+        let player = AVPlayer(playerItem: AVPlayerItem(url: TestMedia.minute))
+        var landing = 40.0, seeks: [Double] = []
+        let sponsors = SponsorBlock(player: player, seek: { to, _ in seeks.append(to) }, skipped: { _ in })
+        sponsors.position = { landing }
+        var drawn = false
+        sponsors.spansChanged = { drawn = !$0.isEmpty }
+        sponsors.start(videoID: first.id, duration: 60)
+        await until({ drawn })
+        #expect(seeks.isEmpty)
+        drawn = false; landing = 5
+        sponsors.start(videoID: first.id, duration: 60)
+        await until({ drawn && !seeks.isEmpty })
+        #expect(seeks.first.map { abs($0 - 12.03) < 0.01 } == true)
+    }
+
+    @Test func onlySkipsVolumeAndFramesRepeat() {
+        func held(_ key: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> Bool {
+            PlayerKeyboard.repeats(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+                                                    characters: key, charactersIgnoringModifiers: key, isARepeat: true, keyCode: code)!)
+        }
+        #expect(held("l", 37) && held("j", 38) && held(".", 47) && held("", 124) && held("", 126))
+        #expect(!held(" ", 49) && !held("k", 40) && !held("f", 3) && !held("m", 46) && !held("i", 34))
+        #expect(!held("N", 45, .shift) && !held("", 124, .option))
+    }
+
+    @Test func aChannelIsReadFromItsPage() throws {
+        let id = "UC" + String(repeating: "a", count: 22)
+        let page = #"<meta property="og:title" content="Tom &amp; Jo"><script>{"channelMetadataRenderer": {"x": 1, "externalId": "\#(id)"}}</script>"#
+        let channel = try PublicChannel.channel(inPage: page, input: "@tomjo")
+        #expect(channel.id == id && channel.title == "Tom & Jo")
+        #expect(throws: AppFailure.self) { try PublicChannel.channel(inPage: "<html></html>", input: "@tomjo") }
+    }
+
+    /// YouTube's "Sign in to confirm you're not a bot": signed out there's something to do about it, signed in only to wait.
+    @Test(arguments: [false, true]) func aBotCheckOffersSigningInOnlySignedOut(_ signedIn: Bool) async throws {
+        let model = PlayerModel.quiet { _ in throw AppFailure(message: "ERROR: [youtube] abcdefghijk: Sign in to confirm you’re not a bot. Use --cookies-from-browser") }
+        model.signedIn = { signedIn }
+        var asked: [Bool] = []
+        model.signIn = { asked.append($0) }
+        model.openVideo(first)
+        await until({ model.playbackFailure != nil })
+        let kind = FailureMessage.Kind(message: try #require(model.playbackFailure)), actions = PlaybackFailureAction.available(for: kind, url: nil)
+        #expect(kind == (signedIn ? .botCheck : .signInNeeded) && actions == (signedIn ? [.tryAgain] : [.signIn, .tryAgain]))
+        actions.first?.perform(model: model)
+        #expect(asked == (signedIn ? [] : [false]))
+        model.stop()
+    }
+
+    /// A session YouTube no longer takes: signing in again is the button, not the way to a setting.
+    @Test func aRejectedSessionOffersSigningInAgain() {
+        let model = PlayerModel.quiet()
+        var asked: [Bool] = []
+        model.signIn = { asked.append($0) }
+        let actions = PlaybackFailureAction.available(for: .sessionRejected, url: nil)
+        #expect(actions.map(\.title) == ["Sign In Again…", "Try Again"])
+        actions.first?.perform(model: model)
+        #expect(asked == [true])
+    }
+}

@@ -1,0 +1,67 @@
+import Foundation
+import Testing
+import TubeCore
+@testable import TestSupport
+@testable import FeatherTube
+
+/// The channels followed by themselves; what they do to the pages is in LibraryAccountTests.
+@MainActor @Suite struct SubscriptionsTests {
+    let feeds = FakeFeeds(), account = FakeAccount(), list: Subscriptions
+    init() {
+        let feeds = feeds
+        list = Subscriptions(account: account, requests: FeedRequests(makeResolver: { feeds }))
+    }
+    private func read(_ channels: [Channel]) async {
+        list.sync()
+        await until({ feeds.subscriptions.isWaiting })
+        feeds.subscriptions.give(channels)
+        await until({ !list.syncing })
+    }
+
+    @Test func aReadSaysWhoLeftAndKeepsPicturesItCameWithout() async {
+        var left: [Channel] = [], changed: [Bool] = []
+        list.tell = { if case .read(let gone, let different) = $0 { left += gone; changed.append(different) } }
+        let pictured = Channel(id: Channel.sample(2).id, title: "Channel 2", avatarURL: URL(string: "https://example.test/avatar.jpg"))
+        await read([pictured, .sample(1), .sample(1)])
+        #expect(list.channels == [.sample(1), pictured], "by name, each once")
+        await read([.sample(2), .sample(1)])
+        #expect(list.channels == [.sample(1), pictured] && left.isEmpty)
+        await read([.sample(2), .sample(3)])
+        #expect(left == [.sample(1)] && list[Channel.sample(1).id] == nil)
+        #expect(changed == [false, false, true], "a first list changes nothing that was read without one")
+    }
+
+    @Test func anEmptyAnswerKeepsTheListAndOnlySaysSoWhenAskedFor() async {
+        var failures = 0
+        list.tell = { if case .failed = $0 { failures += 1 } }
+        list.syncIfMissing()
+        await until({ feeds.subscriptions.isWaiting })
+        feeds.subscriptions.fail()
+        await until({ !list.syncing })
+        list.syncIfMissing(); list.syncIfDue()
+        #expect(failures == 0 && !list.syncing, "it waits before trying on its own again")
+        await read([.sample(1)])
+        await read([])
+        #expect(failures == 1 && list.channels == [.sample(1)])
+    }
+
+    @Test func aChangeForTheLastAccountCountsForNothing() async throws {
+        list.belong(to: "one", fingerprint: nil)
+        var told = 0
+        list.tell = { _ in told += 1 }
+        list.change(.sample(1), subscribed: true); list.sync()
+        await until({ account.subscriptionWrites.isWaiting && feeds.subscriptions.isWaiting })
+        list.reset(); list.belong(to: "another", fingerprint: nil)
+        account.subscriptionWrites.give(()); feeds.subscriptions.give([.sample(2)])
+        try await Task.sleep(for: .milliseconds(5))
+        #expect(told == 0 && list.channels.isEmpty && !list.syncing && list.changing.isEmpty)
+    }
+
+    @Test func aChannelsOwnPageFillsInOnlyOneThatIsFollowed() throws {
+        try list.restore([.sample(1)], merge: false)
+        list.update(Channel(id: Channel.sample(1).id, title: "Renamed")); list.update(.sample(2))
+        #expect(list.channels.map(\.title) == ["Renamed"])
+        #expect(throws: AppFailure.self) { try list.restore([Channel(id: "bad", title: "")], merge: false) }
+        #expect(list.channels.count == 1)
+    }
+}

@@ -1,0 +1,98 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import Testing
+import TubeCore
+@testable import TestSupport
+@testable import FeatherTube
+
+/// What the app makes of YouTube's answer for a video.
+@MainActor @Suite struct StreamTests {
+    func stream(_ json: String, formats: String = "[]") throws -> FeatherTube.Stream {
+        var stream = try JSONDecoder().decode(FeatherTube.Stream.self, from: Data(json.utf8))
+        stream.formatSummaries = try JSONDecoder().decode([AdaptiveVideoFormat].self, from: Data(formats.utf8))
+        return stream
+    }
+
+    @Test func aShortIsKnownByItsAddressOrItsShape() throws {
+        #expect(try stream(#"{"title":"Explicit","webpage_url":"https://www.youtube.com/shorts/00000000001"}"#).isShort)
+        #expect(try stream(#"{"title":"Portrait","duration":180}"#, formats: #"[{"width":360,"height":640,"vcodec":"avc1"}]"#).isShort)
+        #expect(try !stream(#"{"title":"Landscape","duration":60}"#, formats: #"[{"width":640,"height":360,"vcodec":"avc1"}]"#).isShort)
+        #expect(try !stream(#"{"title":"Long portrait","duration":181,"width":360,"height":640}"#).isShort)
+    }
+
+    @Test func aBadChapterOrCaptionDoesNotFailTheVideo() throws {
+        let odd = try stream(#"{"title": "Odd", "duration": 100, "chapters": [{"start_time": 0}, {"start_time": 10, "title": "Two"}, {"start_time": 20, "title": "Three"}], "subtitles": {"en": [{"ext": "vtt", "url": ""}], "fr": [{"ext": "vtt", "url": "https://example.invalid/fr.vtt", "name": "French"}], "de": [{"ext": "vtt"}]}}"#)
+        #expect(odd.captionTracks.map(\.id) == ["fr"])
+        #expect(VideoChapters((odd.chapters ?? []).map { ($0.start_time, $0.title ?? "") }, duration: odd.duration).chapters.map(\.title) == ["Two", "Three"])
+    }
+
+    /// An address that has run out can only be refused, so its stream is as good as unknown.
+    @Test func aStreamPastItsTimeIsntHandedOut() {
+        let cache = StreamCache(), now = Date()
+        cache.keep(.minute(), for: "good", until: now + 60)
+        cache.restore(.minute(), for: "restored", until: now - 1)
+        #expect(cache["good"] != nil && cache["restored"] == nil)
+        cache.keep(.minute(), for: "gone", until: now - 1)
+        #expect(cache["good"] != nil && cache["gone"] == nil)
+    }
+
+    /// A look-ahead that fails for one video doesn't hold back every other.
+    @Test func aPrivateOrRemovedVideoIsItsOwnFailure() {
+        #expect(PlaybackPrefetch.failsOnlyThisVideo(AppFailure(message: "ERROR: [youtube] privateVid1: Private video. If the owner of this video has granted you access, please sign in.")))
+        #expect(PlaybackPrefetch.failsOnlyThisVideo(AppFailure(message: "ERROR: [youtube] removedVid1: Video unavailable. This video has been removed by the uploader")))
+        #expect(!PlaybackPrefetch.failsOnlyThisVideo(AppFailure(message: "YouTube didn’t answer. Try again.")))
+        #expect(!PlaybackPrefetch.failsOnlyThisVideo(URLError(.notConnectedToInternet)))
+    }
+
+    /// The first read of a video's index, by how long the video is.
+    @Test(arguments: [(180.0, 8_192), (3_600, 49_152), (.greatestFiniteMagnitude, 65_536), (.infinity, 8_192)])
+    func theFirstReadGrowsWithTheLength(duration: Double, bytes: Int) {
+        #expect(MediaIndexLoader.initialPrefixBytes(duration: duration) == bytes)
+    }
+
+    @Test func aCancelledReadIsNotAReasonToTryAnotherWay() async {
+        await #expect(throws: CancellationError.self) { let _: String? = try await Resolver().direct("test_cancellation") { throw CancellationError() } }
+    }
+
+    /// The glow behind the video: the frame on screen reduced to 16 × 9, each cell its part of the picture.
+    @Test func theGlowsCellsAreTheirPartOfThePicture() throws {
+        let width = 1920, height = 1080
+        // Red on the left half and blue on the right, a white dot every 7 px as noise.
+        var pixels = [UInt32](repeating: 0, count: width * height)   // BGRA, little-endian: 0xAARRGGBB
+        for y in 0..<height { for x in 0..<width { pixels[y * width + x] = x % 7 == 0 && y % 7 == 0 ? 0xFFFF_FFFF : x < width / 2 ? 0xFFFF_0000 : 0xFF00_00FF } }
+        let picture = pixels.withUnsafeBytes { CIImage(bitmapData: Data($0), bytesPerRow: width * 4, size: CGSize(width: width, height: height), format: .BGRA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) }
+        let small = try #require(AmbientSampler.reduced(picture))
+        #expect(small.extent.integral == CGRect(x: 0, y: 0, width: 16, height: 9))
+        var cells = [UInt8](repeating: 0, count: 16 * 9 * 4)
+        CIContext().render(small, toBitmap: &cells, rowBytes: 16 * 4, bounds: CGRect(x: 0, y: 0, width: 16, height: 9), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        for y in 0..<9 { for x in [0, 3, 12, 15] {
+            let cell = (y * 16 + x) * 4, red = cells[cell], blue = cells[cell + 2]
+            #expect(x < 8 ? red > 200 && blue < 60 : blue > 200 && red < 60, "cell \(x),\(y): red \(red), blue \(blue)")
+        } }
+    }
+}
+
+/// The JavaScript that unlocks a stream's addresses, with stand-ins for the script.
+@Suite struct SolverTests {
+    let script = PlayerScripts.Current(version: "test", signatureTimestamp: 1, folder: TestMedia.folder)
+
+    /// It holds the solver's queue for good, as a script that hangs would: the warm-up's call as well as a video's.
+    @Test(arguments: [["x"], []]) func aSolveThatNeverReturnsTimesOutAndTurnsTheSolverOff(n: [String]) async throws {
+        let solver = Solver(testJob: { _, _, _ in Thread.sleep(forTimeInterval: 3600); throw Solver.Failure(reason: "never") })
+        let began = ContinuousClock.now
+        await #expect { try await solver.solve(script, n: n, sig: [], timeout: 0.05) } throws: { ($0 as? Solver.Failure)?.reason == "timeout" }
+        #expect(ContinuousClock.now - began < .seconds(10) && solver.stuck)
+        await #expect { try await solver.solve(script, n: ["x"], sig: []) } throws: { ($0 as? Solver.Failure)?.reason == "stuck" }
+    }
+
+    @Test func anAnswerInTimeIsTheAnswer() async throws {
+        let solver = Solver(testJob: { _, _, _ in Solver.Answer(solutions: .init(), seconds: 0.01) })
+        #expect(try await solver.solve(script, n: ["x"], sig: [], timeout: 10).seconds == 0.01 && !solver.stuck)
+    }
+
+    @MainActor @Test func onlyAClicksResolverIsUrgentFromTheStart() {
+        let click = Resolver(); click.qualityOfService = .userInitiated
+        #expect(click.urgency.isRaised && !Resolver().urgency.isRaised)
+    }
+}
