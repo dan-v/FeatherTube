@@ -77,8 +77,7 @@ enum PublicChannel {
     }
 
     static func feed(for channel: Channel) async throws -> ChannelFeed {
-        // One request. It once read the channel's RSS feed beside it for exact dates; the feeds have answered 404 for hours at a
-        // time since December 2025, so that was a second request per channel for nothing.
+        // One request. The channel's RSS feed has exact dates, but has answered 404 for hours at a time since December 2025.
         let data = try await browse(channel, .videos)
         let parsed = try await Task.detached(priority: .userInitiated) { () throws -> (String?, URL?, [FeedVideo], String?, ChannelHeader?) in
             guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return (nil, nil, [], nil, nil) }
@@ -93,7 +92,7 @@ enum PublicChannel {
     }
 
     /// The Videos tab in another order, as its Popular or Oldest chip asks for it: one request, then pages as you scroll.
-    /// Dates are YouTube's approximate ones ("9 years ago"); these aren't in the uploads feed's order, so no RSS.
+    /// Dates are YouTube's approximate ones ("9 years ago").
     static func sortedUploads(for channel: Channel, sort: ChannelSort) async throws -> FeedPage {
         guard Channel.isValidID(channel.id) else { throw AppFailure(message: "Invalid channel.") }
         return try await continuation(ChannelSort.continuation(channelID: channel.id, sort: sort), channel: channel)

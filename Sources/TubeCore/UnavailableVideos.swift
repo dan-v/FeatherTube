@@ -1,9 +1,9 @@
 import Foundation
 
 /// Videos a resolve (a click, a hover, look-ahead) found YouTube no longer serves, or serves only to some viewers.
-/// RSS keeps listing a video for weeks after it goes private or is removed, and every picture of it is a 404, so Latest
-/// showed a card with a missing-image glyph that could never play. What a failure already said is kept, never asked for:
-/// this costs no request. Each finding is re-checked after `recheckAfter`, when the video may be back.
+/// Latest keeps what it has read for two weeks (`FeedMerge`), a video that has gone private or been removed since included, and every
+/// picture of one is a 404: a card with a missing-image glyph that can never play. What a failure already said is kept, never
+/// asked for: this costs no request. Each finding is re-checked after `recheckAfter`, when the video may be back.
 public struct UnavailableVideos: Codable, Equatable, Sendable {
     public enum Reason: String, Codable, Sendable {
         /// Gone for everyone: left out of the feeds.

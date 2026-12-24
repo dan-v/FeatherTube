@@ -77,14 +77,13 @@ public struct PacerState: Sendable {
     }
 }
 
-/// One gate for every request this app sends to YouTube's own hosts (InnerTube, RSS, the watch page, the helper's runs), since
+/// One gate for every request this app sends to YouTube's own hosts (InnerTube, the watch page, the helper's runs), since
 /// its bot checks are per IP and set off by bursts. An interactive request never waits: it starts at once, whatever is queued or
 /// paused. Background requests wait their turn, first in first out: while fewer than `backgroundCap` requests are out, spaced
 /// apart, and not during a pause, which a bot check, a "Sign in to confirm you're not a bot" or a 429 starts (30 s, doubling while
 /// they keep coming, up to 10 minutes). Cancelling a waiting request takes it out of the queue.
-/// The defaults allow background work about 30 requests a second, 8 out at once. Before it, signed-out Latest alone sent 32 at
-/// once (16 channels, each a browse and an RSS read), a few hundred in two or three seconds for 100–200 channels. Nobody has
-/// measured where YouTube's threshold is; these numbers trade a slower background refresh for never bursting.
+/// The defaults allow background work about 30 requests a second, 8 out at once. Nobody has measured where YouTube's threshold is;
+/// these numbers trade a slower background refresh for never bursting.
 public actor RequestPacer {
     public static let youTube = RequestPacer()
 

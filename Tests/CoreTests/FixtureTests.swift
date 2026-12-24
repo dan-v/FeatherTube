@@ -507,7 +507,7 @@ enum Fixtures {
         #expect(Comments.page(json(data)).comments.isEmpty, "replies read as comments")
     }
 
-    // MARK: Playlist page (WEB browse VL…, no account) and RSS
+    // MARK: Playlist page (WEB browse VL…, no account)
 
     @Test func aPlaylistsVideos() throws {
         let data = try Fixtures.load("playlist.json")
