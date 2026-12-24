@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 import TubeCore
 @testable import TestSupport
@@ -92,6 +93,21 @@ extension NavigationTests {
         #expect(app.library.selection == .channels)
         try fingers(60, 0); try fingers(40, 200)
         #expect(app.library.selection == .channels, "a short swipe and a scroll down stay")
+    }
+
+    /// The picture's own sideways swipe scrubs, from its top edge to its bottom one.
+    @Test func aSwipeOverThePictureTurnsNoPage() {
+        struct Picture: NSViewRepresentable {
+            func makeNSView(context: Context) -> PlayerContainer { PlayerContainer() }
+            func updateNSView(_ view: PlayerContainer, context: Context) {}
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: VStack(spacing: 0) { Picture().frame(height: 420); Color.gray }.ignoresSafeArea())
+        window.contentView?.layoutSubtreeIfNeeded()
+        func mayStart(below top: Double) -> Bool { NavigationGestures.mayStart(in: window, at: NSPoint(x: 400, y: window.frame.height - top)) }
+        #expect([5, 210, 415].allSatisfy { !mayStart(below: $0) })
+        #expect([425, 595].allSatisfy(mayStart), "under it, the page turns")
     }
 
     @Test func theGoMenusPagesAreInTheSidebarsOrder() {

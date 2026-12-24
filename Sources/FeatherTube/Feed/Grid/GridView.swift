@@ -241,10 +241,7 @@ final class GridView: NSView {
     }
     /// Whether this is what the pointer is on there. Moves are told to every view under the pointer: to a feed hidden by the video
     /// playing over it, and to cards under a panel.
-    func receives(_ point: CGPoint) -> Bool {
-        guard let content = window?.contentView, let frame = content.superview else { return false }
-        return content.hitTest(frame.convert(point, from: self))?.isDescendant(of: self) == true
-    }
+    func receives(_ point: CGPoint) -> Bool { window?.view(under: convert(point, to: nil))?.isDescendant(of: self) == true }
     private func point(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
     override func mouseEntered(with event: NSEvent) { pointer?.moved(to: point(event)) }
     override func mouseMoved(with event: NSEvent) { pointer?.moved(to: point(event)) }

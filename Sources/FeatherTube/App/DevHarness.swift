@@ -214,7 +214,7 @@ enum DevHarness {
             guard args.count >= 2, let event = NSEvent.mouseEvent(with: .mouseMoved, location: point(args[0], args[1]), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return "x y?" }
             window.sendEvent(event)
             // Tracking areas hear only the real pointer, so a grid that is what's under this point is told itself.
-            let views = sequence(first: window.contentView?.hitTest(event.locationInWindow)) { $0?.superview }.prefix { $0 != nil }
+            let views = sequence(first: window.view(under: event.locationInWindow)) { $0?.superview }.prefix { $0 != nil }
             guard let grid = views.lazy.compactMap({ $0 as? GridView }).first else { return "ok" }
             grid.mouseMoved(with: event); return "ok card=\(grid.pointer?.hovered ?? "-")"
         case "key":
