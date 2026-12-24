@@ -256,9 +256,6 @@ struct Thumbnail: View {
     /// Decode size: a card asks for `GridMetrics.thumbnailPixels`; small rows (queue, palette) need about half that.
     var pixels = 640
     var clips = true
-    /// The flat colour while it loads. Off for a card drawn over its own resting copy (the hovered card): the resting picture
-    /// shows through until this one's is there, instead of a grey flash.
-    var placeholder = true
 
     static func primaryURL(videoID: String, listing: URL?) -> URL? { CardArtwork.primary(videoID: videoID, listing: listing) }
 
@@ -266,6 +263,6 @@ struct Thumbnail: View {
         // One flat colour under the picture while it loads: nothing to lay out, nothing to draw twice.
         let primary = Self.primaryURL(videoID: videoID, listing: url)
         RemoteArtwork(url: primary, pixels: pixels, fallbackURL: CardArtwork.fallback(videoID: videoID, primary: primary), clips: clips)
-            .background { if placeholder { TubeStyle.placeholder } }   // this form doesn't read the safe area on every scrolled frame
+            .background { TubeStyle.placeholder }   // this form doesn't read the safe area on every scrolled frame
     }
 }

@@ -63,13 +63,6 @@ public enum Route: Hashable, Sendable {
         return nil
     }
 
-    /// A page saved before (or by) this version: an old page string or a route's `description`. Anything unreadable, or a
-    /// video, which isn't a page, is Latest.
-    public static func restoring(_ stored: String?) -> Route {
-        guard let stored, let route = Route(stored), !route.isWatch else { return .latest }
-        return route.page
-    }
-
     public var channelID: String? { if case .channel(let id, _) = self { id } else { nil } }
     public var playlistID: String? { if case .playlist(let id) = self { id } else { nil } }
     public var isSearch: Bool { if case .search = self { true } else { false } }
@@ -78,9 +71,8 @@ public enum Route: Hashable, Sendable {
 
 // MARK: Text form
 
-/// One line per route, for saved state and the development harness: a page key (`latest`, `playlist:PL…`),
-/// with details as a query: `channel:UC…?tab=live`, `search?q=lofi&uploaded=week&length=long`, `watch:dQw4w9WgXcQ?t=42`.
-/// Every old page string reads as the same page.
+/// One line per route, for the development harness: a page key (`latest`, `playlist:PL…`), with details as a query:
+/// `channel:UC…?tab=live`, `search?q=lofi&uploaded=week&length=long`, `watch:dQw4w9WgXcQ?t=42`.
 extension Route: CustomStringConvertible, LosslessStringConvertible {
     public var description: String {
         var items: [URLQueryItem] = []
@@ -144,21 +136,6 @@ extension Route: CustomStringConvertible, LosslessStringConvertible {
     /// Whole seconds without a decimal point, which is how links write them.
     static func seconds(_ time: Double) -> String {
         time.rounded() == time && abs(time) < 1e15 ? String(Int(time)) : String(time)
-    }
-}
-
-/// Saved as its text form, so an old page string decodes as the page it named.
-extension Route: Codable {
-    public init(from decoder: any Decoder) throws {
-        let text = try decoder.singleValueContainer().decode(String.self)
-        guard let route = Route(text) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a route: \(text)"))
-        }
-        self = route
-    }
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(description)
     }
 }
 

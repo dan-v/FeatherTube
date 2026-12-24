@@ -6,28 +6,17 @@ import TubeCore
     @Test func routes() {
         let channel = "UC" + String(repeating: "a", count: 22)
 
-        // Every page string the app used before routes reads as the same page, and writes back as that string.
-        let legacy: [(String, Route)] = [
+        // A page's key names it, and so does its text.
+        let named: [(String, Route)] = [
             ("latest", .latest), ("home", .home), ("watchLater", .watchLater), ("history", .history),
             ("channels", .channels), ("search", .search()), ("playlist:PLabc_-1", .playlist("PLabc_-1")),
             (channel, .channel(channel))
         ]
-        for (key, route) in legacy {
+        for (key, route) in named {
             #expect(Route(pageKey: key) == route && route.pageKey == key, "page key \(key)")
-            #expect(Route(key) == route, "an old page string is a route: \(key)")
-            #expect(Route.restoring(key) == route, "restoring \(key)")
+            #expect(Route(key) == route, "a page key is a route: \(key)")
         }
-        // Saved state that no longer names a page (a removed page, a damaged value, a video, nothing at all) opens Latest.
-        for stored in ["", "inbox", "moments", "discover", "playlists", "channel:\(channel)?tab=similar", "collection:5D4C1F6B-7F43-4C51-9C1E-2B6A7E1D9A10", "playlist:", "playlist:a/b", "collection:nope", "UCshort", "watch:dQw4w9WgXcQ", "latest?x=1", "search?uploaded=never"] {
-            #expect(Route.restoring(stored) == .latest, "unknown \(stored) falls back to Latest")
-        }
-        #expect(Route.restoring(nil) == .latest)
-        #expect(Route.restoring("playlist:PLabc_-1") == .playlist("PLabc_-1"), "a playlist opened from a link is still a page")
-        #expect(Route.named.last == .channels && Route.restoring("channels") == .channels && Route.channels.description == "channels",
-                     "the Channels page, left open, restores by its stable name")
-        #expect(Route("channels?x=1") == nil && Route.restoring("Channels") == .latest, "only its own name")
-        #expect(Route.restoring("channel:\(channel)?tab=live") == .channel(channel), "restoring keeps the page, not its tab")
-        #expect(Route.restoring("search?q=cats") == .search(), "or a search's words")
+        #expect(Route.named.last == .channels)
 
         // Details round-trip through the text form.
         let detailed: [(Route, String)] = [
@@ -46,18 +35,10 @@ import TubeCore
             #expect(Route(text) == route, "reads back: \(text)")
         }
         #expect(Route("channel:\(channel)?tab=videos") == .channel(channel), "Videos is the channel's own tab")
-        for bad in ["channel:\(channel)?tab=shorts", "channel:nope", "watch:short", "watch:dQw4w9WgXcQ/x", "nowhere", "search?uploaded=never"] {
+        for bad in ["", "inbox", "playlists", "Channels", "UCshort", "latest?x=1", "channel:\(channel)?tab=shorts", "channel:nope", "playlist:", "playlist:a/b",
+                    "watch:short", "watch:dQw4w9WgXcQ/x", "search?uploaded=never"] {
             #expect(Route(bad) == nil, "rejects \(bad)")
         }
-
-        // Codable as one string, so saved routes and old page strings share a format.
-        let all: [Route] = legacy.map(\.1) + detailed.map(\.0)
-        let data = try! JSONEncoder().encode(all)
-        #expect(try! JSONDecoder().decode([Route].self, from: data) == all, "encodes and decodes")
-        #expect(String(data: try! JSONEncoder().encode([Route.channel(channel, tab: .live)]), encoding: .utf8) == "[\"channel:\(channel)?tab=live\"]")
-        let old = try! JSONDecoder().decode([Route].self, from: Data("[\"watchLater\",\"\(channel)\"]".utf8))
-        #expect(old == [.watchLater, .channel(channel)], "old strings decode")
-        #expect((try? JSONDecoder().decode([Route].self, from: Data("[\"inbox\"]".utf8))) == nil, "an unknown string is an error, not a guess")
 
         // The page form drops details; history and the selection compare pages.
         #expect(Route.channel(channel, tab: .live).page == .channel(channel) && Route.search(query: "x").page == .search())
