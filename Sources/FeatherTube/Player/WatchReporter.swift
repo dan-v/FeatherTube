@@ -25,7 +25,8 @@ final class WatchReporter {
         let cpn = WatchReport.newCPN()
         let lookup = Lookup()
         var ledger = WatchLedger()
-        var playing = false, finished = false
+        /// `over`: its end has been told. What plays of the video after that is another watch.
+        var playing = false, over = false
     }
 
     private let tracking: @MainActor (String) async -> WatchTracking?
@@ -58,6 +59,7 @@ final class WatchReporter {
         guard watch != nil else { return }
         guard enabled() else { watch?.ledger = WatchLedger(); watch?.playing = false; return }   // turned off: what it knew goes
         if playing != watch?.playing {
+            if playing, let last = watch, last.over { watch = Watch(videoID: last.videoID, session: session(), duration: last.duration, began: now()) }
             watch?.playing = playing
             watch?.ledger.playing(playing, at: position())
         }
@@ -68,7 +70,7 @@ final class WatchReporter {
     /// never ended. A live stream (no duration) and its recording are two: neither's times mean anything in the other.
     func itemChanging(to videoID: String?, duration: Double? = nil, continuing: Bool, position: @autoclosure () -> Double) {
         sync(playing: false, wanted: true, position: position())
-        if continuing || (videoID != nil && watch?.videoID == videoID && watch?.finished == false && (watch?.duration == nil) == (duration == nil)) { return }
+        if continuing || (videoID != nil && watch?.videoID == videoID && watch?.over == false && (watch?.duration == nil) == (duration == nil)) { return }
         report(leaving: true)
         watch = videoID.map { Watch(videoID: $0, session: session(), duration: duration, began: now()) }
     }
@@ -76,7 +78,7 @@ final class WatchReporter {
     func ended(position: @autoclosure () -> Double) {
         sync(playing: false, wanted: true, position: position())
         report(leaving: true)
-        watch?.finished = true
+        watch?.over = true
     }
 
     func released(position: @autoclosure () -> Double) {

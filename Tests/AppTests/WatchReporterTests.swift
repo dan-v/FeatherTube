@@ -101,6 +101,21 @@ import TubeCore
         #expect(reports.value(1, "et") == "30.000" && reports.value(0, "cpn") != reports.value(2, "cpn"))
     }
 
+    /// Space at the end, or a seek back from it: no other item goes in.
+    @Test func playedAgainFromItsEndItsAnotherWatch() async {
+        let reports = Reports()
+        reports.open(video); reports.play(from: 0)
+        reports.reporter.ended(position: 180); reports.pause(at: 180)
+        reports.clock += 3600
+        reports.play(from: 0)
+        reports.clock += 10
+        reports.leave(at: 10)
+        await reports.reporter.settled()
+        #expect(reports.kinds == ["playback", "watchtime", "playback", "watchtime"] && reports.value(1, "final") == "1")
+        #expect(reports.value(2, "cpn") != reports.value(0, "cpn") && reports.value(3, "cpn") == reports.value(2, "cpn"))
+        #expect(reports.value(3, "et") == "10.000" && reports.value(3, "rt") == "10.000", "it began when it played, not at the end")
+    }
+
     @Test func aLiveStreamAndItsRecordingAreTwoWatches() async {
         let reports = Reports()
         reports.open(video, duration: nil); reports.play(from: 3000)
