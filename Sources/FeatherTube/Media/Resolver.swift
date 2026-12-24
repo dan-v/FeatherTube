@@ -504,7 +504,7 @@ final class Resolver {
             if FailureMessage.isConnectionFailure(error) { throw error }
             // The account's own refusal: the full read would hear the same, and it says nothing about the lean read.
             switch FailureMessage.Kind(message: FailureMessage.summary(error.localizedDescription)) {
-            case .paid, .privateVideo, .membersOnly, .ageRestricted, .regionBlocked, .upcoming: throw error
+            case .paid, .privateVideo, .membersOnly, .ageRestricted, .regionBlocked, .upcoming, .sessionRejected: throw error
             default: break
             }
             Self.leanFailures += 1

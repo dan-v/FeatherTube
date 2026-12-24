@@ -312,6 +312,14 @@ private struct Refusing: MediaSource {
         await finish()
     }
 
+    /// The full read goes with the same session.
+    @Test func aSessionTurnedDownOnTheLeanReadIsTheLastWord() async {
+        helper.warn("WARNING: [youtube] The provided YouTube account cookies are no longer valid.")
+        let error = await #expect(throws: (any Error).self) { try await Resolver().resolvePlayback(self.url(12), height: 720, av1: false) }
+        #expect(error?.localizedDescription == FailureMessage.Kind.sessionRejected.message && helper.runs == 1)
+        await finish()
+    }
+
     /// Signed in, Premium's answer plays and is kept. On a miss the cookieless one plays, and is asked again before long.
     @Test func premiumIsKeptAndItsStandInIsnt() async throws {
         let server = indexes()

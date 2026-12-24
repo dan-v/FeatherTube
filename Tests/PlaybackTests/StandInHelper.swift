@@ -18,6 +18,7 @@ import TubeCore
         [ -e "$d/stubborn" ] && trap '' TERM
         while [ -e "$d/hold" ]; do sleep 0.02; done
         [ -e "$d/stubborn" ] && sleep 0.3
+        [ -e "$d/warning" ] && cat "$d/warning" >&2
         [ -e "$d/next" ] && { mv "$d/next" "$d/given"; cat "$d/given"; exit 0; }
         cat "$d/answer"
 
@@ -29,7 +30,7 @@ import TubeCore
     }
 
     func reset() {
-        for name in ["runs", "hold", "stubborn", "next", "given", "answer", "temporary"] { try? FileManager.default.removeItem(at: file(name)) }
+        for name in ["runs", "hold", "stubborn", "next", "given", "answer", "warning", "temporary"] { try? FileManager.default.removeItem(at: file(name)) }
     }
     private func lines(_ name: String) -> [String] { ((try? String(contentsOf: file(name), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
     private func flag(_ name: String, _ on: Bool) {
@@ -41,6 +42,8 @@ import TubeCore
     /// What it answers, and what it answers once, before that.
     var answer = Data() { didSet { try? answer.write(to: file("answer")) } }
     func answerOnce(_ data: Data) { try? data.write(to: file("next")) }
+    /// What it says beside every answer.
+    func warn(_ text: String) { try? Data(text.utf8).write(to: file("warning")) }
     /// It starts and doesn't answer until this is off.
     var holds = false { didSet { flag("hold", holds) } }
     /// It takes a moment and won't be told to stop, as a busy one doesn't.
