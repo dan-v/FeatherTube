@@ -22,6 +22,7 @@ import TubeCore
         let videos = [video(1), video(2)]
         let stays = !Self.feeds.contains(route)
         #expect(FeedListing(route: route, source: videos, columns: 4, dismissed: [id(1)], now: now).videos.map(\.id) == (stays ? [id(1), id(2)] : [id(2)]))
+        #expect(FeedListing.keepsDismissed(route) == stays)
         #expect(FeedListing(route: route, source: videos, columns: 4, showsDismissed: true, dismissed: [id(1)], now: now).videos.count == 2, "Show Dismissed Videos")
     }
 

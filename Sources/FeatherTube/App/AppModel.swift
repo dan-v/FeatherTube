@@ -512,6 +512,11 @@ final class AppModel {
         }
     }
 
+    /// Dismiss is for where the card goes with it: the feeds, and the videos beside one that's playing.
+    func canDismiss(_ video: FeedVideo) -> Bool {
+        !playbackLibrary.isDismissed(video.id) && (expandedPlayer || !FeedListing.keepsDismissed(library.selection))
+    }
+
     func changeSubscription(_ channel: Channel, subscribed: Bool) { edits.setSubscribed(channel, subscribed) }
 
     /// Saved or removed. What it is now: true for saved.

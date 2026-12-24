@@ -93,7 +93,7 @@ public enum ShortcutCatalog {
             Entry("playNext", "⇧Q", "Play next"),
             Entry("watchLater", "W", "Save to Watch Later, or remove"),
             Entry("watched", "E", "Mark watched or unwatched"),
-            Entry("dismiss", "X", "Dismiss (D too; ⌘Z brings it back)"),
+            Entry("dismiss", "X", "Dismiss from the feeds (D too; ⌘Z brings it back)"),
             Entry("openChannel", "C", "Open the channel"),
             Entry("copyLink", "Y", "Copy the link"),
             Entry("menu", "M", "Open the video’s menu"),

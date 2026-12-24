@@ -63,9 +63,8 @@ final class GridCardElement: NSAccessibilityElement {
                        action(app.playbackLibrary.isQueued(id) ? "Remove from Up Next" : "Add to Up Next") { app.triage(video, .queue) },
                        action(app.library.wantsInWatchLater(id) ? "Remove from Watch Later" : "Save to Watch Later") { app.triage(video, .watchLater) },
                        action(app.playbackLibrary.isWatched(id) ? "Mark as Unwatched" : "Mark as Watched") { app.triage(video, .watched) }]
-        // As the card's menu has it: not in History or Watch Later.
         if app.playbackLibrary.isDismissed(id) { actions.append(action("Restore to Feeds") { app.edits.restoreToFeeds(video) }) }
-        else if ![.history, .watchLater].contains(app.library.selection) { actions.append(action("Dismiss") { app.edits.dismiss([video]) }) }
+        else if app.canDismiss(video) { actions.append(action("Dismiss") { app.edits.dismiss([video]) }) }
         if let open = app.channelAction(for: video), card.words.channel != nil { actions.append(action("Open \(video.channelTitle)") { open() }) }
         if let more = card.more { actions.append(action("Show \(more) More from \(video.channelTitle)") { grid.pointer?.hooks.expand(video) }) }
         return actions

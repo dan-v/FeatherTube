@@ -56,6 +56,46 @@ import TubeCore
     }
 }
 
+/// X on a page. The card's other ways to be dismissed are in `GridPointerTests`.
+@MainActor @Suite struct DismissKeyTests {
+    let feeds = FakeFeeds()
+
+    /// A page with 30 videos, the ring on the third.
+    private func page(_ route: Route, _ answer: KeyPath<FakeFeeds, Answer<[FeedVideo]>>) async -> PageStage {
+        let app = AppModel.quiet(feeds: feeds)
+        app.library.selection = route
+        app.library.refreshCurrent()
+        await until({ feeds[keyPath: answer].isWaiting })
+        feeds[keyPath: answer].give((0..<30).map { .sample($0, channel: .sample($0)) })
+        let stage = PageStage(app)
+        await stage.settled()
+        for _ in 0..<3 { stage.press(124) }
+        #expect(stage.ringed == 2)
+        return stage
+    }
+
+    @Test func aFeedLosesItsCardAndTheRingGoesToTheNext() async {
+        let stage = await page(.latest, \.latest), app = stage.app
+        stage.press(7, "x")
+        #expect(app.playbackLibrary.dismissedIDs == [FeedVideo.sample(2).id] && app.ringed == FeedVideo.sample(3).id)
+        await until({ stage.layOut(); return stage.grid?.videos.count == 29 })
+        #expect(stage.ringed == 2, "where the other was")
+    }
+
+    @Test func yourOwnListKeepsBoth() async {
+        let stage = await page(.watchLater, \.watchLater), app = stage.app
+        stage.press(7, "x")
+        #expect(app.playbackLibrary.dismissedIDs.isEmpty && stage.ringed == 2 && app.confirmation == nil)
+    }
+
+    @Test func withDismissedVideosShownTheRingStays() async {
+        let stage = await page(.latest, \.latest), app = stage.app
+        app.showDismissed = true
+        stage.press(7, "x")
+        #expect(app.playbackLibrary.dismissedIDs == [FeedVideo.sample(2).id] && stage.ringed == 2)
+    }
+}
+
 /// When a list asks for its next page: as its end comes within a screen of view, however it got there.
 @MainActor @Suite struct NextPageTests {
     let feeds = FakeFeeds(), next = Answer<FeedPage>()

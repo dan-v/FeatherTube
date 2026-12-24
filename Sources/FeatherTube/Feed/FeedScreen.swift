@@ -196,6 +196,7 @@ private struct FeedPageView: View {
             // At the card, as a right-click would put it: below its picture's left edge.
             guard NSApp.keyWindow?.contentView != nil else { return false }
             VideoActions.popUp(for: video, app: app, below: grid.view?.pictureInWindow(video.id)?.offsetBy(dx: Space.s8, dy: 0))
+        case .dismiss where !app.canDismiss(video): return false
         case .queue, .playNext, .watchLater, .watched, .dismiss: triage(video, key)
         default: return false
         }
@@ -550,8 +551,8 @@ private struct FeedPageView: View {
         return true
     }
 
-    /// Only Dismiss removes a card, so the selection moves on to the card that takes its place (⌘Z brings it back); the
-    /// others toggle.
+    /// Only Dismiss removes a card, unless dismissed ones are being shown, so the selection moves on to the card that takes its place
+    /// (⌘Z brings it back); the others toggle.
     private func triage(_ video: FeedVideo, _ key: GridKey) {
         let action: AppModel.Triage
         switch key {
@@ -562,7 +563,7 @@ private struct FeedPageView: View {
         case .dismiss: action = .dismiss
         default: return
         }
-        if action == .dismiss { grid.view?.ring?.leave(video.id) }
+        if action == .dismiss, !app.showDismissed { grid.view?.ring?.leave(video.id) }
         guard app.triage(video, action) else { return }
         // The card stays: the queue and watched chips say what happened, Watch Later and Play Next don't.
         switch action {

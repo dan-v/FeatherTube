@@ -20,6 +20,11 @@ struct FeedListing {
     /// Nothing, for a page that hasn't been measured.
     init() {}
 
+    /// History, Watch Later and playlists are your own lists: they keep what was dismissed, and what's gone, with the missing-image glyph.
+    private static func isYourOwn(_ route: Route) -> Bool { route == .history || route == .watchLater || route.playlistID != nil }
+    /// Search keeps what was dismissed too. These pages have no Dismiss: it would say a card has gone that's still in sight.
+    static func keepsDismissed(_ route: Route) -> Bool { isYourOwn(route) || route.isSearch }
+
     /// Whether History, narrowed to these words, keeps this video.
     static func matches(_ video: FeedVideo, _ query: String) -> Bool {
         query.isEmpty || video.title.localizedStandardContains(query) || video.channelTitle.localizedStandardContains(query)
@@ -36,12 +41,9 @@ struct FeedListing {
     init(route: Route, source: [FeedVideo], columns: Int, showsDismissed: Bool = false, dismissed: Set<String> = [], gone: @autoclosure () -> Set<String> = [],
          isHidden: (String) -> Bool = { _ in false }, state: PlaybackState = PlaybackState(), watched: Bool = false, resumable: @autoclosure () -> [String] = [],
          query: String = "", opened: Set<String> = [], fresh: @autoclosure () -> [FeedVideo] = [], now: Date = Date()) {
-        // History, Watch Later and playlists are your own lists: they keep what was dismissed, and what's gone, with the missing-image
-        // glyph. Search keeps what was dismissed too.
-        let own = route == .history || route == .watchLater || route.playlistID != nil
-        let leaves = showsDismissed ? [] : dismissed, out = own || route.isSearch ? [] : leaves
+        let leaves = showsDismissed ? [] : dismissed, out = Self.keepsDismissed(route) ? [] : leaves
         // Private or removed, as a resolve found.
-        let gone = own ? [] : gone()
+        let gone = Self.isYourOwn(route) ? [] : gone()
         // A channel's page holds only its own videos, whatever came with them.
         let channel = route.channelID
         var seen = Set<String>()

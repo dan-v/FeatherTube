@@ -494,6 +494,27 @@ import TubeCore
         app.playback.stop()
     }
 
+    /// By the menu, VoiceOver and ⌘K alike: only where the card would go. Its key is in `FeedScreenTests`.
+    @Test(arguments: FeedListingTests.feeds + FeedListingTests.own + [.search()]) func dismissIsOfferedWhereTheCardWouldGo(route: Route) throws {
+        app.library.selection = route
+        let stage = stage(), video = stage.grid.videos[0], goes = FeedListingTests.feeds.contains(route)
+        app.playbackLibrary.enqueue(video)   // among the loaded ones, as ⌘K wants it
+        app.ringed = video.id
+        func offered() -> [Bool] {
+            let menu = VideoActions.entries(for: video, app: app).map { if case .button(let title, _, _, _, _) = $0 { title } else { "" } }
+            let spoken = GridCardElement(id: video.id, grid: stage.grid).accessibilityCustomActions()?.map(\.name) ?? []
+            return [menu, spoken, PaletteLayer.commands(app).map(\.title)].map { $0.contains("Dismiss") }
+        }
+        #expect(offered() == [goes, goes, goes])
+        app.playbackLibrary.dismiss([video.id])
+        #expect(offered() == [false, false, false], "it already is")
+        app.playbackLibrary.undismiss([video.id])
+        // Beside a playing video it goes, whatever page is underneath. ⌘K has the page's card only on the page.
+        app.play(.sample(900))
+        #expect(offered() == [true, true, false])
+        app.playback.stop()
+    }
+
     @Test func aGridCoveredBySomethingElseIgnoresThePointer() {
         let stage = stage()
         let cover = NSView(frame: stage.scroll.bounds)

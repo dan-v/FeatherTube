@@ -59,7 +59,7 @@ struct VideoActions: View {
         }
         if queue.isDismissed(video.id) {
             entries.append(.button("Restore to Feeds") { app.edits.restoreToFeeds(video) })
-        } else if ![.history, .watchLater].contains(page) {
+        } else if app.canDismiss(video) {
             entries.append(.button("Dismiss", key: "x") { app.edits.dismiss([video]) })
         }
         if !video.channelID.isEmpty {

@@ -94,7 +94,7 @@ private struct LookAhead: View {
 }
 
 /// The ⌘K palette and the dim behind it, built only while open.
-private struct PaletteLayer: View {
+struct PaletteLayer: View {
     @Environment(AppModel.self) private var app
     /// Each opening is a new palette: one reopened while the last is still leaving starts empty instead of reviving it.
     @State private var openings = 0
@@ -115,11 +115,10 @@ private struct PaletteLayer: View {
         }
     }
 
-    private var palette: some View {
-        let library = app.library
+    /// Only what would do something here, as the menus have it enabled. A fixed ID for a title that flips, so it keeps its
+    /// "recently used" place either way.
+    static func commands(_ app: AppModel) -> [PaletteCommand] {
         func keys(_ id: String) -> String? { ShortcutCatalog.keys(id) }
-        // Only what would do something here, as the menus have it enabled. A fixed ID for a title that flips, so it keeps its
-        // "recently used" place either way.
         var commands = Route.goPages.map { page, key in PaletteCommand(page.name ?? "", page.symbol, { app.navigator.selectPage(page) }, keys: "⌘\(key)") }
         commands += AppCommand.allCases.filter { $0 != .palette && $0.applies(app) }.map { command in
             PaletteCommand(command.title(app), command.symbol(app), { command.perform(app) }, id: "cmd:" + command.rawValue, keys: command.keys)
@@ -137,15 +136,22 @@ private struct PaletteLayer: View {
                                id: "sel:watchLater", detail: detail, keys: "W"),
                 PaletteCommand(app.playbackLibrary.isWatched(id) ? "Mark as Unwatched" : "Mark as Watched", "checkmark", { app.triage(video, .watched) },
                                id: "sel:watched", detail: detail, keys: "E"),
-                PaletteCommand("Dismiss", "xmark", { app.triage(video, .dismiss) }, id: "sel:dismiss", detail: detail, keys: "X"),
                 PaletteCommand("Copy Link", "link", { app.copy(video.url) }, id: "sel:copyLink", detail: detail, keys: "Y"),
             ]
+            if app.canDismiss(video) {
+                commands.append(PaletteCommand("Dismiss", "xmark", { app.triage(video, .dismiss) }, id: "sel:dismiss", detail: detail, keys: "X"))
+            }
             if let open = app.channelAction(for: video) {
                 commands.append(PaletteCommand("Open \(video.channelTitle)", "person.crop.circle", open, id: "sel:channel", detail: detail, keys: "C"))
             }
         }
+        return commands
+    }
+
+    private var palette: some View {
+        let library = app.library
         let contents = PaletteContents(channels: library.channels, videos: app.loadedVideos, recents: app.playbackLibrary.history.map(\.video),
-                                       used: app.paletteRecents, recentSearches: app.suggester.recent, commands: commands)
+                                       used: app.paletteRecents, recentSearches: app.suggester.recent, commands: Self.commands(app))
         return CommandPalette(contents: contents,
                               playVideo: { app.play($0) }, queueVideo: { app.edits.enqueue([$0]) },
                               openInFloatingPlayer: { app.playInFloatingPlayer($0) },
