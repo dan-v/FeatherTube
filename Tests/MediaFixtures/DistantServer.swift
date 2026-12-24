@@ -8,8 +8,8 @@ public final class DistantServer: @unchecked Sendable {
         case silence, delay(Double), status(Int), reset
         /// The whole file, whatever was asked for; everything from where the range starts; a range that isn't the one it says.
         case noRange, tooMuch, wrongRange
-        /// The right range by its headers, and then a body that doesn't stop.
-        case endless
+        /// The right range by its headers, and then a body that doesn't stop, or that does halfway.
+        case endless, half
     }
     /// How the connection is, for every file on it, until it's changed.
     public struct Conditions: Sendable {
@@ -96,7 +96,7 @@ public final class DistantServer: @unchecked Sendable {
             let now = untilHeard()
             guard !now.gone else { reset(connection); return }
             var status = now.refusing && now.allowed.map({ !words[1].contains($0) }) ?? true ? 403 : nil
-            var ranged = range != nil, whole = false, short = 0
+            var ranged = range != nil, whole = false, short = 0, stops = false
             switch trouble {
             case .silence: waitForClose(connection); return
             case .reset: reset(connection); return
@@ -105,6 +105,7 @@ public final class DistantServer: @unchecked Sendable {
             case .noRange: ranged = false
             case .tooMuch: whole = true
             case .wrongRange: short = 1
+            case .half: stops = true
             case .endless:
                 let asked = range.flatMap { $0.count > 1 ? Int($0[1]) : nil } ?? 0, piece = Data(count: 16_384)
                 guard send(connection, "HTTP/1.1 206 -\r\nContent-Type: video/mp4\r\nTransfer-Encoding: chunked\r\nContent-Range: bytes \(first)-\(asked)/99999999\r\n\r\n") else { return }
@@ -121,6 +122,7 @@ public final class DistantServer: @unchecked Sendable {
             let kind = name.hasSuffix("vtt") ? "text/vtt" : name.hasSuffix("m4a") ? "audio/mp4" : "video/mp4"
             guard send(connection, "HTTP/1.1 \(ranged ? 206 : 200) -\r\nContent-Type: \(kind)\r\nAccept-Ranges: bytes\r\nContent-Length: \(last - from + 1)\r\n"
                        + (ranged ? "Content-Range: bytes \(from)-\(last - short)/\(file.count)\r\n" : "") + "\r\n") else { return }
+            if stops { if write(connection, file[from...(from + last) / 2]) { waitForClose(connection) }; return }
             for start in stride(from: from, through: last, by: 16_384) {
                 let piece = file[start...min(last, start + 16_383)]
                 pace(piece.count)

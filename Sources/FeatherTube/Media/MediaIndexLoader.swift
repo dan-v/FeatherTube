@@ -167,7 +167,8 @@ private final class PrefixReader: NSObject, URLSessionDataDelegate, @unchecked S
     func read(_ request: URLRequest, limit: Int, deadline: Date, log: IndexReadLog, as number: Int) async throws -> Data {
         let task = session.dataTask(with: request)
         let read = CancellableRead(task)
-        let timeout = DispatchWorkItem { read.cancel() }
+        // The reason first: the task will only say it was cancelled, which is never a reason to ask again.
+        let timeout = DispatchWorkItem { self.fail(task, URLError(.timedOut)); read.cancel() }
         defer { timeout.cancel() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in

@@ -52,6 +52,12 @@ import TubeCore
         #expect(ContinuousClock.now - began < .seconds(10))
     }
 
+    /// The deadline ends it, so it's the network's failure, asked for again where that's worth it, and not a cancellation.
+    @Test func aReadThatStopsHalfwayRunsOutOfTime() async throws {
+        let server = server(.half)
+        await #expect { try await load(server, within: 0.5) } throws: { ($0 as? URLError)?.code == .timedOut }
+    }
+
     /// Issue 163: tried again on a new connection, well inside the time a rung has.
     @Test func aStalledReadIsAnsweredByItsRetry() async throws {
         let server = server()
