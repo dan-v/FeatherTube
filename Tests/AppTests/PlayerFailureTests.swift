@@ -17,7 +17,10 @@ import TubeCore
         await until({ model.currentVideo?.id == video.id && !model.loading && model.player.rate > 0 && model.seekTarget == nil
             && model.player.currentItem?.status == .readyToPlay }, "it plays")
     }
-    func fail(_ item: AVPlayerItem?) { NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item) }
+    func fail(_ item: AVPlayerItem?, _ error: AVError? = nil) {
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item,
+                                        userInfo: error.map { [AVPlayerItemFailedToPlayToEndTimeErrorKey: $0] })
+    }
     /// An answer nothing can be made of: two sounds and no picture.
     var unusable: FeatherTube.Stream {
         var stream = FeatherTube.Stream.minute()
@@ -85,6 +88,24 @@ import TubeCore
         #expect(model.isOn(from: 20, since: start))
         model.togglePlayback(); model.togglePlayback()
         #expect(!model.loading && asked == 2, "fresh ones just play on")
+        model.stop()
+    }
+
+    @Test func whatThisMacCantDecodeGoesOnInH264WhereItWas() async {
+        var asked = 0
+        let start = ContinuousClock.now
+        let model = PlayerModel.quiet { _ in
+            asked += 1
+            var stream = FeatherTube.Stream.minute()
+            stream.vcodec = asked == 1 ? "av01.0.08M.08" : "avc1.64001e"
+            return stream
+        }
+        model.openVideo(first, revealPlayer: false, startAt: 20)   // out of the watch page, as in the Floating Player
+        await playing(first, in: model)
+        fail(model.player.currentItem, AVError(.decoderNotFound))
+        await until({ asked == 2 })
+        await playing(first, in: model)
+        #expect(model.isOn(from: 20, since: start) && !model.allowsAV1(first.url) && !model.showingPlayer)
         model.stop()
     }
 
