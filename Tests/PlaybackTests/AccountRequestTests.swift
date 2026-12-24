@@ -45,6 +45,30 @@ extension SharedStateTests {
                          "context": ["client": ["clientName": "WEB", "clientVersion": "2.fake"], "user": ["onBehalfOfUser": "made-up-brand"]]])
         leaveYouTube()
     }
+    @Test func unsubscribingAsksForThatChannelAlone() async throws {
+        let youTube = youTube()
+        try await YouTubeAccount.changeSubscription(channelID: Channel.sample(1).id, subscribe: false)
+        await #expect(throws: AppFailure.self) { try await YouTubeAccount.changeSubscription(channelID: "no channel", subscribe: false) }
+        #expect(youTube.paths == ["home", "subscription/unsubscribe"])
+        var body = youTube.sent[1].json
+        body["context"] = nil
+        #expect(body as NSDictionary == ["channelIds": [Channel.sample(1).id], "params": "CgIIAhgA"])
+        leaveYouTube()
+    }
+
+    /// YouTube counts a watch for whoever's cookies come with it, and no one else gets them.
+    @Test func aWatchIsReportedAsTheAccountAndToYouTubeAlone() async throws {
+        let youTube = youTube(), report = Self.addresses.watchtime
+        await YouTubeAccount.client.report(report)
+        #expect(youTube.sent.map(\.url) == [report] && youTube.sent[0].httpMethod == "GET")
+        #expect(youTube.sent[0].allHTTPHeaderFields == ["Cookie": "SAPISID=made-up-cookie", "User-Agent": "Mozilla/5.0"])
+        await YouTubeAccount.client.report(URL(string: "https://example.com/api/stats/watchtime?docid=x")!)
+        session.disconnect()
+        await YouTubeAccount.client.report(report)
+        #expect(youTube.sent.count == 1)
+        leaveYouTube()
+    }
+
     /// The authorization YouTube expects at the second the given one names.
     static func authorization(_ given: String, secret: String) -> String {
         let second = given.dropFirst("SAPISIDHASH ".count).prefix { $0 != "_" }

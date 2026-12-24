@@ -88,6 +88,28 @@ private struct Refusing: MediaSource {
         #expect(session.error == nil, "removing one that's gone isn't an error")
     }
 
+    /// What's kept is kept for the account, by its handle: the cookies of each of its sign-ins are new.
+    @Test func theListsFollowWhoeverSignsIn() async throws {
+        #expect(YouTubeAccount.accountKey == YouTubeAccount.sessionFingerprint && YouTubeAccount.accountKey != nil, "without a handle, the sign-in")
+        preferences.set("@somebody", forKey: PreferenceKey.accountHandle)
+        let feeds = FakeFeeds(), library = Library(cacheURL: TestMedia.folder.appending(path: "\(UUID()).sqlite"), makeResolver: { feeds })
+        library.syncSubscriptions()
+        await until({ feeds.subscriptions.isWaiting })
+        feeds.subscriptions.give([.sample(1)])
+        await until({ !library.syncingSubscriptions })
+        let key = YouTubeAccount.accountKey
+        try session.save(Self.cookies("a-newer-sign-in"))
+        #expect(YouTubeAccount.accountKey == key && key?.contains("somebody") == false && library.channels == [.sample(1)])
+        preferences.set("@another", forKey: PreferenceKey.accountHandle)
+        try session.save(Self.cookies("another-account"))
+        #expect(YouTubeAccount.accountKey != key && library.channels.isEmpty && !library.signedOut)
+        session.disconnect()
+        #expect(YouTubeAccount.accountKey == nil && library.signedOut)
+        try session.save(cookies)
+        #expect(!library.signedOut)
+        await finish()
+    }
+
     /// Answers for the Keychain, which no test may ask.
     @MainActor private final class StandInKeychain {
         var answer: (OSStatus, Data?) = (errSecUserCanceled, nil)
