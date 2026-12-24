@@ -259,6 +259,8 @@ final class PlayerModel {
     @ObservationIgnored var signedIn: () -> Bool = { PremiumSession.read() != nil }
     /// Pointer movement, clicks and keys on the video surface (reveals the controls).
     @ObservationIgnored var videoInteraction: (() -> Void)?
+    /// The pointer moved or pressed over the picture, on the page or in full screen: Tab no longer holds the controls up.
+    func pointerOverPicture() { if keyboardControlsActive { keyboardControlsActive = false } }
     @ObservationIgnored weak var library: PlaybackLibrary? {
         didSet {
             oldValue?.onQueueChange = nil
@@ -276,9 +278,10 @@ final class PlayerModel {
     /// of the playhead. `lifted` once the fingers are up and the seek is on its way.
     struct GestureScrub: Equatable { var target: Double; var from: Double; var lifted = false }
     var gestureScrub: GestureScrub?
-    /// The volume level over the picture, after a scroll, a key or M (`VolumeHUD`).
-    private(set) var volumeHUD: UUID?
-    func showVolumeHUD() { volumeHUD = UUID() }
+    /// The volume level is over the picture: a moment, after a scroll, a key or M (`VolumeHUD`).
+    @ObservationIgnored private let volumeNotice = BriefNotice<Bool>(lasting: .milliseconds(900))
+    var volumeShows: Bool { volumeNotice.value == true }
+    func showVolume() { volumeNotice.show(true) }
     /// Made with the first video: it registers the media keys and Control Center's handlers, which do nothing with no video,
     /// and launch made it with nothing selected (the player's first state, a queue load).
     @ObservationIgnored private var nowPlayingCenter: NowPlaying?
@@ -382,7 +385,7 @@ final class PlayerModel {
         interactionMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, self.showingPlayer else { return }
-                let active = event.type == .keyDown ? event.keyCode == 48 || self.keyboardControlsActive : false
+                let active = event.type == .keyDown && (event.keyCode == GridKey.Code.tab || self.keyboardControlsActive)
                 if self.keyboardControlsActive != active { self.keyboardControlsActive = active }
             }
             return event

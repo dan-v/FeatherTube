@@ -159,16 +159,6 @@ import TubeCore
         #expect(seeks.first.map { abs($0 - 12.03) < 0.01 } == true)
     }
 
-    @Test func onlySkipsVolumeAndFramesRepeat() {
-        func held(_ key: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> Bool {
-            PlayerKeyboard.repeats(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
-                                                    characters: key, charactersIgnoringModifiers: key, isARepeat: true, keyCode: code)!)
-        }
-        #expect(held("l", 37) && held("j", 38) && held(".", 47) && held("", 124) && held("", 126))
-        #expect(!held(" ", 49) && !held("k", 40) && !held("f", 3) && !held("m", 46) && !held("i", 34))
-        #expect(!held("N", 45, .shift) && !held("", 124, .option))
-    }
-
     @Test func aChannelIsReadFromItsPage() throws {
         let id = "UC" + String(repeating: "a", count: 22)
         let page = #"<meta property="og:title" content="Tom &amp; Jo"><script>{"channelMetadataRenderer": {"x": 1, "externalId": "\#(id)"}}</script>"#

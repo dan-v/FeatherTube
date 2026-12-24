@@ -82,7 +82,6 @@ final class PlayerContainer: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        pointerMoved?()
         if pressedKey?(event) != true { super.keyDown(with: event) }
     }
 

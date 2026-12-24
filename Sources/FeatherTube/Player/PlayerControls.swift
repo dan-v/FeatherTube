@@ -11,6 +11,8 @@ enum VideoSurface: CaseIterable {
     var showsEnded: Bool { self == .mini }
     /// Its help text names the keys: the window's stage and full screen take them.
     var namesKeys: Bool { self == .stage || self == .fullScreen }
+    /// It draws the mark that confirms a key or a click (`PlayerBezel`).
+    var marksPicture: Bool { self == .stage || self == .fullScreen }
 }
 
 enum ControlID: CaseIterable {
@@ -134,6 +136,25 @@ struct PlayerControls {
                            perform: { captions.toggle() }, menu: { CaptionMenu.entries(captions) })
     }
 
+    // MARK: The picture
+
+    /// Space, K and a click: plays or pauses, and marks the picture with which where the surface draws the mark. Nothing is marked
+    /// when nothing happened (a video that's gone).
+    func togglePlayback() {
+        guard perform(.playPause), surface.marksPicture else { return }
+        model.flash(model.wantsToPlay ? "play.fill" : "pause.fill")
+    }
+
+    /// A click on the picture. Two do `double`, and the second's toggle puts back what the first did. Failed, a click does nothing:
+    /// the failure's own buttons are the way on, and one that misses them shouldn't start the video again.
+    func clickPicture(_ count: Int, double: () -> Void) {
+        let failed = model.playbackFailure != nil
+        if count == 2 {
+            if !failed { perform(.playPause) }
+            double()
+        } else if !failed { togglePlayback() }
+    }
+
     // MARK: Keys, hot keys and menus
 
     /// What a key, a hot key, a menu item or a media key for the control does: what its button does, wherever that is. False
@@ -149,12 +170,14 @@ struct PlayerControls {
         case .forward10: model.skip(by: 10)
         // One way to the next video for the ⏭ discs, ⇧N, the Playback and menu-bar menus and the media key (set by the app).
         case .next: return model.playNextInQueue?() ?? false
-        case .mute: model.muted.toggle(); model.showVolumeHUD()
+        case .mute: model.muted.toggle(); model.showVolume()
         case .captions: model.captions.toggle()
         case .floatingPlayer:
             guard !model.audioOnlyInstalled else { return false }
             model.toggleFloatingPlayer()
-        case .fullScreen: model.toggleFullScreen()
+        case .fullScreen:
+            guard model.fullScreenMode || !model.audioOnlyInstalled else { return false }
+            model.toggleFullScreen()
         case .close: model.stop()
         // Menus, or the surface's own (the mini picture's return goes through the app's navigation).
         case .speed, .quality, .audioLanguage, .returnToPlayer: return false

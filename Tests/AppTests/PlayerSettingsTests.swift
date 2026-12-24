@@ -66,4 +66,29 @@ import TubeCore
         #expect(!PlayerKeyboard.handle(PageKeysTests.press(44, "/"), model: app.playback) && searched == 1)
         app.playback.stop()
     }
+
+    /// Held, Page Down scrolled one page and Tab moved one control: the player took every repeat of any key, its own or not.
+    @Test func aHeldKeyThatIsntTheVideosGoesOnToThePage() async {
+        let model = await PlayerModel.paused()
+        for (code, key) in [(121, "\u{F72D}"), (116, "\u{F72C}"), (48, "\t")] as [(UInt16, String)] {
+            #expect(!PlayerKeyboard.handle(PageKeysTests.press(code, key, held: true), model: model), "\(code)")
+        }
+        #expect(PlayerKeyboard.handle(PageKeysTests.press(49, " ", held: true), model: model) && !model.wantsToPlay, "Space held is the video's, and done once")
+        let volume = model.volume
+        #expect(PlayerKeyboard.handle(PageKeysTests.press(125, held: true), model: model) && model.volume < volume, "the volume goes on down")
+        model.stop()
+    }
+
+    /// Full screen with sound alone has nothing to show.
+    @Test func fullScreenAndTheFloatingPlayerNeedAPicture() async {
+        let model = PlayerModel.quiet { _ in .minute() }, page = FakePage(model.surfaces), controls = PlayerControls(model: model)
+        model.setAudioOnly(true)
+        model.openVideo(.sample(1))
+        await until({ model.audioOnlyInstalled })
+        #expect(!controls.perform(.fullScreen) && !controls.perform(.floatingPlayer) && page.toggles == 0)
+        model.setAudioOnly(false)
+        await until({ !model.audioOnlyInstalled })
+        #expect(controls.perform(.fullScreen) && page.toggles == 1)
+        model.stop()
+    }
 }

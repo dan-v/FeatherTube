@@ -115,13 +115,12 @@ struct PlayerBezel: View {
 /// own, that leaves a moment after the last change. Opacity only under Reduce Motion (`Motion.notice`).
 struct VolumeHUD: View {
     let model: PlayerModel
-    @State private var shown = false
     var body: some View {
-        let level = CGFloat(model.muted ? 0 : model.volume)
+        let shown = model.volumeShows, level = CGFloat(model.muted ? 0 : model.volume)
         ZStack {
             if shown {
                 HStack(spacing: Space.s8) {
-                    Image(systemName: level == 0 ? "speaker.slash.fill" : level < 0.34 ? "speaker.wave.1.fill" : level < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")
+                    Image(systemName: model.speakerSymbol)
                         .font(Icon.small).frame(width: 18, alignment: .leading)
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.28))
@@ -140,12 +139,7 @@ struct VolumeHUD: View {
         .accessibilityLabel("Volume")
         .accessibilityValue("\(Int((level * 100).rounded())) percent")
         .accessibilityHidden(!shown)
-        .task(id: model.volumeHUD) {
-            guard model.volumeHUD != nil else { return }
-            if !shown { withAnimation(Motion.hover) { shown = true } }
-            try? await Task.sleep(for: .milliseconds(900))
-            if !Task.isCancelled { withAnimation(Motion.fade) { shown = false } }
-        }
+        .animation(shown ? Motion.hover : Motion.fade, value: shown)
     }
 }
 

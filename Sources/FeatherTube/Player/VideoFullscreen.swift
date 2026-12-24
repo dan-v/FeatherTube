@@ -42,10 +42,12 @@ final class VideoFullscreen: NSObject, NSWindowDelegate {
         stage.aspect = model.videoAspectRatio; stage.housing = screen.safeAreaInsets.top
         stage.clicked = { [weak model] count in
             guard let model else { return }
-            model.togglePlayback()
-            if count == 2 { model.toggleFullScreen() }   // the double click's second toggle restores play/pause
+            PlayerControls(model: model, surface: .fullScreen).clickPicture(count) { model.toggleFullScreen() }
         }
-        stage.pointerMoved = { [weak self] in self?.state.pointerMoved() }
+        stage.pointerMoved = { [weak self, weak model] in
+            model?.pointerOverPicture()
+            self?.state.pointerMoved()
+        }
         self.stage = stage
 
         let window = FullscreenWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -434,6 +436,7 @@ private struct FullscreenPlayerView: View {
         // A swipe's scrub shows on the controls' scrubber, so they come up with it.
         .onChange(of: model.gestureScrub != nil) { _, swiping in if swiping { state.pointerMoved() } }
         .onChange(of: model.videoAspectRatio) { _, ratio in stage.aspect = ratio; stage.needsLayout = true }
+        .onChange(of: model.title) { _, title in stage.window?.title = title }   // Up Next has moved on
         .onChange(of: model.wantsToPlay, initial: true) { _, wants in state.controls.holdsOpen = !wants; state.controls.poke() }
         .onAppear { state.controls.hidesCursor = true }
         .onDisappear { state.controls.stop(); NSCursor.setHiddenUntilMouseMoves(false) }

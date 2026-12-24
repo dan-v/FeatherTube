@@ -1,6 +1,7 @@
 import Observation
 
-/// Something that just happened, said over the picture for six seconds; the last one said is the one that shows (`PlayerNotice`).
+/// Something that just happened, said over the picture for a while, six seconds unless told otherwise; the last one said is the one
+/// that shows (`PlayerNotice`).
 @MainActor @Observable final class BriefNotice<Value: Equatable> {
     private(set) var value: Value?
     @ObservationIgnored private let lasting: Duration

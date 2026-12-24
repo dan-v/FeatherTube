@@ -65,11 +65,12 @@ struct NativePlayer: NSViewRepresentable {
             }
             container.clicked = { [weak self] count in
                 guard let self, self.visible, let model = self.model else { return }
-                model.togglePlayback()
-                if count == 2 { model.toggleFullScreen() }
-                else { model.flash(model.wantsToPlay ? "play.fill" : "pause.fill") }
+                PlayerControls(model: model).clickPicture(count) { model.toggleFullScreen() }
             }
-            container.pressedKey = { [weak self] event in self?.handleKey(event) ?? false }
+            container.pressedKey = { [weak self] event in
+                self?.model?.videoInteraction?()
+                return self?.handleKey(event) ?? false
+            }
             container.scrolled = { [weak self] event in
                 guard let model = self?.model, self?.visible == true else { return false }
                 return PlayerGestures.scroll(event, model: model)
@@ -79,7 +80,7 @@ struct NativePlayer: NSViewRepresentable {
                 PlayerGestures.magnify(event, model: model)
             }
             container.pointerMoved = { [weak model] in
-                if model?.keyboardControlsActive == true { model?.keyboardControlsActive = false }
+                model?.pointerOverPicture()
                 model?.videoInteraction?()
             }
             observeWindow(container.window)
