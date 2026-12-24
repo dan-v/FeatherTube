@@ -151,6 +151,7 @@ final class AppModel {
     /// Goes wherever a route points, with its details: a page, or a video at its time.
     func open(_ route: Route) {
         guard route.isWatch else { navigator.open(route); return }
+        navigator.dropLink()
         if let url = route.watchURL { playback.open(url.absoluteString) }
     }
 
@@ -296,6 +297,7 @@ final class AppModel {
 
     func play(_ video: FeedVideo, previewOwner: UUID? = nil, feedHoverEnteredAt: TimeInterval? = nil, pressPreparationAt: TimeInterval? = nil, fromFeedCard: Bool = false) {
         let inputTime = Self.playbackInputTime
+        navigator.dropLink()
         // Return on the ring's own card keeps it, for coming back to. Any other way of playing puts the pointer in charge.
         if ringed != video.id { ringed = nil }
         let sourceFrame = !expandedPlayer && !playback.floatingPlayerOpen ? hero.cardFrame?(video.id) : nil

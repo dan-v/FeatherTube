@@ -66,6 +66,27 @@ extension NavigationTests {
         #expect(library.searchQuery == "@sample" && navigator.searchText == "@sample")
     }
 
+    /// Nothing says it's being looked up, so whatever you go on to meanwhile isn't taken away again.
+    @Test func aChannelsLinkIsDroppedByWhatYouDoNext() async throws {
+        let app = app(), navigator = app.navigator, library = app.library
+        var answer: CheckedContinuation<Channel, any Error>?
+        navigator.lookUpChannel = { _ in try await withCheckedThrowingContinuation { answer = $0 } }
+        navigator.open(.search(query: "one"))
+        let link = try #require(Route(youTubeLink: "https://youtu.be/00000000001"))
+        for (what, next) in [("another search", { library.search(query: "two") }), ("other filters", { library.filterSearch(SearchFilter(uploaded: .week)) }),
+                             ("Back", app.goBack), ("a video", { app.play(.sample(1)) }), ("a video's link", { app.open(link) })] as [(String, () -> Void)] {
+            answer = nil
+            #expect(app.followLink("https://www.youtube.com/@sample") == nil)
+            await until({ answer != nil })
+            next()
+            answer?.resume(returning: .sample(3))
+            try await Task.sleep(for: .milliseconds(20))
+            #expect(library.selection == .search(), "\(what)")
+        }
+        #expect(app.expandedPlayer)
+        app.playback.stop()
+    }
+
     /// With made-up trackpad events in a window that's never shown.
     @Test(.enabled(if: NSEvent.isSwipeTrackingFromScrollEventsEnabled)) func twoFingersSidewaysGoBackAndForward() throws {
         let app = app()

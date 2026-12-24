@@ -30,7 +30,8 @@ final class Navigator {
     @ObservationIgnored private var restoring = false
     /// Inside one move (`navigate`): its page changes are noted once, at the end.
     @ObservationIgnored private var navigating = false
-    @ObservationIgnored private var linkRequest = 0
+    /// The channel a link names, being asked for.
+    @ObservationIgnored private var linkedChannel: Task<Void, Never>?
 
     struct Place: Equatable {
         /// In page form, as the library holds it.
@@ -89,6 +90,7 @@ final class Navigator {
     /// Leaving a page: what's over it goes, and the words that narrowed it stay with it for the way back. Not words nothing on it has: those
     /// went to YouTube, or were a link.
     private func leave() {
+        dropLink()
         uncover()
         if searchesPage { memory(of: page).words = pageHolds(searchText) ? searchText : "" }
     }
@@ -157,20 +159,21 @@ final class Navigator {
     }
 
     /// Opens the channel a handle or custom link names, as YouTube does, or searches for `query` when there's no such channel.
-    /// False when the text isn't such a link. Nothing happens if you've gone elsewhere by the time it's known.
+    /// False when the text isn't such a link. Nothing shows that it's being looked up, so whatever you go on to meanwhile stays (`dropLink`).
     func openChannelLink(_ text: String, otherwise query: String) -> Bool {
         guard let (link, tab) = Self.channelLink(text) else { return false }
-        linkRequest &+= 1
-        let request = linkRequest, page = library.selection
-        Task { [weak self, lookUpChannel] in
+        dropLink()
+        linkedChannel = Task { [weak self, lookUpChannel] in
             let channel = try? await lookUpChannel(link)
-            guard let self, request == self.linkRequest, self.library.selection == page else { return }
+            guard let self, !Task.isCancelled else { return }
             guard let channel else { self.open(.search(query: query)); return }
             self.browseChannel(channel)
             if let tab { self.channelTabRequest = ChannelTabRequest(channel: channel.id, tab: tab) }
         }
         return true
     }
+    /// Another page, another search, or a video opened since.
+    func dropLink() { linkedChannel?.cancel() }
 
     // MARK: Back and Forward
 
@@ -198,7 +201,7 @@ final class Navigator {
         guard !navigating else { return }
         let now = place
         // The same place, perhaps with more known about it.
-        if restoring || now == history.current { history.settle(at: now) } else { history.note(now) }
+        if restoring || now == history.current { history.settle(at: now) } else { dropLink(); history.note(now) }
     }
 
     /// One move, however many of page, channel or playlist it changes, is one step back.
