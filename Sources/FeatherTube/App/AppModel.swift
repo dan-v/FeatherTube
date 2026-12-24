@@ -103,9 +103,7 @@ final class AppModel {
             MainWindow.front { self.session.openSignIn() }
         }
         library.connectionTrouble = { [weak self] trouble in self?.feedNeedsNetwork(trouble) }
-        let cleaner = WatchLaterCleaner(isInWatchLater: { [weak library] in library?.wantsInWatchLater($0) ?? false },
-                                        setWatchLater: { [weak library] in library?.setWatchLater(video: $0, saved: $1) },
-                                        undoManager: undoManager)
+        let cleaner = WatchLaterCleaner(library: library, edits: edits)
         playback.onWatchFinished = { cleaner.finished($0, reachedEnd: $1, position: $2) }
     }
 

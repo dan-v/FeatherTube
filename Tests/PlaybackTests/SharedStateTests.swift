@@ -173,13 +173,30 @@ private struct Refusing: MediaSource {
         #expect(youTube.sent.isEmpty)
         leaveYouTube()
 
-        var removed = 0
-        WatchLaterCleaner(isInWatchLater: { _ in true }, setWatchLater: { _, _ in removed += 1 }, undoManager: { nil }, enabled: { true })
-            .finished(.sample(1), reachedEnd: true, position: 600)
+        let app = AppModel.quiet()
+        app.library.page("watchLater").videos = [.sample(1)]
+        WatchLaterCleaner(library: app.library, edits: app.edits, enabled: { true }).finished(.sample(1), reachedEnd: true, position: 600)
         // Never turned on: off.
-        WatchLaterCleaner(isInWatchLater: { _ in true }, setWatchLater: { _, _ in removed += 1 }, undoManager: { nil }, signedIn: { true }, developmentSession: { false })
+        WatchLaterCleaner(library: app.library, edits: app.edits, signedIn: { true }, developmentSession: { false }).finished(.sample(1), reachedEnd: true, position: 600)
+        #expect(app.library.changingWatchLater.isEmpty)
+    }
+
+    /// ⌘Z when another account has signed in meanwhile: the video was taken out of the last one's list.
+    @Test func aChangeIsUndoneOnlyInTheAccountItWasMadeIn() async throws {
+        let account = FakeAccount(), undo = UndoManager(), app = AppModel.quiet(account: account, undo: undo)
+        undo.groupsByEvent = false
+        app.library.page("watchLater").videos = [.sample(1)]
+        undo.beginUndoGrouping()
+        WatchLaterCleaner(library: app.library, edits: app.edits, enabled: { true }, signedIn: { true }, developmentSession: { false })
             .finished(.sample(1), reachedEnd: true, position: 600)
-        #expect(removed == 0)
+        undo.endUndoGrouping()
+        await until({ account.watchLaterWrites.isWaiting })
+        account.watchLaterWrites.give(())
+        await until({ app.library.changingWatchLater.isEmpty })
+        try session.save(Self.cookies("another-made-up-cookie"))
+        undo.undo()
+        #expect(app.library.changingWatchLater.isEmpty && account.writes == [.init(id: FeedVideo.sample(1).id, added: false)])
+        await finish()
     }
 
     // MARK: What the account said of a video

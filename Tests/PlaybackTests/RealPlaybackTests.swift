@@ -180,9 +180,11 @@ import TubeCore
         let show = Show(try await DistantServer.made(), reports: WatchReporter(tracking: { _ in addresses }, send: { sent.append($0) }, enabled: { true }, signedIn: { true },
                                                                        historyPaused: { false }, developmentSession: { false }))
         let model = show.model!
-        let cleaner = WatchLaterCleaner(isInWatchLater: { _ in true }, setWatchLater: { video, _ in finished.append(video.id) }, undoManager: { nil },
-                                        enabled: { true }, signedIn: { true }, developmentSession: { false })
-        model.onWatchFinished = { cleaner.finished($0, reachedEnd: $1, position: $2) }
+        // As Watch Later cleans itself: how far counts as finished is its rule.
+        model.onWatchFinished = { video, reachedEnd, position in
+            if WatchLaterCleanup.qualifies(enabled: true, signedIn: true, developmentSession: false, inWatchLater: true,
+                                           reachedEnd: reachedEnd, position: position, duration: video.duration) { finished.append(video.id) }
+        }
         model.openVideo(video)
         await eventually { show.playing && model.seconds > 6 }
         model.togglePlayback()
