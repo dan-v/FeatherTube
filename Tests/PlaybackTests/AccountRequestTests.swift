@@ -101,6 +101,22 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// After a bot check a quiet refresh waits its turn, for minutes if need be. A page someone opens meanwhile doesn't.
+    @Test func whoeverWaitsForTheHomePageHurriesIt() async throws {
+        let youTube = youTube { _, _ in ["contents": ["twoColumnSearchResultsRenderer": JSON()]] }, gate = Answer<Void>()
+        var home: RequestDemand?
+        youTube.beforeAnswer = { if $0.isHomePage { home = RequestDemand.current; try await gate() } }
+        let quiet = Task { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await YouTubeAccount.search("one", limit: 20) } }
+        await until({ gate.isWaiting })
+        #expect(home?.lane == .background)
+        let opened = Task { try await YouTubeAccount.search("two", limit: 20) }
+        await until({ home?.lane == .interactive })
+        gate.give(())
+        _ = try await (quiet.value, opened.value)
+        #expect(youTube.paths.sorted() == ["home", "search", "search"])
+        leaveYouTube()
+    }
+
     @Test func aSignedOutHomePageIsNotKept() async throws {
         let youTube = youTube()
         youTube.home["LOGGED_IN"] = false
@@ -147,13 +163,15 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
-    /// Any other error status asks for the context again next time; a lost connection says nothing about it.
+    /// Any other error status asks for the context again next time; a lost connection says nothing about it, nor does "slow down".
     @Test func otherFailuresAreNotTriedAgain() async throws {
         let youTube = youTube { _, _ in throw URLError(.networkConnectionLost) }
         await #expect(throws: URLError.self) { try await subscribe() }
-        youTube.answer = { _, _ in throw Self.http(500) }
-        await #expect(throws: (any Error).self) { try await subscribe() }
-        #expect(youTube.paths == ["home", "subscription/subscribe", "subscription/subscribe"])
+        for status in [429, 500] {
+            youTube.answer = { _, _ in throw Self.http(status) }
+            await #expect(throws: (any Error).self) { try await subscribe() }
+        }
+        #expect(youTube.paths == ["home", "subscription/subscribe", "subscription/subscribe", "subscription/subscribe"])
         youTube.answer = { _, _ in [:] }
         try await subscribe()
         #expect(youTube.paths.suffix(2) == ["home", "subscription/subscribe"] && helper.runs == 0)
