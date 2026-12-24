@@ -53,6 +53,21 @@ import TubeCore
         }
     }
 
+    /// YouTube lists the dubs of a video in any order, and they're numbered as listed: an answer from later can have them the other way round.
+    @Test func aChosenDubIsTheSameInTheNextAnswer() throws {
+        func answer(_ languages: String...) throws -> FeatherTube.Stream {
+            let sounds = languages.enumerated().map { #"{"url":"https://example.invalid/\#($1)","format_id":"140-\#($0)","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","language":"\#($1)"}"# }
+            let picture = #"{"url":"https://example.invalid/picture","format_id":"136","ext":"mp4","vcodec":"avc1.4d401f","acodec":"none","width":1280,"height":720}"#
+            return try stream(#"{"title":""}"#, formats: "[" + (sounds + [picture]).joined(separator: ",") + "]")
+        }
+        let first = try answer("en", "es", "es-desc"), later = try answer("es-desc", "es", "en")
+        for language in ["en", "es", "es-desc"] {
+            let chosen = try #require(first.audioChoices.first { $0.format.language == language }).id
+            #expect([first, later].map { $0.selecting(height: 720, av1: false, audioID: chosen)?.requested_formats?.last?.url.lastPathComponent } == [language, language])
+        }
+        #expect(later.selecting(height: 720, av1: false, audioID: "es")?.requested_formats?.last?.format_id == "140-1")
+    }
+
     /// An address that has run out can only be refused, so its stream is as good as unknown.
     @Test func aStreamPastItsTimeIsntHandedOut() {
         let cache = StreamCache(networkSince: { .distantPast }), now = Date()

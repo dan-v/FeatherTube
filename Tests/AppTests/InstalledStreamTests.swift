@@ -31,7 +31,7 @@ import TubeCore
         let installed = InstalledStream(try stream(), prepared(), av1: false)
         #expect(installed.qualityTiers == [1440, 1080, 360] && installed.openingTier == 1080 && installed.variantCount == 2)
         #expect(installed.premiumTiers == [1080] && installed.playingPremium && installed.premiumSummary?.contains("1080p Premium video") == true)
-        #expect(Set(installed.audioChoices.map(\.id)) == ["140-en", "140-es"] && installed.requestedAudioID == "140-es")
+        #expect(Set(installed.audioChoices.map(\.id)) == ["en", "es"] && installed.requestedAudioID == "es")
         #expect(installed.ceiling == CGSize(width: 1920, height: 1080) && installed.codec == "avc1.64")
     }
 

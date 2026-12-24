@@ -48,6 +48,6 @@ struct InstalledStream {
     var requestedAudioID: String? {
         let requested = Set(stream.requested_formats?.map(\.url) ?? [])
         let language = stream.formatSummaries?.first { $0.vcodec == "none" && $0.url.map(requested.contains) == true }?.language
-        return audioChoices.first { $0.format.language == language }?.id
+        return audioChoices.first { $0.id == language }?.id
     }
 }

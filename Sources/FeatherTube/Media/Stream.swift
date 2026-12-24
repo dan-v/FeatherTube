@@ -93,6 +93,7 @@ struct Stream: Decodable {
     }
 
     struct AudioChoice: Identifiable {
+        /// Its language, "-desc" and all: another answer can number the same dubs in another order.
         let id: String
         let label: String
         let format: AdaptiveVideoFormat
@@ -106,11 +107,11 @@ struct Stream: Decodable {
         }
         let evenVolume = UserDefaults.standard.bool(forKey: PreferenceKey.evenVolume)
         return languages.compactMap { language, versions in
-            guard let format = AdaptiveVideoFormat.bestAudio(in: versions, evenVolume: evenVolume), let id = format.format_id else { return nil }
+            guard let format = AdaptiveVideoFormat.bestAudio(in: versions, evenVolume: evenVolume) else { return nil }
             let original = (format.language_preference ?? 0) >= 10 || language.hasSuffix("-orig")
             let code = language.replacingOccurrences(of: "-orig", with: "")
             let label = Locale.current.localizedString(forLanguageCode: code) ?? code
-            return AudioChoice(id: id, label: label + (original ? " (Original)" : ""), format: format)
+            return AudioChoice(id: language, label: label + (original ? " (Original)" : ""), format: format)
         }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
@@ -129,8 +130,8 @@ struct Stream: Decodable {
     }
 
     @MainActor func selecting(height ceiling: Int, av1: Bool, audioID: String?) -> Stream? {
-        guard let sound = audioChoices.first(where: { $0.id == audioID })?.format.url.flatMap({ url in
-            audioChoices.first(where: { $0.id == audioID }).map { MediaFormat(url: url, vcodec: "none", acodec: $0.format.acodec, format_id: $0.id) }
+        guard let sound = audioChoices.first(where: { $0.id == audioID }).flatMap({ choice in
+            choice.format.url.map { MediaFormat(url: $0, vcodec: "none", acodec: choice.format.acodec, format_id: choice.format.format_id) }
         }) ?? requested_formats?.first(where: { $0.acodec != nil && $0.acodec != "none" && $0.vcodec == "none" }) else { return nil }
         let candidates = (formatSummaries ?? []).filter { format in
             guard let width = format.width, let height = format.height, width > 0, height > 0,
