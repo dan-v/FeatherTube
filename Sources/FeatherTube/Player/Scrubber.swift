@@ -19,7 +19,6 @@ struct Scrubber: View {
     var highlight: Double? = nil
     var loop = ABLoop()
     var loopActions: LoopActions? = nil
-    let tint: Color
     let onScrub: (Double?) -> Void
     let onCommit: (Double) -> Void
     /// A two-finger swipe over the picture: the track lights up and the preview follows its target, as under the pointer.
@@ -46,7 +45,7 @@ struct Scrubber: View {
                         .opacity(interactive ? 1 : 0).animation(Motion.fast, value: interactive)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                TrackLayer(clock: clock, chapters: chapters, sponsors: sponsors, highlight: highlight, loop: loop, tint: NSColor(tint),
+                TrackLayer(clock: clock, chapters: chapters, sponsors: sponsors, highlight: highlight, loop: loop,
                            hoverFraction: hoverX.map { min(1, max(0, $0 / width)) },
                            overrideFraction: enabled ? override.map { CGFloat(min(1, max(0, $0 / duration))) } : nil,
                            step: { direction in
@@ -56,7 +55,7 @@ struct Scrubber: View {
                     // A transform, so the track thickens without redrawing its segments' paths.
                     .scaleEffect(y: interactive ? 1.5 : 1)
                     .animation(Motion.fast, value: interactive)
-                Circle().fill(tint).frame(width: 12, height: 12)
+                Circle().fill(TubeStyle.progress).frame(width: 12, height: 12)
                     .scaleEffect(interactive && enabled ? 1 : Motion.press(0.5))
                     .opacity(interactive && enabled ? 1 : 0)
                     .animation(Motion.fast, value: interactive && enabled)

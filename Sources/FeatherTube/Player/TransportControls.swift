@@ -151,7 +151,6 @@ private struct PlaybackProgress<Center: View, Leading: View, Trailing: View>: Vi
     let trailing: Trailing
     @State private var clock: PlaybackClock
     @State private var scrub: ScrubSession
-    private let accent = TubeStyle.accent
 
     init(model: PlayerModel, fullscreen: Bool = false, visibility: TransportVisibility, @ViewBuilder center: () -> Center, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
         self.model = model; self.fullscreen = fullscreen; self.visibility = visibility
@@ -166,7 +165,7 @@ private struct PlaybackProgress<Center: View, Leading: View, Trailing: View>: Vi
                      heatmap: model.info?.heatmap, storyboard: model.info?.storyboard, sponsors: model.sponsorSpans, highlight: model.communityMarks.highlight,
                      // Kept in the stream's own times; drawn on the track's, which on live starts at the window's start.
                      loop: model.loop.isOff ? model.loop : model.loop.shifted(by: -model.timelineStart),
-                     loopActions: .init(start: { model.setLoopStart(model.timelineStart + $0) }, end: { model.setLoopEnd(model.timelineStart + $0) }, clear: model.clearLoop), tint: accent,
+                     loopActions: .init(start: { model.setLoopStart(model.timelineStart + $0) }, end: { model.setLoopEnd(model.timelineStart + $0) }, clear: model.clearLoop),
                      onScrub: { value in if let value { scrub.move(to: value) } else { scrub.release() } },
                      onCommit: { target in scrub.commit(target, from: clock.position) { clock.refresh() } },
                      gesture: model.gestureScrub)

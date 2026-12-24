@@ -71,7 +71,7 @@ struct CardPicture: View {
     }
 }
 
-/// How far in you are, along the picture's foot: the accent (playback position) over a dark track, 3 pt.
+/// How far in you are, along the picture's foot: red over a dark track, 3 pt.
 /// Drawn as two fixed rectangles: no layout to measure while a row scrolls in.
 struct CardProgressBar: View {
     let fraction: Float
@@ -80,7 +80,7 @@ struct CardProgressBar: View {
     var body: some View {
         ZStack(alignment: .leading) {
             Rectangle().fill(.black.opacity(0.45))
-            Rectangle().fill(TubeStyle.accent).frame(width: (width * CGFloat(min(1, max(0, fraction)))).rounded())
+            Rectangle().fill(TubeStyle.progress).frame(width: (width * CGFloat(min(1, max(0, fraction)))).rounded())
         }
         .frame(width: width, height: Self.height)
         .allowsHitTesting(false)

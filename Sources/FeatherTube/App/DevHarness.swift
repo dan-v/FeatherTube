@@ -14,6 +14,7 @@ import TubeCore
 ///           burst DIR COUNT MS [COMMAND]  images every MS while COMMAND runs
 ///           windows   target [TITLE]  send window commands to another window   tab N  a Settings pane
 ///           size W H   appearance dark|light|auto   mini front|back|off  (none: miniaturize)
+///           looks active  every window draws as if it were in front, until the app quits: pictures as people see them, without the screen
 /// Events:   click X Y [COUNT]   move X Y   scroll DY   key CHARS|return|esc|tab|space|delete|left|right|up|down [cmd,shift,opt,ctrl]
 ///           menu X Y [TITLE]  the items a right click would show, presenting nothing; TITLE runs one (only local ones: a card's menu can write to the account)
 ///           frontmost on|off  hover as if the app were in front   warp X Y  the real pointer, which takes the screen
@@ -138,6 +139,16 @@ enum DevHarness {
             return NSPoint(x: Double(x) ?? 0, y: window.frame.height - top)
         }
         switch name {
+        case "looks":
+            // AppKit asks these before it draws a control or a material; there's no public way to say yes for a window behind others.
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+            for name in ["_hasActiveAppearance", "_hasActiveAppearanceIgnoringKeyFocus", "_hasActiveControls", "_hasKeyAppearance", "_hasMainAppearance", "hasKeyAppearance", "hasMainAppearance"] {
+                class_getInstanceMethod(NSWindow.self, NSSelectorFromString(name)).map { _ = method_setImplementation($0, imp_implementationWithBlock(yes)) }
+            }
+            for name in ["acquireKeyAppearance", "acquireMainAppearance"].map(NSSelectorFromString) where window.responds(to: name) { window.perform(name) }
+            func redraw(_ view: NSView) { view.needsDisplay = true; view.subviews.forEach(redraw) }
+            window.contentView?.superview.map(redraw)
+            return "ok"
         case "frontmost":
             pretendFrontmost = args.first == "on"
             // Work that waits for activation (look-ahead) starts as it would on coming forward.

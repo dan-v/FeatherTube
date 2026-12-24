@@ -67,7 +67,7 @@ final class CardDrawings: @unchecked Sendable {   // NSCache is thread-safe, and
         let color = switch kind {
         case .header: ink.primary
         case .quiet: ink.secondary
-        case .liveWord: NSColor(TubeStyle.accent).cgColor
+        case .liveWord: ink.live
         default: CGColor(gray: 1, alpha: 1)
         }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
@@ -83,7 +83,7 @@ final class CardDrawings: @unchecked Sendable {   // NSCache is thread-safe, and
         if !kind.isBare {
             let radius = kind == .stack ? size.height / 2 : Radius.chip
             context.addPath(CGPath(roundedRect: CGRect(origin: .zero, size: size), cornerWidth: radius, cornerHeight: radius, transform: nil))
-            context.setFillColor(NSColor(kind == .live ? TubeStyle.accent : Surface.overVideo).cgColor)
+            context.setFillColor(NSColor(kind == .live ? TubeStyle.live : Surface.overVideo).cgColor)
             context.fillPath()
         }
         context.textPosition = CGPoint(x: across, y: down + ((descent * ink.scale).rounded() / ink.scale))

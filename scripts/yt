@@ -136,11 +136,13 @@ check_shipping() {
 
 # MARK: apps
 
-# The icon in every size and appearance (Assets.car), and an .icns for what still reads one.
-bundle_icon() {
-  xcrun actool Resources/AppIcon.icon --compile "$1/Contents/Resources" --app-icon AppIcon --platform macosx --target-device mac \
-    --minimum-deployment-target 27.0 --output-partial-info-plist .build/icon.plist --output-format human-readable-text >.build/icon.log ||
-    { cat .build/icon.log; exit 1; }
+# The icon in every size and appearance and the accent colour (Assets.car), and an .icns for what still reads one. From $root, never a
+# relative path: actool leaves the work to ibtoold, which stays in the folder it was started in, so it would take another checkout's.
+bundle_assets() {
+  xcrun actool "$root/Resources/AppIcon.icon" "$root/Resources/Assets.xcassets" --compile "$1/Contents/Resources" --app-icon AppIcon \
+    --accent-color AccentColor --platform macosx --target-device mac --minimum-deployment-target 27.0 \
+    --output-partial-info-plist "$root/.build/assets.plist" --output-format human-readable-text >.build/assets.log ||
+    { cat .build/assets.log; exit 1; }
 }
 
 # into BUNDLE: the helper's files. It gets the session's cookies, so only the tools setup verified, unchanged since.
@@ -169,13 +171,13 @@ dev() {
       swift build -c $config -Xswiftc -DDEV_HARNESS --product FeatherTube 2>&1 | { grep -E "error|Build complete|Build of product" || true } | head -40
       mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
       cp .build/$config/FeatherTube "$app/Contents/MacOS/FeatherTube"
-      bundle_icon "$app"
+      bundle_assets "$app"
       bundle_tools "$app"
       cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>FeatherTube</string><key>CFBundleName</key><string>FeatherTube Dev</string>
 <key>CFBundleIdentifier</key><string>personal.FeatherTube.dev.$(print -r -- "$root" | shasum | cut -c1-10)</string>
-<key>CFBundleIconFile</key><string>AppIcon</string><key>CFBundleIconName</key><string>AppIcon</string>
+<key>CFBundleIconFile</key><string>AppIcon</string><key>CFBundleIconName</key><string>AppIcon</string><key>NSAccentColorName</key><string>AccentColor</string>
 <key>CFBundlePackageType</key><string>APPL</string><key>LSMinimumSystemVersion</key><string>27.0</string><key>NSHighResolutionCapable</key><true/></dict></plist>
 PLIST
       codesign --force --deep --sign - "$app" 2>&1 | { grep -v replacing || true } ;;
@@ -224,7 +226,7 @@ app() {
   mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
   cp .build/release/FeatherTube "$bundle/Contents/MacOS/FeatherTube"
   cp Resources/Info.plist "$bundle/Contents/Info.plist"
-  bundle_icon "$bundle"
+  bundle_assets "$bundle"
   bundle_tools "$bundle"
   # The first Apple Development or Developer ID identity in the keychain, unless one is named.
   [[ -n $identity ]] || identity=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"(Apple Development|Developer ID Application): / {print $2; exit}')

@@ -9,7 +9,6 @@ struct TrackLayer: NSViewRepresentable {
     let sponsors: [SponsorSpan]
     let highlight: Double?
     let loop: ABLoop
-    let tint: NSColor
     let hoverFraction: CGFloat?
     let overrideFraction: CGFloat?
     let step: (Double) -> Void
@@ -24,7 +23,7 @@ struct TrackLayer: NSViewRepresentable {
     }
 
     func updateNSView(_ view: TrackView, context: Context) {
-        view.configure(chapters: chapters, sponsors: sponsors, highlight: highlight, loop: loop, duration: clock.duration, tint: tint,
+        view.configure(chapters: chapters, sponsors: sponsors, highlight: highlight, loop: loop, duration: clock.duration,
                        hoverFraction: hoverFraction, overrideFraction: overrideFraction)
         view.step = step
         let duration = clock.duration
@@ -56,7 +55,6 @@ final class TrackView: NSView {
     private var chapters = VideoChapters([], duration: nil)
     private var duration = 0.0, progress: CGFloat = 0
     private var hoverFraction: CGFloat?, overrideFraction: CGFloat?
-    private var tint = NSColor.systemRed
     private let gap: CGFloat = 2
     var lineHeight: CGFloat = 4 { didSet { if lineHeight != oldValue { needsLayout = true } } }
 
@@ -70,6 +68,7 @@ final class TrackView: NSView {
         sponsorMarks.mask = sponsorMask; layer?.addSublayer(sponsorMarks)
         layer?.addSublayer(highlightMark)
         for sublayer in [track, hover, fill, hoverMask, fillMask, sponsorMarks, sponsorMask, loopMark, loopMask, highlightMark] as [CALayer] { sublayer.actions = ["bounds": NSNull(), "position": NSNull(), "path": NSNull(), "frame": NSNull()] }
+        updateColors()
         // Unregistered by the system when the view goes.
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayOptionsChanged),
                                                           name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -83,12 +82,11 @@ final class TrackView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }   // SwiftUI owns hover and drag
 
-    func configure(chapters: VideoChapters, sponsors: [SponsorSpan], highlight: Double?, loop: ABLoop, duration: Double, tint: NSColor, hoverFraction: CGFloat?, overrideFraction: CGFloat?) {
+    func configure(chapters: VideoChapters, sponsors: [SponsorSpan], highlight: Double?, loop: ABLoop, duration: Double, hoverFraction: CGFloat?, overrideFraction: CGFloat?) {
         let geometryChanged = chapters.chapters != self.chapters.chapters || duration != self.duration
             || sponsors != self.sponsors || highlight != self.highlight || loop != self.loop
         self.chapters = chapters; self.sponsors = sponsors; self.highlight = highlight; self.loop = loop; self.duration = duration
         self.hoverFraction = hoverFraction; self.overrideFraction = overrideFraction
-        if tint != self.tint { self.tint = tint; updateColors() }
         if geometryChanged { needsLayout = true }
         layoutHover()
     }
@@ -196,7 +194,7 @@ final class TrackView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             track.fillColor = NSColor.labelColor.withAlphaComponent(0.28).cgColor
             hover.backgroundColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
-            fill.backgroundColor = tint.cgColor
+            fill.backgroundColor = NSColor(TubeStyle.progress).cgColor
             sponsorMarks.fillColor = Self.sponsorColor.cgColor
             loopMark.fillColor = NSColor.white.withAlphaComponent(0.55).cgColor
             highlightMark.fillColor = NSColor.labelColor.withAlphaComponent(0.8).cgColor

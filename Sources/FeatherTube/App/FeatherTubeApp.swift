@@ -52,8 +52,6 @@ public struct FeatherTubeApp: App {
         Window("FeatherTube", id: MainWindow.id) {
             RootView()
                 .environment(app)
-                // The system accent, as every Mac app has it: controls, selection, links. YouTube red is kept for what YouTube uses it
-                // for (progress, LIVE): `TubeStyle.accent`.
                 .frame(minWidth: 900, minHeight: 620)
                 .onAppear(perform: launch)
                 .modifier(AppLinkReceiver(lifecycle: lifecycle, app: app))

@@ -121,16 +121,17 @@ struct QueuePanel: View {
     }
 
     /// Its place (a drag handle under the pointer, so reordering shows how it's done), the video, then on hover Play Next
-    /// (to the top) and ×.
+    /// (to the top) and ×. The keyboard's row is marked as ⌘K's is. The list's own mark is a slab of the accent, which hid a picture's
+    /// red line; the row covers it, and names its colours because the list turns that row's words white.
     private func row(_ video: FeedVideo, index: Int) -> some View {
-        let hovering = hovered == video.id
+        let hovering = hovered == video.id, chosen = selected == video.id
         return HStack(spacing: Space.s8) {
             ZStack {
-                Text(String(index + 1)).font(TubeStyle.meta.monospacedDigit()).foregroundStyle(.secondary).opacity(hovering ? 0 : 1)
-                Image(systemName: "line.3.horizontal").font(Icon.small).foregroundStyle(.secondary).opacity(hovering ? 1 : 0)
+                Text(String(index + 1)).font(TubeStyle.meta.monospacedDigit()).opacity(hovering ? 0 : 1)
+                Image(systemName: "line.3.horizontal").font(Icon.small).opacity(hovering ? 1 : 0)
                     .help("Drag to reorder")
             }
-            .frame(width: 16).accessibilityHidden(true)
+            .foregroundStyle(Self.quiet).frame(width: 16).accessibilityHidden(true)
             // The title runs to the row's edge; under the pointer it makes way for the buttons without wrapping anew.
             Button { play(video) } label: { rowLabel(video).mask { titleMask(hiding: hovering ? (index > 0 ? 2 : 1) : 0) } }.buttonStyle(.plain)
                 .help("Play \(video.title)")
@@ -152,8 +153,12 @@ struct QueuePanel: View {
                 .help("Remove from Up Next").accessibilityLabel("Remove \(video.title) from Up Next")
         } }
         .padding(.vertical, 5)
+        .foregroundStyle(Color(nsColor: .labelColor))
         .onHover { hovered = $0 ? video.id : (hovered == video.id ? nil : hovered) }
-        .listRowBackground(Radius.shape(Radius.control).fill(hovered == video.id ? Fill.hover : .clear).padding(.horizontal, Space.s6))
+        .listRowBackground(ZStack {
+            TubeStyle.canvas
+            Radius.shape(Radius.control).fill(chosen ? Fill.selected : hovering ? Fill.hover : .clear).padding(.horizontal, Space.s6)
+        })
         .listRowSeparator(.hidden)
         .contextMenu {
             Button("Play Now") { play(video) }
@@ -179,6 +184,7 @@ struct QueuePanel: View {
         }
     }
 
+    private static let quiet = Color(nsColor: .secondaryLabelColor)
     private var selectedVideo: FeedVideo? { selected.flatMap { id in library.queue.first { $0.id == id } } }
 
     /// Taken out; the keyboard moves on to the row that takes its place.
@@ -201,10 +207,10 @@ struct QueuePanel: View {
             CardPicture(video: video, width: 96, status: Self.status(video, library))
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(video.title).font(TubeStyle.bodyEmphasis).lineLimit(2).help(video.title)
-                Text(video.channelTitle).font(TubeStyle.meta).foregroundStyle(.secondary).lineLimit(1)
-                if playback.stopAfterQueuedID == video.id {
-                    Label("Stops after this one", systemImage: "stop.circle").font(TubeStyle.meta).foregroundStyle(.secondary).lineLimit(1)
-                }
+                Group {
+                    Text(video.channelTitle)
+                    if playback.stopAfterQueuedID == video.id { Label("Stops after this one", systemImage: "stop.circle") }
+                }.font(TubeStyle.meta).foregroundStyle(Self.quiet).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.contentShape(Rectangle())
     }
