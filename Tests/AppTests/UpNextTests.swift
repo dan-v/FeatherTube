@@ -111,6 +111,29 @@ import TubeCore
         model.stop()
     }
 
+    /// Next, with what plays first in Up Next: it's what comes next, so it starts again, as another watch.
+    @Test func nextStartsWhatPlaysAgain() async {
+        let setup = Setup([second]), model = setup.model!, account = setup.reports
+        /// Long enough to be a watch.
+        func watches(from place: Double) async {
+            await until({ model.phase == .playing && model.seekTarget == nil && model.seconds > place })
+            model.player.rate = 8
+            await until({ model.seconds > place + 7 })
+        }
+        model.openVideo(first, startAt: 30)
+        await watches(from: 30)
+        setup.library.apply(.insert(first, at: 0))
+        model.togglePlayback()
+        model.openVideo(setup.library.nextVideo!, revealPlayer: false, trigger: .queue)
+        #expect(setup.library.queue.map(\.id) == [second.id] && model.seekTarget == 0 && model.wantsToPlay, "playing, though it was paused")
+        await watches(from: 0)
+        model.stop()
+        await account.reporter.settled()
+        #expect(setup.asked == [first.id], "with the stream it has")
+        #expect(account.kinds == ["playback", "watchtime", "playback", "watchtime"] && account.value(2, "cpn") != account.value(0, "cpn"))
+        #expect(account.value(3, "st").flatMap(Double.init).map { $0 < 30 } == true)
+    }
+
     /// Its first stream fails on the way in. Another is asked for without a word, and that's it playing.
     @Test func whatIsRecoveredOnTheWayInLeavesUpNext() async {
         let library = PlaybackLibrary.empty()

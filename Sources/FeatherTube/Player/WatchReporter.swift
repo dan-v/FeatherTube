@@ -82,6 +82,7 @@ final class WatchReporter {
         watch = videoID.map { Watch(videoID: $0, session: session(), duration: duration, began: now()) }
     }
 
+    /// The video's end, or it's about to start over.
     func ended(position: @autoclosure () -> Double) {
         sync(playing: false, wanted: true, position: position())
         report(leaving: true)

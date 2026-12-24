@@ -501,14 +501,22 @@ final class PlayerModel {
     func openVideo(_ video: FeedVideo, revealPlayer: Bool = true, trigger: OpenTrigger = .user, startAt: Double? = nil, preview: CarriedPreview? = nil, origin: StartOrigin = StartOrigin()) {
         if isUp(video.id) {
             if revealPlayer && !floatingPlayerOpen { showingPlayer = true }
-            if let startAt { seek(to: startAt) }
+            if trigger == .queue { playAgain(video.id) } else if let startAt { seek(to: startAt) }
             preview?.stop()
             return
         }
         startOpen(video.url.absoluteString, video: video, revealPlayer: revealPlayer, trigger: trigger, startAt: startAt, preview: preview, origin: origin, continuing: false)
     }
 
-    /// This video is in and fine: neither over nor failed, with nothing opening over it. Asked for again, it's only shown.
+    /// Next, and what comes next is what plays: put in Up Next to be seen again. It leaves there and starts over, as another watch.
+    private func playAgain(_ id: String) {
+        library?.confirmQueuedPlayback(id: id)
+        watchReports.ended(position: player.currentTime().seconds)
+        change { $0.play() }
+        startOver()
+    }
+
+    /// This video is in and fine: neither over nor failed, with nothing opening over it. Asked for again by hand, it's only shown.
     private func isUp(_ id: String?) -> Bool {
         id != nil && currentVideo?.id == id && player.currentItem?.status == .readyToPlay && !itemIsFailed && !state.ended && !loading
     }
