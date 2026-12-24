@@ -76,7 +76,7 @@ public struct PlayerClient: Sendable, Equatable {
     }
 
     static func authorization(_ cookies: [YouTubeCookie], origin: String, now: Date) -> String? {
-        guard let secret = cookies["SAPISID"] ?? cookies["__Secure-3PAPISID"] else { return nil }
+        guard let secret = cookies.signingSecret else { return nil }
         func proof(_ secret: String) -> String { YouTubeCookie.proof(of: secret, origin: origin, at: now) }
         var parts = ["SAPISIDHASH " + proof(secret)]
         if let first = cookies["__Secure-1PAPISID"] { parts.append("SAPISID1PHASH " + proof(first)) }

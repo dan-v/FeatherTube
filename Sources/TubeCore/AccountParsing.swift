@@ -60,6 +60,9 @@ extension YouTubeCookie {
 
 extension [YouTubeCookie] {
     public subscript(name: String) -> String? { first { $0.name == name }?.value }
+    /// What a request is signed with: without it none can speak for an account, and cookies aren't a session. When YouTube hasn't set its
+    /// own, the copy for its players on other sites does as well.
+    public var signingSecret: String? { self["SAPISID"] ?? self["__Secure-3PAPISID"] }
     /// As a request carries them.
     public var header: String { map { "\($0.name)=\($0.value)" }.joined(separator: "; ") }
 }

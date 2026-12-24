@@ -158,6 +158,7 @@ private struct Refusing: MediaSource {
     @Test func aRenewedSessionThatCannotBeSavedSaysSo() async throws {
         let file = PremiumSession.localSessionURL, renewed = Self.cookies("renewed")
         #expect(!PremiumSession.keep(renewed: Data("# Netscape HTTP Cookie File\n".utf8)), "caught mid-write")
+        #expect(!PremiumSession.keep(renewed: Data(".youtube.com\tTRUE\t/\tTRUE\t0\tSID\trenewed\n".utf8)), "without the one requests are signed with")
         #expect(session.error == nil && PremiumSession.read() == cookies)
         // A folder with something in it can't be replaced by a file.
         try FileManager.default.removeItem(at: file)

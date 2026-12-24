@@ -36,15 +36,15 @@ public enum CookieJar {
     /// What's kept of a jar, whoever wrote it: YouTube's cookies, line for line. The others are never stored.
     public static func session(in jar: Data) throws -> Data {
         guard jar.count < 2_000_000, let text = String(data: jar, encoding: .utf8) else { throw NotASession.unreadable }
-        var kept: [String] = [], signedIn = false
+        var kept: [String] = []
         for line in text.components(separatedBy: .newlines) {
             let row = line.hasPrefix("#HttpOnly_") ? String(line.dropFirst(10)) : line
             let fields = row.components(separatedBy: "\t")
             guard !row.hasPrefix("#"), fields.count == 7, isYouTube(fields[0]) else { continue }
             kept.append(line)
-            if ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID", "SID"].contains(fields[5]), !fields[6].isEmpty { signedIn = true }
         }
-        guard signedIn else { throw NotASession.signedOut }
-        return file(kept)
+        let session = file(kept)
+        guard YouTubeCookie.parse(session).signingSecret != nil else { throw NotASession.signedOut }
+        return session
     }
 }

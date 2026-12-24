@@ -32,6 +32,8 @@ import Testing
         #expect(throws: CookieJar.NotASession.signedOut) { try session(Data((host + "PREF\tone").utf8)) }
         #expect(throws: CookieJar.NotASession.signedOut) { try session(Data((host + "SAPISID\t").utf8)) }
         #expect(throws: CookieJar.NotASession.signedOut) { try session(Data(".google.com\tTRUE\t/\tTRUE\t0\tSAPISID\tone".utf8)) }
+        #expect(throws: CookieJar.NotASession.signedOut, "nothing to sign a request with") { try session(Data((host + "SID\tone\n" + host + "__Secure-1PAPISID\ttwo").utf8)) }
+        #expect(throws: CookieJar.NotASession.signedOut, "nor once it has run out") { try session(Data(".youtube.com\tTRUE\t/\tTRUE\t1\tSAPISID\tone".utf8)) }
         #expect(throws: CookieJar.NotASession.unreadable) { try session(Data([0xFF, 0xFE])) }
         #expect(throws: CookieJar.NotASession.unreadable) { try session(Data(repeating: 0x20, count: 2_000_000)) }
         let jar = Data("# Netscape HTTP Cookie File\n\(host)__Secure-3PAPISID\tone\n".utf8)

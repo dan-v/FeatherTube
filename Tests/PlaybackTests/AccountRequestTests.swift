@@ -153,9 +153,23 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// The sign-in takes this copy when YouTube has set no other, so every request does.
+    @Test func theCopyForOtherSitesSignsWhenItIsAllThereIs() async throws {
+        let youTube = youTube()
+        try session.save(Data(".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PAPISID\tcopied\n".utf8))
+        try await subscribe()
+        #expect(youTube.paths == ["home", "subscription/subscribe"] && YouTubeAccount.accountKey != nil)
+        let authorization = try #require(youTube.sent[1].value(forHTTPHeaderField: "Authorization"))
+        #expect(authorization == Self.authorization(authorization, secret: "copied"))
+        leaveYouTube()
+    }
+
+    /// As one saved long ago can be by now.
     @Test func cookiesThatCantSignAreLeftToTheHelper() async throws {
         let youTube = youTube()
-        try session.save(Data("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tmade-up\n".utf8))
+        session.disconnect()
+        try Data("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tmade-up\n".utf8).write(to: PremiumSession.localSessionURL)
+        preferences.set(false, forKey: PreferenceKey.sessionDisconnected)
         await #expect { try await self.subscribe() } throws: { ($0 as? SessionRejected)?.certain == false }
         #expect(youTube.sent.isEmpty)
         leaveYouTube()

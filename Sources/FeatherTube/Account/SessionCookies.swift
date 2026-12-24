@@ -8,10 +8,10 @@ struct SessionCookies {
     /// What requests are signed with. The same sign-in keeps it while its other cookies change.
     let secret: String
 
-    /// Nil when none of them can sign. `orThirdParty`: settle for the copy YouTube sets for its players on other sites.
-    init?(_ jar: Data, orThirdParty: Bool = false) {
+    /// Nil when none of them can sign.
+    init?(_ jar: Data) {
         cookies = YouTubeCookie.parse(jar)
-        guard let secret = cookies["SAPISID"] ?? (orThirdParty ? cookies["__Secure-3PAPISID"] : nil) else { return nil }
+        guard let secret = cookies.signingSecret else { return nil }
         self.secret = secret
     }
 
