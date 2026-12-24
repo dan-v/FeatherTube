@@ -18,7 +18,7 @@ struct RootView: View {
             // Coming back to the app refreshes a page older than 15 minutes (the same rule as switching to it).
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 app.personal.retryLoading(with: app.playbackLibrary)
-                app.retrySession()
+                app.retrySession(comingBack: true)
                 guard !app.library.signedOut, !app.playback.fullScreenMode else { return }
                 app.library.loadSelectedPageIfNeeded(); app.library.refreshLatestQuietly(); app.library.syncSubscriptionsIfDue()
             }
@@ -228,7 +228,7 @@ private struct ErrorNotice: View {
                 HStack(alignment: .center, spacing: Space.s8) {
                     Image(systemName: "exclamationmark.triangle.fill").font(Icon.regular).foregroundStyle(TubeStyle.warning)
                     Text(FailureMessage.summary(message)).help(FailureMessage.summary(message)).tubeFont(.body).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    if PremiumSession.unreadable != nil, message == app.session.error { Button("Try Again", action: app.retrySession).pageButtons() }
+                    if PremiumSession.unreadable != nil, message == app.session.error { Button("Try Again") { app.retrySession() }.pageButtons() }
                     Button(action: clear) { Image(systemName: app.unsavedNotice != nil ? "folder" : "xmark") }
                         .buttonStyle(QuietButtonStyle(font: Icon.small)).help(app.unsavedNotice != nil ? "Show in Finder" : "Dismiss")
                         .accessibilityLabel(app.unsavedNotice != nil ? "Show the file in Finder" : "Dismiss message")

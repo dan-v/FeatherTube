@@ -452,8 +452,10 @@ final class AppModel {
     // MARK: A session that couldn't be read
 
     /// The Keychain didn't answer: asked again. A page's Try Again and coming back to the app.
-    func retrySession() {
+    func retrySession(comingBack: Bool = false) {
         guard PremiumSession.unreadable != nil else { return }
+        // Closing the Keychain's own question brings the app to the front too: a declined one would be up again at once.
+        if comingBack, PremiumSession.answered.duration(to: .now) < .seconds(5) { return }
         session.retryUnreadable()
         if PremiumSession.unreadable == nil { library.sessionRead() }
     }

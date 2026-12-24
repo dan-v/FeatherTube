@@ -88,6 +88,50 @@ private struct Refusing: MediaSource {
         #expect(session.error == nil, "removing one that's gone isn't an error")
     }
 
+    /// Answers for the Keychain, which no test may ask.
+    @MainActor private final class StandInKeychain {
+        var answer: (OSStatus, Data?) = (errSecUserCanceled, nil)
+        private(set) var asked = 0
+        private let real = PremiumSession.saved
+        init() { PremiumSession.saved = { [unowned self] in asked += 1; return answer } }
+        func leave() { PremiumSession.saved = real }
+    }
+    /// The app as it is after a launch at which someone declined the Keychain's question.
+    private func launchDeclined() -> (AppModel, StandInKeychain) {
+        session.disconnect()
+        preferences.set(false, forKey: PreferenceKey.sessionDisconnected)
+        let keychain = StandInKeychain(), app = AppModel.quiet()
+        app.library.selection = .channels   // asks for nothing
+        return (app, keychain)
+    }
+
+    /// Each of a dozen checks around launch asked again and put the question back up, and so did closing it, as if the person had come back.
+    @Test func aDeclinedKeychainIsAskedOnce() async {
+        let (app, keychain) = launchDeclined(), account = ConnectedAccount()
+        for _ in 1...10 { #expect(account.signedIn == nil) }
+        #expect(keychain.asked == 1 && app.session.error?.contains("Keychain") == true)
+        app.retrySession(comingBack: true)
+        #expect(keychain.asked == 1)
+        app.retrySession()
+        #expect(keychain.asked == 2, "Try Again doesn't wait")
+        PremiumSession.answered -= .seconds(60)
+        keychain.answer = (errSecSuccess, cookies)
+        app.retrySession(comingBack: true)
+        #expect(keychain.asked == 3 && app.session.connected && app.session.error == nil && account.signedIn == true)
+        keychain.leave()
+        await finish()
+    }
+
+    /// Settings offers both while the Keychain doesn't answer. It went on saying so: signed out, the account's lists stayed on screen, and
+    /// signed in again, a page's Try Again asked the Keychain.
+    @Test(arguments: [true, false]) func signingInOrOutSettlesWhatTheKeychainDidNotAnswer(_ signsIn: Bool) async throws {
+        let (app, keychain) = launchDeclined()
+        if signsIn { try app.session.save(cookies) } else { app.session.disconnect() }
+        #expect(ConnectedAccount().signedIn == signsIn && PremiumSession.unreadable == nil)
+        keychain.leave()
+        await finish()
+    }
+
     /// The cookies YouTube has replaced stop working before long, so a new set that can't be kept has to be known about.
     @Test func aRenewedSessionThatCannotBeSavedSaysSo() async throws {
         let file = PremiumSession.localSessionURL, renewed = Self.cookies("renewed")
