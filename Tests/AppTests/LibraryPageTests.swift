@@ -72,6 +72,23 @@ extension LibraryTests {
         #expect(library.videos.contains { $0.title == "Video 4" })
     }
 
+    /// It can wait minutes for its turn (`RequestPacer`), which the next account's doesn't wait for.
+    @Test func aQuietReadOfLatestEndsWithItsAccount() async throws {
+        let library = library()
+        library.selection = .watchLater
+        library.refreshLatestQuietly()
+        await until({ feeds.latest.isWaiting })
+        account.key = "another"; account.fingerprint = "another session"
+        library.invalidateAccount()
+        library.refreshLatestQuietly()
+        await until({ feeds.latest.asked == 2 })
+        feeds.latest.give([upload(1)])
+        try await Task.sleep(for: .milliseconds(5))
+        #expect(library.videos.isEmpty, "the last account's")
+        feeds.latest.give([upload(2)])
+        await until({ library.videos.map(\.title) == ["Video 2"] })
+    }
+
     // MARK: Channels
 
     /// Caches from before channel pages could have a channel's uploads mixed into Latest.

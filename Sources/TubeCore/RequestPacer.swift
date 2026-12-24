@@ -126,15 +126,6 @@ public actor RequestPacer {
         }
     }
 
-    /// `session.data(for:)` through the pacer; a 429 starts a pause.
-    public nonisolated func data(_ session: URLSession, for request: URLRequest) async throws -> (Data, URLResponse) {
-        try await run {
-            let answer = try await session.data(for: request)
-            if (answer.1 as? HTTPURLResponse).map({ Self.isThrottle(status: $0.statusCode) }) == true { await throttled() }
-            return answer
-        }
-    }
-
     public static func isThrottle(status: Int) -> Bool { status == 429 }
 
     /// YouTube's words for "too many requests from here", in the helper's output or an error: the bot check (not the age check,

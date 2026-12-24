@@ -231,6 +231,7 @@ extension SharedStateTests {
                 client?.urlProtocol(self, wasRedirectedTo: request, redirectResponse: response)
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocolDidFinishLoading(self)
+            case "/held": break
             case "/missing": respond(404)
             case "/huge": respond(200, Data(count: 8_000_000))
             default: respond(200)
@@ -259,6 +260,25 @@ extension SharedStateTests {
             await #expect(throws: AppFailure.self) { try await get(url) }
             #expect(Wire.hosts.isEmpty)
         }
+    }
+
+    /// The session goes while one request is out and another waits for its turn, which a 429 has put off. Had it been invalidated, the one
+    /// waiting would end the app by asking it for a task.
+    @Test func whatIsOutStopsAndWhatWaitsIsNeverSent() async throws {
+        Wire.hosts = []
+        let pacer = RequestPacer(settings: .init(firstPause: 60)), turn = RequestDemand(.background)
+        let transport = YouTubeTransport(protocols: [Wire.self], pacer: pacer)
+        func ask(_ path: String) async throws { _ = try await transport.data(for: URLRequest(url: URL(string: "https://www.youtube.com/" + path)!)) }
+        let out = Task { try await ask("held") }
+        while Wire.hosts.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        await pacer.throttled()
+        let waiting = Task { try await RequestDemand.$current.withValue(turn) { try await ask("next") } }
+        while await pacer.snapshot.waiting == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        transport.cancel()
+        await #expect { try await out.value } throws: { ($0 as? URLError)?.code == .cancelled }
+        await pacer.promote(turn)
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(Wire.hosts.count == 1)
     }
 
     @Test func errorsAndEndlessAnswersAreFailures() async throws {

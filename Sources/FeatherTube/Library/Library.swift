@@ -230,6 +230,7 @@ final class Library {
         requests.backoff = RetryBackoff(); clearPageErrors()
         subscriptions.reset(); watchLater.reset()
         cancelRefresh()
+        quietLatest?.cancel(); quietLatest = nil
         for (key, page) in pages {
             _ = page.takeHeld(); page.forgetPaging()
             if Playlist.isPage(key) { page.forgetAnswer() }
@@ -484,7 +485,7 @@ final class Library {
         let resolver = requests.makeResolver()
         quietLatest = Task { [weak self] in
             let answer = await Result { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await resolver.subscriptionVideos(since: before) } }
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             self.quietLatest = nil
             if case .failure(let error) = answer { FailureLog.note("Latest in the background", error) }
             guard let fresh = try? answer.get(), !fresh.isEmpty else { self.requests.backoff.recordFailure("latest.quiet", now: self.now()); return }
