@@ -1,8 +1,9 @@
 import Foundation
 
-/// Whether the account's Premium path is quietly broken: the last few answers it
-/// gave, counting only what says something about the path itself (no answer, a refused or unreadable one, a signed-out session,
-/// SABR only, a solve that failed). A video of its own (live, members only, paid, no formats) says nothing, and isn't recorded.
+/// Whether the account's Premium path is quietly broken: whether the last few videos came with Premium's formats, counting only
+/// what says something about the path itself (no answer, a refused or unreadable one, a signed-out session, SABR only, a solve
+/// that failed, or its source left alone after one of these). A video of its own (live, members only, paid, no formats) says
+/// nothing, and isn't recorded.
 /// Kept across launches, so a break that outlives a relaunch still shows; one answer with Premium's formats clears it.
 public struct PremiumHealth: Codable, Equatable, Sendable {
     public struct Outcome: Codable, Equatable, Sendable {

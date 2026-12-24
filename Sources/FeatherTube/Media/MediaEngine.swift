@@ -6,7 +6,7 @@ import TubeCore
 protocol MediaSource: Sendable {
     /// What the startup log calls it.
     var name: String { get }
-    /// Its answers are the account's: Premium's formats among them.
+    /// Its answers are the account's. The first of these is the one known to have Premium's formats.
     var asksAccount: Bool { get }
     /// Whether it's worth asking, after what the ones before it said.
     func wanted(_ ask: MediaAsk, after failures: [SourceFailure]) -> Bool
@@ -81,7 +81,7 @@ actor MediaEngine {
     nonisolated let challenges: Challenges
     nonisolated let streams: StreamCache
     private nonisolated let health = Mutex<[String: SourceHealth]>([:])
-    /// The account's path as Settings tells it: nil for an answer with its formats, else why there was none.
+    /// What Settings says of the account: nil once Premium's formats came, else why they didn't.
     private nonisolated let accountHealth: @Sendable (_ failure: String?) -> Void
 
     /// `NetworkConditions.since`.
@@ -107,14 +107,19 @@ actor MediaEngine {
     }
 
     func resolve(_ ask: MediaAsk, from sources: [any MediaSource]) async throws -> MediaAnswer {
-        var failures: [SourceFailure] = [], accountFailure: String?, silent: [String] = []
+        var failures: [SourceFailure] = [], silent: [String] = []
+        let first = sources.first { $0.asksAccount }?.name
+        var missing: String?   // why the account's first had nothing
         defer {
             ask.log[\.cookieless]?.cancel()   // a title nobody waited for
             if ask.log[\.heard] { for name in silent { count(SourceFailure(.timedOut), against: name) } }
         }
         for source in sources where source.wanted(ask, after: failures) {
-            if !source.asksAccount, let why = accountFailure { accountHealth(why); accountFailure = nil }
-            if let why = offReason(source.name) { ask.log.time("\(source.name)_off_\(why)", 1); continue }
+            if let why = offReason(source.name) {
+                ask.log.time("\(source.name)_off_\(why)", 1)
+                if source.name == first { missing = why }
+                continue
+            }
             if !failures.isEmpty {
                 try Task.checkCancellation()
                 try await PremiumSession.check(ask.session)
@@ -125,7 +130,8 @@ actor MediaEngine {
                 ask.log[\.heard] = true
                 ask.log.time(source.name, 1)
                 NativePremium.note("net.\(source.name).served")
-                if source.asksAccount { accountHealth(nil) }
+                // The first has Premium's formats when the video does. Whether a backup has any, only its list says.
+                if source.name == first || answer.stream.listsPremium { accountHealth(nil) } else if let missing { accountHealth(missing) }
                 return answer
             } catch let failure as SourceFailure {
                 if failure.reason == .timedOut { silent.append(source.name) } else { count(failure, against: source.name) }
@@ -137,7 +143,7 @@ actor MediaEngine {
                 // Nothing came back over two connections (`retire`): the network's doing, not theirs.
                 if silent.count > 1, !ask.log[\.heard] { throw URLError(.timedOut) }
                 if failure.reason == .live { ask.log[\.live] = true }
-                if source.asksAccount, failure.blamesSource { accountFailure = accountFailure ?? failure.label }
+                if source.name == first, failure.blamesSource { missing = failure.label }
                 failures.append(failure)
             } catch let refusal as Unplayable {
                 ask.log.time("\(source.name)_unplayable", 1)
@@ -145,7 +151,6 @@ actor MediaEngine {
                 throw AppFailure(message: refusal.message)
             }
         }
-        if let accountFailure { accountHealth(accountFailure) }
         throw AppFailure(message: "YouTube sent nothing this app can play. Try again.")
     }
 

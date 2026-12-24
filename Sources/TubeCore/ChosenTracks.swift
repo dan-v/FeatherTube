@@ -23,7 +23,7 @@ public struct ChosenTracks: Equatable, Sendable {
         /// The account-only encodings are noted "1080p Premium".
         public var isPremium: Bool { formatNote?.localizedCaseInsensitiveContains("premium") == true }
         /// `141`, or a language's copy of it ("141-1").
-        var isPremiumAudio: Bool { vcodec == "none" && formatID.split(separator: "-").first == "141" }
+        public var isPremiumAudio: Bool { vcodec == "none" && formatID.split(separator: "-").first == "141" }
         /// "721 1080p Premium", "141 256k".
         public var label: String {
             if vcodec != "none" { return formatID + " " + (formatNote.map { $0.isEmpty ? "\(resolution)p" : $0 } ?? "\(resolution)p") }

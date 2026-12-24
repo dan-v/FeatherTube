@@ -536,7 +536,7 @@ struct HelperSource: MediaSource {
     enum Read { case lean, full }
     let resolver: Resolver, url: URL, read: Read
     var name: String { read == .lean ? "helper_lean" : "helper_full" }
-    /// They're the account's, but say nothing of the account's path in this process (`PremiumHealth`).
+    /// They're the account's, but their failures say nothing of its path in this process (`PremiumHealth`).
     let asksAccount = false
 
     func wanted(_ ask: MediaAsk, after failures: [SourceFailure]) -> Bool { read == .full || ask.signedIn }

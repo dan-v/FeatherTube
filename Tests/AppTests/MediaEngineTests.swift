@@ -94,7 +94,7 @@ private final class FakeMedia: Sendable {
     }
 
     /// A playable answer, of the shape recorded signed out on 2026-12-23.
-    private func playable(_ c: String, n: Bool = true, title: String? = nil, loggedIn: Bool? = nil, drm: Bool = false) -> [String: Any] {
+    private func playable(_ c: String, n: Bool = true, title: String? = nil, loggedIn: Bool? = nil, drm: Bool = false, premium: Bool = false) -> [String: Any] {
         func format(_ itag: Int, _ mime: String, _ more: [String: Any]) -> [String: Any] {
             var format: [String: Any] = ["itag": itag, "mimeType": mime, "bitrate": 1000, "contentLength": "9000000",
                                          "url": "https://rr1---sn-test.googlevideo.com/videoplayback?c=\(c)&itag=\(itag)&clen=9000000" + (n ? "&n=challenge" : "")]
@@ -105,7 +105,8 @@ private final class FakeMedia: Sendable {
         details["title"] = title
         var answer: [String: Any] = ["playabilityStatus": ["status": "OK"], "videoDetails": details, "streamingData": ["adaptiveFormats": [
             format(137, #"video/mp4; codecs="avc1.640028""#, ["width": 1920, "height": 1080, "fps": 30, "quality": "hd1080", "qualityLabel": "1080p"]),
-            format(140, #"audio/mp4; codecs="mp4a.40.2""#, ["quality": "tiny", "audioQuality": "AUDIO_QUALITY_MEDIUM", "audioChannels": 2])]]]
+            format(140, #"audio/mp4; codecs="mp4a.40.2""#, ["quality": "tiny", "audioQuality": "AUDIO_QUALITY_MEDIUM", "audioChannels": 2])]
+            + (premium ? [format(141, #"audio/mp4; codecs="mp4a.40.2""#, ["quality": "tiny", "audioQuality": "AUDIO_QUALITY_HIGH", "audioChannels": 2])] : [])]]
         if let loggedIn { answer["responseContext"] = ["serviceTrackingParams": [["service": "GFEEDBACK", "params": [["key": "logged_in", "value": loggedIn ? "1" : "0"]]]]] }
         return answer
     }
@@ -134,7 +135,18 @@ private final class FakeMedia: Sendable {
         #expect(log.solvedWith.withLock { $0 } == [.tcl], "with the file its timestamp names")
         #expect(ask.log[\.timings]["native_premium_miss_sabr"] == 1 && ask.log[\.timings]["tv_downgraded"] == 1)
         #expect(media.requests(of: "VISIONOS").count == 1, "one title for both")
-        #expect(log.failures.withLock { $0 } == [nil], "the account's formats came: nothing for Settings to say")
+    }
+
+    /// Whoever answers, what's said is whether Premium's formats came.
+    @Test func settingsHearsWhyPremiumsFormatsDidnt() async throws {
+        media.give("tv_samsung", .json(playable("TVHTML5", loggedIn: true, drm: true)))
+        media.give("tv_downgraded", .json(playable("TVHTML5", loggedIn: true)))
+        media.give("VISIONOS", .json(playable("VISIONOS", n: false, title: "A title")))
+        let engine = engine()
+        for _ in 0..<3 { #expect(try await resolve(ask(signedIn: true), engine).stream.source == "tv_downgraded") }
+        #expect(media.requests(of: "tv_samsung").count == 2 && log.failures.withLock { $0 } == ["drm", "drm", "drm"], "the last with the first source left alone")
+        media.give("tv_downgraded", .json(playable("TVHTML5", loggedIn: true, premium: true)))
+        #expect(try await resolve(ask(signedIn: true), engine).stream.source == "tv_downgraded" && log.failures.withLock { $0 }.last == .some(nil))
     }
 
     @Test func aSourceWhoseFilesWantATokenIsPassedOver() async throws {
