@@ -161,7 +161,7 @@ struct PaletteLayer: View {
                               openChannel: { app.navigator.browseChannel($0) }, openLink: { _ = app.followLink($0) },
                               search: { app.navigator.searchText = $0; app.hidePlayer(); app.suggester.remember($0); library.search(query: $0) },
                               used: { app.paletteRecents = $0 },
-                              close: { app.showingPalette = false })
+                              close: { app.showingPalette = false }, isCovered: { app.showingShortcuts })
     }
 }
 

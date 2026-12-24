@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 import TubeCore
 @testable import TestSupport
@@ -60,6 +61,23 @@ import TubeCore
         }
         #expect(closed.count == 0)
         #expect(!palette.handleKey(press(9, "v", held: true)) && !palette.handleKey(press(125, "", [], held: true)), "the rest is the field's")
+    }
+
+    /// Opened over ⌘K, which keeps the keys: ⌘W saved a video nobody could see, and Return played it.
+    @Test func underTheShortcutsNoKeyActsOnTheRow() async {
+        var covered = true, palette = palette
+        palette.isCovered = { covered }
+        for (code, characters) in [(13, "w"), (37, "l"), (36, "\r")] as [(UInt16, String)] { #expect(!palette.handleKey(press(code, characters))) }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: palette)
+        defer { window.close() }
+        await until({ window.contentView?.layoutSubtreeIfNeeded(); return window.firstResponder is NSTextView }, "the field has the keys")
+        window.sendEvent(PageKeysTests.press(36, "\r", in: window))
+        #expect(closed.count == 0)
+        covered = false
+        window.sendEvent(PageKeysTests.press(36, "\r", in: window))
+        #expect(closed.count == 1)
     }
 
     /// A title corrected, or a video replaced, in the middle of a list as long as before: its new name wasn't found until the list grew.
