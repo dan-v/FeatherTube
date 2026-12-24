@@ -54,6 +54,20 @@ import TubeCore
         library.selectHistorySource(.local)
         await until({ grid()?.videos.first?.id != FeedVideo.sample(101).id && grid()?.pageOffset == 900 })
     }
+
+    /// The first page is made before it's measured, and lists nothing until it is.
+    @Test func atLaunchAPageWithVideosNeverSaysItHasNone() async {
+        let feeds = FakeFeeds(), app = AppModel.quiet(feeds: feeds)
+        app.library.refreshCurrent()
+        await until({ feeds.latest.isWaiting })
+        feeds.latest.give((0..<30).map { .sample($0, channel: .sample($0)) })
+        await until({ app.library.videos.count == 30 })
+        FeedScreen.lastWidth = 0
+        let said = DevHarness.redraws["EmptyFeed"], stage = PageStage(app)
+        #expect(DevHarness.redraws["EmptyFeed"] == said)
+        await stage.settled()
+        #expect(stage.grid?.videos.count == 30)
+    }
 }
 
 /// X on a page. The card's other ways to be dismissed are in `GridPointerTests`.

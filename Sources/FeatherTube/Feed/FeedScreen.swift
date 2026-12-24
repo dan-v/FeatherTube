@@ -3,6 +3,8 @@ import TubeCore
 
 /// The browsing side of the window. This view doesn't read playback, so nothing here re-renders while a video plays.
 struct FeedScreen: View {
+    /// How wide the last page was. None has been at launch.
+    static var lastWidth: CGFloat = 0
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -35,8 +37,7 @@ private struct FeedPageView: View {
     @AppStorage(PreferenceKey.cardWidth) private var cardWidth = CardSize.standard
     /// The page's width. Starts at the last page's width, so a page opening at the same width lays its grid out in its first pass instead of
     /// drawing empty at 0 and again once measured.
-    @State private var width = Self.lastWidth
-    @MainActor private static var lastWidth: CGFloat = 0
+    @State private var width = FeedScreen.lastWidth
     @State private var grid = GridHandle()
     @State private var selecting = false
     @State private var selectedIDs: Set<String> = []
@@ -125,7 +126,7 @@ private struct FeedPageView: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { measured in
-                Self.lastWidth = measured
+                FeedScreen.lastWidth = measured
                 if measured != width { width = measured }
             }
             .onChange(of: app.navigator.topRequest) { _, _ in withAnimation(Motion.scroll) { reader.scrollTo("feed-top", anchor: .top) } }
@@ -230,6 +231,7 @@ private struct FeedPageView: View {
             if let error = library.pageError, !listing.isEmpty { errorBanner(error).padding(.bottom, GridMetrics.rowSpacing) }
             if let channel, channelTab == .playlists { channelPlaylists(channel) }
             else if let channel, channelTab == .about { channelAbout(channel) }
+            else if width == 0 {}   // nothing is listed yet, which isn't a page with nothing on it
             else if listing.isEmpty {
                 empty(state, metrics: metrics)
                 if channelTab == .videos, channelSort == .latest, let more, !library.refreshing, library.pageError == nil { continuationControl(more) }
@@ -437,6 +439,9 @@ private struct FeedPageView: View {
     }
 
     @ViewBuilder private func empty(_ state: EmptyFeed, metrics: GridMetrics) -> some View {
+        #if DEBUG || DEV_HARNESS
+        let _ = DevHarness.drew("EmptyFeed")
+        #endif
         switch state {
         case .loading:
             if metrics.table {
