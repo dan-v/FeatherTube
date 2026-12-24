@@ -183,6 +183,19 @@ import TubeCore
         return stage
     }
 
+    /// The sidebar's list runs under the whole window, so it's the taller of the two.
+    @Test func whatTurnsAPageTurnsChannelsAndNotTheSidebar() async throws {
+        let stage = await channels(), list = try #require(stage.scroll), window = try #require(stage.window.contentView)
+        let sidebar = NSScrollView(frame: window.bounds)
+        sidebar.documentView = GridStage.Page(frame: CGRect(x: 0, y: 0, width: 200, height: 2_000))
+        window.addSubview(sidebar)
+        #expect(sidebar.frame.height > list.frame.height)
+        stage.press(49, " ")
+        #expect(list.pageOffset > 400 && sidebar.pageOffset == 0)
+        stage.press(115)
+        #expect(list.pageOffset == 0)
+    }
+
     @Test func channelsComesBackAsItWasLeft() async throws {
         let stage = await channels(), app = stage.app
         func ringed() -> Int? { app.library.channels.firstIndex { $0.id == app.ringed } }

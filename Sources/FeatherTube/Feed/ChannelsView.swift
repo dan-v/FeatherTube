@@ -86,10 +86,11 @@ struct ChannelsView: View {
         return shown.firstIndex { $0.id == app.ringed }.flatMap { names.shows($0, in: view) ? shown[$0] : nil }
     }
 
-    /// The feeds' keys that apply here: the arrows (or H J K L), Return, O or C to open, Y copies the link; / search, ? the shortcuts,
-    /// U Up Next.
+    /// The feeds' keys that apply here: the arrows (or H J K L), Return, O or C to open, Y copies the link; Space and the like for the
+    /// next screen; / search, ? the shortcuts, U Up Next.
     private func handleKey(_ event: NSEvent) -> Bool {
         guard !app.showingShortcuts, !app.showingPalette, !app.expandedPlayer else { return false }
+        if let turn = PageTurn(event) { list.view?.enclosingScrollView?.turn(turn); return true }
         switch GridKey.action(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, shift: event.modifierFlags.contains(.shift),
                               commandLike: !event.modifierFlags.isDisjoint(with: [.command, .control, .option])) {
         case .move(let direction): return move(direction)
