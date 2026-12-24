@@ -21,10 +21,10 @@ enum MiniPictureMetrics {
     static func height(aspect: CGFloat) -> CGFloat { (width / max(0.5, min(3, aspect))).rounded() }
 
     /// Its frame in window points (from the top left), for a detail column at `detail`.
-    static func frame(in detail: CGRect, aspect: CGFloat, trailingInset: CGFloat = 0) -> CGRect {
+    static func frame(in detail: CGRect, aspect: CGFloat) -> CGRect {
         guard !detail.isEmpty else { return .zero }
         let height = height(aspect: aspect)
-        return CGRect(x: detail.maxX - Space.float - trailingInset - width, y: detail.maxY - Space.float - height, width: width, height: height)
+        return CGRect(x: detail.maxX - Space.float - width, y: detail.maxY - Space.float - height, width: width, height: height)
     }
 }
 
@@ -152,7 +152,7 @@ private struct MiniPictureContent: View {
     var body: some View {
         let playback = app.playback
         // Paused after Back, the still is that very frame; a live layer is only worth attaching while there's motion to show.
-        let live = shown && !playback.audioOnlyInstalled && (app.expandedPlayer || playback.wantsToPlay || playedHere)
+        let live = playback.surfaces.miniLayerNeeded(shown: shown, moves: app.expandedPlayer || playback.wantsToPlay || playedHere)
         ZStack {
             Color.black
             if let video = playback.currentVideo {

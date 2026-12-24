@@ -97,17 +97,17 @@ final class VideoFullscreen: NSObject, NSWindowDelegate {
             let begin: @MainActor @Sendable () -> Void = { [weak self] in
                 guard !begun, let self, self.window === window, !self.exiting else { return }
                 begun = true
-                if let observer = self.visibilityObserver { NotificationCenter.default.removeObserver(observer) }
-                self.visibilityObserver = nil
                 self.beginZoomIn(stage)
             }
-            if window.occlusionState.contains(.visible) { DispatchQueue.main.async { begin() } }
-            else {
-                visibilityObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { _ in
-                    MainActor.assumeIsolated { if window.occlusionState.contains(.visible) { begin() } }
+            // From then on it says whether anyone can see the picture: another app over the whole of it, or this one hidden.
+            visibilityObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    let visible = window.occlusionState.contains(.visible)
+                    if begun { self?.model?.surfaces.fullScreenChanged(visible: visible) } else if visible { begin() }
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { begin() }
             }
+            if window.occlusionState.contains(.visible) { DispatchQueue.main.async { begin() } }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { begin() } }
         }
         readyObservation = stage.videoLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
             guard layer.isReadyForDisplay else { return }

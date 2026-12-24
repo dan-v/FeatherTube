@@ -19,19 +19,44 @@ import Testing
     }
     func settle() async { try? await Task.sleep(for: .milliseconds(120)) }
 
-    /// Every combination: hidden or listening nothing is decoded, unless a window of its own shows the picture.
+    /// Every combination: hidden or listening nothing is decoded, unless a window of its own shows the picture and can be seen.
     @Test func whenALayerIsNeeded() {
-        for bits in 0..<32 {
+        for bits in 0..<64 {
             func bit(_ n: Int) -> Bool { bits >> n & 1 == 1 }
-            let visible = bit(0), listening = bit(1), floating = bit(2), tucked = bit(3), fullScreen = bit(4)
+            let visible = bit(0), listening = bit(1), floating = bit(2), tucked = bit(3), fullScreen = bit(4), covered = bit(5)
             player.listening = listening
             surfaces.windowChanged(visible: visible)
             surfaces.floatingOpen = floating; surfaces.floatingRests = tucked; surfaces.fullScreen = fullScreen
-            let needed = floating ? !tucked : fullScreen || visible && !listening
+            surfaces.fullScreenChanged(visible: !covered)
+            let needed = floating ? !tucked : fullScreen ? !covered : visible && !listening
             #expect(surfaces.pictureNeeded == needed, "\(bits)")
             #expect(surfaces.pageLayer == (needed && !floating ? .live : .off), "\(bits): the Floating Player has the one layer")
             #expect(page.layers.last == surfaces.pageLayer, "\(bits): the page followed")
         }
+    }
+
+    /// Covered by another app it lets go; leaving it, or full screen again, starts from seen.
+    @Test func fullScreenLetsGoWhileCovered() {
+        surfaces.fullScreen = true
+        #expect(surfaces.pictureNeeded && !surfaces.fullScreenCovered, "it opens covered, and its picture has to be there")
+        surfaces.fullScreenChanged(visible: false)
+        #expect(!surfaces.pictureNeeded && page.layers.last == .off && player.told.last == "settled")
+        surfaces.fullScreenChanged(visible: true)
+        #expect(surfaces.pictureNeeded && page.layers.last == .live)
+        surfaces.fullScreenChanged(visible: false)
+        surfaces.fullScreen = false
+        #expect(surfaces.pictureNeeded && !surfaces.fullScreenCovered && page.layers.last == .live, "back on the page")
+        surfaces.fullScreenChanged(visible: false)
+        #expect(!surfaces.fullScreenCovered, "a last word from a window that's going")
+    }
+
+    @Test func theMiniPictureLetsGoWithTheWindow() {
+        #expect(surfaces.miniLayerNeeded(shown: true, moves: true))
+        #expect(!surfaces.miniLayerNeeded(shown: false, moves: true) && !surfaces.miniLayerNeeded(shown: true, moves: false))
+        surfaces.windowChanged(visible: false)
+        #expect(!surfaces.miniLayerNeeded(shown: true, moves: true))
+        surfaces.windowChanged(visible: true); player.listening = true
+        #expect(!surfaces.miniLayerNeeded(shown: true, moves: true), "sound alone")
     }
 
     @Test func aStillPictureRestsAndWakes() async {

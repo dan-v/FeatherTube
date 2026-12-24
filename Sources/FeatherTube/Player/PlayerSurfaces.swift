@@ -27,7 +27,9 @@ import TubeCore
     var floatingOpen = false { didSet { if floatingOpen { goesElsewhere() }; changed() } }
     /// Open, but with nothing of the picture to see: sound alone, so no decoding and no holding the display awake.
     var floatingRests = false { didSet { changed() } }
-    var fullScreen = false { didSet { if fullScreen { goesElsewhere() }; changed() } }
+    var fullScreen = false { didSet { if fullScreen { goesElsewhere() }; fullScreenCovered = false; changed() } }
+    /// Nobody can see full screen's window, though they could: another app covers it, or this one is hidden.
+    private(set) var fullScreenCovered = false
     /// The full-screen window is on screen, from the zoom in to the end of the zoom out; `fullScreen` changes as an exit begins.
     var fullScreenStageUp = false
     /// The main window can be seen: not covered, minimized or closed.
@@ -57,11 +59,15 @@ import TubeCore
 
     // MARK: Whether a layer is needed
 
-    /// A picture is wanted somewhere, given the window's state; the Floating Player and full screen need it even when that's covered.
+    /// A picture is wanted somewhere, given the window's state; the Floating Player and full screen are windows of their own, and
+    /// need it even when that one's covered.
     var pictureNeeded: Bool {
-        if floatingOpen && floatingRests { return false }
-        return (windowVisible && !listening()) || elsewhere
+        if floatingOpen { return !floatingRests }
+        if fullScreen { return !fullScreenCovered }
+        return windowVisible && !listening()
     }
+    /// The mini picture's layer: shown where it can be seen, and with motion to show. Paused on leaving the page, its still says as much.
+    func miniLayerNeeded(shown: Bool, moves: Bool) -> Bool { shown && moves && windowVisible && !listening() }
     /// The picture is in a window of its own.
     var elsewhere: Bool { floatingOpen || fullScreen }
     /// The watch page is where the person is watching.
@@ -77,6 +83,13 @@ import TubeCore
     func windowChanged(visible: Bool) {
         guard windowVisible != visible else { return }
         windowVisible = visible
+        changed()
+    }
+
+    /// Full screen's window, once it has been seen; until then it only looks covered, and its picture has to be there to lift out.
+    func fullScreenChanged(visible: Bool) {
+        guard fullScreen, fullScreenCovered == visible else { return }
+        fullScreenCovered = !visible
         changed()
     }
 

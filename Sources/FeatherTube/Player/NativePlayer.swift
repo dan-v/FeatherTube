@@ -233,6 +233,11 @@ struct NativePlayer: NSViewRepresentable {
             case .resting: rest.begin(container.videoLayer)
             case .off: container.videoLayer.player = nil
             }
+            // Full screen's goes with it, and is left alone on the way out, when it's the only one with the picture.
+            if model.surfaces.fullScreen, let layer = fullscreen.videoLayer {
+                let player = model.surfaces.pictureNeeded ? model.player : nil
+                if layer.player !== player { layer.player = player }
+            }
             layerDetached = container.videoLayer.player == nil
             model.surfaces.layerAttached = model.surfaces.pictureNeeded
             if !model.surfaces.layerAttached { model.noteNoVideoSurface() }
