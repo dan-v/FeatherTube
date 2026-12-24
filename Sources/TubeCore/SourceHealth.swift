@@ -20,7 +20,7 @@ public struct SourceFailure: Error, Equatable, Sendable {
         case sabr
         /// Every format is encrypted.
         case drm
-        /// Its files answered 403 partway: they want a proof-of-origin token.
+        /// Its files answer 403, from their start or partway: they want a proof-of-origin token, say.
         case forbidden
     }
     public let reason: Reason

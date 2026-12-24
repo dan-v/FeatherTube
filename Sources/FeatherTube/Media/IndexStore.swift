@@ -12,7 +12,7 @@ import TubeCore
     private let read: Read
     /// How long a read under way is worth joining, and how long one may take at all.
     private let joinable: TimeInterval, limit: TimeInterval
-    /// Enough for the eight cached videos and their lower rungs, bounded independently of media length.
+    /// Enough for the 32 cached videos (`StreamCache`), three files each, bounded independently of media length.
     private let capacity: Int
 
     init(joinable: TimeInterval = IndexedMedia.startLimit, limit: TimeInterval = IndexedMedia.readLimit, capacity: Int = 96, read: @escaping Read = {
