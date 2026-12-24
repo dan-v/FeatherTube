@@ -119,8 +119,10 @@ import TubeCore
         let model = PlayerModel.quiet(library: library, reports: account.reporter) { _ in .minute() }
         var heard: [(id: String, reachedEnd: Bool, position: Double)] = []
         model.onWatchFinished = { heard.append(($0.id, $1, $2)) }
-        func plays(_ video: FeedVideo) async {
-            await until({ model.currentVideo?.id == video.id && model.player.currentItem?.status == .readyToPlay && model.seekTarget == nil && model.isPlaying })
+        /// It's in, and on from `place`: a speed set before its clock moves can leave AVPlayer standing there, with a plain file of sound.
+        func plays(_ video: FeedVideo, past place: Double = 0) async {
+            await until({ model.currentVideo?.id == video.id && model.player.currentItem?.status == .readyToPlay && model.seekTarget == nil
+                && model.isPlaying && model.seconds > place })
         }
         /// After six seconds of it, which is a watch: the first five aren't.
         func endSoon() {
@@ -130,11 +132,12 @@ import TubeCore
         library.enqueue(next)
         model.continuesQueue = true
         model.openVideo(video, startAt: 30)
-        await plays(video)
+        await plays(video, past: 30)
         endSoon()
         await plays(next)
+        await until({ library.queue.isEmpty }, "it leaves the queue once it's known to play")
         await account.reporter.settled()
-        #expect(library.isWatched(video.id) && library.queue.isEmpty && heard.map(\.id) == [video.id] && heard[0].reachedEnd)
+        #expect(library.isWatched(video.id) && heard.map(\.id) == [video.id] && heard[0].reachedEnd)
         #expect(account.kinds == ["playback", "watchtime"])
 
         // With nothing to follow, the end is told then rather than when it's closed, however soon after a pause; closing adds nothing.
@@ -143,7 +146,9 @@ import TubeCore
         model.togglePlayback()
         await account.reporter.settled()
         #expect(account.kinds.suffix(2) == ["playback", "watchtime"] && account.sent.count == 4 && account.value(2, "cpn") != account.value(0, "cpn"))
+        let paused = model.seconds
         model.togglePlayback()
+        await plays(next, past: paused)
         endSoon()
         await until({ model.phase == .ended })
         await account.reporter.settled()
@@ -154,11 +159,11 @@ import TubeCore
 
         // Left partway, Watch Later hears where: it decides whether that was the outro.
         model.openVideo(video, startAt: 20)
-        await plays(video)
+        await plays(video, past: 20)
         let place = model.seconds
         model.stop()
         let left = try #require(heard.count == 3 ? heard.last : nil)
-        #expect(left.id == video.id && !left.reachedEnd && place >= 20 && left.position >= place)
+        #expect(left.id == video.id && !left.reachedEnd && left.position >= place)
     }
 
     @Test func aLoudVideoIsTurnedDownUnderYourOwnVolume() async {
