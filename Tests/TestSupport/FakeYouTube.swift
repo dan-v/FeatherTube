@@ -63,15 +63,16 @@ final class FakeFeeds: FeedResolving {
     /// Requests begun, and those cancelled since. A cancelled one still gets its answer: its helper can be slow to stop.
     var begun = 0
     private(set) var cancelled = 0
-    /// The page after Home's first, and a playlist's first page.
-    var homeMore: (@MainActor () async throws -> FeedPage)?, playlist: (@MainActor () async throws -> FeedPage)?
+    /// The page after Home's first, the one after Watch Later's, and a playlist's first page.
+    var homeMore: (@MainActor () async throws -> FeedPage)?, watchLaterMore: (@MainActor () async throws -> FeedPage)?
+    var playlist: (@MainActor () async throws -> FeedPage)?
     /// Shows a first part of Home while its answer is awaited.
     private(set) var homePart: (@MainActor ([FeedVideo]) -> Void)?
 
     func cancel() { cancelled += 1 }
     func subscriptionVideos(since: Date?) async throws -> [FeedVideo] { latestSince.append(since); return try await latest() }
     func subscriptionVideos() async throws -> [FeedVideo] { try await subscriptionVideos(since: nil) }
-    func watchLaterPage() async throws -> FeedPage { FeedPage(videos: try await watchLater(), more: nil) }
+    func watchLaterPage() async throws -> FeedPage { FeedPage(videos: try await watchLater(), more: watchLaterMore) }
     func accountHistory() async throws -> FeedPage { FeedPage(videos: try await history(), more: nil) }
     func homePage(progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage {
         homePart = progress

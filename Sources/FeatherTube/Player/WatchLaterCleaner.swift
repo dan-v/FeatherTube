@@ -22,8 +22,13 @@ final class WatchLaterCleaner {
     func finished(_ video: FeedVideo, reachedEnd: Bool, position: Double) {
         guard enabled() else { return }   // the rest reads the session and the disk
         guard WatchLaterCleanup.qualifies(enabled: true, signedIn: signedIn(), developmentSession: developmentSession(),
-                                          inWatchLater: library.wantsInWatchLater(video.id),
                                           reachedEnd: reachedEnd, position: position, duration: video.duration) else { return }
-        edits.setWatchLater(video, saved: false)
+        guard !library.wantsInWatchLater(video.id) else { edits.setWatchLater(video, saved: false); return }
+        // What's loaded is the top of the list, or nothing: only a video that YouTube says is in it is taken out. Once, though it's
+        // finished both at its end and on being left there.
+        Task {
+            guard await library.watchLater.hasBelow(video.id), enabled(), !library.changingWatchLater.contains(video.id) else { return }
+            edits.setWatchLater(video, saved: false)
+        }
     }
 }

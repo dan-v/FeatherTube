@@ -182,7 +182,7 @@ import TubeCore
         let model = show.model!
         // As Watch Later cleans itself: how far counts as finished is its rule.
         model.onWatchFinished = { video, reachedEnd, position in
-            if WatchLaterCleanup.qualifies(enabled: true, signedIn: true, developmentSession: false, inWatchLater: true,
+            if WatchLaterCleanup.qualifies(enabled: true, signedIn: true, developmentSession: false,
                                            reachedEnd: reachedEnd, position: position, duration: video.duration) { finished.append(video.id) }
         }
         model.openVideo(video)

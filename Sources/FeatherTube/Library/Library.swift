@@ -183,7 +183,7 @@ final class Library {
         channelPages = ChannelPages(now: now)
         pages["search"] = searching.page
         subscriptions = Subscriptions(account: account, requests: requests, now: now)
-        watchLater = WatchLater(account: account)
+        watchLater = WatchLater(account: account, requests: requests, now: now)
         pages["watchLater"] = watchLater.page
         cache = cacheURL.map { FeedCache(url: $0, importing: earlier) }
             ?? FeedCache(url: AppFolders.support.appendingPathComponent(FeedCache.fileName), importing: AppFolders.support.appendingPathComponent("library.json"))
