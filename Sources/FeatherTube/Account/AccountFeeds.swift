@@ -1,0 +1,102 @@
+import Foundation
+import TubeCore
+
+/// The lists read as the account, or as nobody when signed out: one or a few requests each, instead of a helper process.
+extension YouTubeAccount {
+    /// Videos read so far, whether the response's layout was recognized (so an empty list is real), and
+    /// where the next page starts, for feeds that load more as you scroll.
+    struct Paged: Sendable {
+        let videos: [FeedVideo]
+        let recognized: Bool
+        let continuation: String?
+        /// A playlist's title, owner and count, from its first page.
+        var details: PlaylistDetails? = nil
+    }
+
+    /// Videos so far, after each page, so a feed can show its first page while later ones load.
+    typealias Progress = @MainActor ([FeedVideo]) -> Void
+
+    /// Latest or Home. `reachingBack`: on past `limit`, as far as `FeedMerge.limit`, until the oldest dated video is older than this
+    /// (Latest after time away, so nothing between the last refresh and the newest hundred is missing).
+    static func browseFeed(_ id: String, limit: Int, pages: Int = 6, reachingBack: Double? = nil, progress: Progress? = nil) async throws -> Paged {
+        try await paged(first: ["browseId": id], limit: limit, pages: pages, reachingBack: reachingBack, progress: progress) { BrowseFeed.parse($0) }
+    }
+
+    /// Video results only (the search "type: video" filter).
+    static func search(_ query: String, limit: Int, pages: Int = 6, filter: SearchFilter = SearchFilter(), progress: Progress? = nil) async throws -> Paged {
+        try await paged("search", first: ["query": query, "params": filter.params], limit: limit, pages: pages, progress: progress) { SearchResults.parse($0) }
+    }
+
+    /// Watch Later or the account's history.
+    static func accountList(watchLater: Bool, limit: Int, pages: Int = 6) async throws -> Paged {
+        try await paged(first: ["browseId": watchLater ? "VLWL" : "FEhistory"], limit: limit, pages: pages) { AccountList.parse($0) }
+    }
+
+    /// One playlist's videos; later pages come from `nextPage`.
+    static func playlist(id: String) async throws -> Paged {
+        guard Playlist.validID(id) else { throw AppFailure(message: "Invalid playlist.") }
+        return try await paged(first: ["browseId": "VL" + id], limit: 200, pages: 1, details: { PlaylistDetails.parse($0) }) { AccountList.parse($0) }
+    }
+
+    /// The next page of any of these.
+    static func nextPage(path: String, continuation: String, search: Bool, account: Bool = false) async throws -> Paged {
+        try await paged(path, first: ["continuation": continuation], limit: 2000, pages: 4, stopAfterVideos: true) {
+            account ? AccountList.parse($0) : search ? SearchResults.parse($0) : BrowseFeed.parse($0)
+        }
+    }
+
+    private static func paged(_ path: String = "browse", first: [String: Any], limit: Int, pages: Int, reachingBack: Double? = nil, progress: Progress? = nil,
+                              stopAfterVideos: Bool = false, details readDetails: (@Sendable ([String: Any]) -> PlaylistDetails?)? = nil,
+                              parse: @escaping @Sendable ([String: Any]) -> BrowseFeed.Page) async throws -> Paged {
+        let epoch = PremiumSession.generation
+        var payload = first
+        var usedTokens = Set((first["continuation"] as? String).map { [$0] } ?? [])
+        var videos: [FeedVideo] = [], seen = Set<String>(), recognized = false, next: String?, details: PlaylistDetails?
+        for index in 0..<pages {
+            try PremiumSession.check(epoch)
+            let readsDetails = index == 0 ? readDetails : nil
+            let page: BrowseFeed.Page, found: PlaylistDetails?
+            do { (page, found) = try await client.ask(path, payload) { (parse($0), readsDetails?($0)) } } catch {
+                try Task.checkCancellation()
+                try PremiumSession.check(epoch)
+                // Home and Search show pages as they come: what's here stays, and scrolling asks for the rest again. Latest, which
+                // doesn't, would take a part for everything new.
+                guard progress != nil, !videos.isEmpty, !(error is SessionRejected || error is CancellationError) else { throw error }
+                break
+            }
+            if index == 0 { recognized = page.recognized; details = found }
+            videos += page.videos.filter { seen.insert($0.id).inserted }
+            next = page.continuation.flatMap { usedTokens.insert($0).inserted ? $0 : nil }
+            // A continuation may contain only hidden cards. Look past a few such pages
+            // without fetching extra pages once visible videos are available.
+            if stopAfterVideos && !videos.isEmpty { break }
+            // The limit bounds the cache; a near-full page is not worth another round trip, unless it hasn't reached back far enough.
+            guard FeedMerge.readsOn(videos, limit: limit, reachingBack: reachingBack), let token = next, index + 1 < pages else { break }
+            try Task.checkCancellation()
+            if let progress { progress(Array(videos.prefix(limit))) }
+            payload = ["continuation": token]
+        }
+        let kept = reachingBack == nil ? limit : max(limit, FeedMerge.limit)
+        return Paged(videos: Array(videos.prefix(kept)), recognized: recognized, continuation: next, details: details)
+    }
+
+    /// The account's subscribed channels, nil when the page isn't in a form this reader knows.
+    static func subscriptions() async throws -> [Channel]? {
+        guard PremiumSession.read() != nil else { throw SessionRejected() }
+        let epoch = PremiumSession.generation
+        var found: [Channel] = [], payload: [String: Any] = ["browseId": "FEchannels"], seen = Set<String>()
+        for index in 0..<40 {
+            try PremiumSession.check(epoch)
+            let page = try await client.ask("browse", payload) { SubscriptionList.parse($0) }
+            // A later page in an unfamiliar form isn't the end of the list: the channels it named would be taken as unsubscribed.
+            guard page.recognized else {
+                if index == 0 { return nil }
+                throw AppFailure(message: "YouTube’s list of subscriptions stopped partway. Your current channel list was kept.")
+            }
+            found += page.channels.filter { seen.insert($0.id).inserted }
+            guard let token = page.continuation else { return found }
+            payload = ["continuation": token]
+        }
+        return found
+    }
+}
