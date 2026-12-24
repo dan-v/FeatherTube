@@ -113,7 +113,7 @@ enum Motion {
     static let enterScale: CGFloat = 0.94
     static let pressTile: CGFloat = 0.98
     static let pressRound: CGFloat = 0.92
-    /// Hover intent, for cards and rail rows alike, and the skeleton's delay, in milliseconds.
+    /// Hover intent, for cards and the watch page's rows alike, and the skeleton's delay, in milliseconds.
     static let dwellResolve = 150, dwellPreview = 450, dwellSkeleton = 150
     /// The staged toolbar change after Back or Show, in milliseconds.
     static let chromeDelay = 220, sidebarDelay = 90
@@ -372,8 +372,7 @@ private struct HoverLift: ViewModifier {
 }
 
 extension View {
-    /// Floating chrome over content (notices, the palette, the scrub preview): Liquid Glass on macOS 26,
-    /// the regular material before it. Reading surfaces and thumbnails stay solid.
+    /// Floating chrome over content (notices, the palette, the scrub preview): Liquid Glass. Reading surfaces and thumbnails stay solid.
     /// Materials already turn opaque under Reduce Transparency; Increase Contrast adds an edge, since a floating
     /// surface over a busy grid otherwise has none.
     func floatingSurface<S: Shape>(in shape: S) -> some View { modifier(FloatingSurface(shape: shape)) }

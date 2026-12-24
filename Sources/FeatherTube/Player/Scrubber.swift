@@ -183,11 +183,8 @@ struct StoryboardFrame: View {
             else { Color.black.opacity(0.35) }
         }
         .task(id: tile.sheet) {
-            if let image = await loadArtwork(tile.sheet, pixels: 1280), !Task.isCancelled { sheet = (tile.sheet, image) }
-            guard let index = board.sheets.firstIndex(where: { $0.url == tile.sheet }) else { return }
-            for neighbour in [index + 1, index - 1] where board.sheets.indices.contains(neighbour) {
-                _ = await loadArtwork(board.sheets[neighbour].url, pixels: 1280)
-            }
+            if let image = await board.load(tile.sheet), !Task.isCancelled { sheet = (tile.sheet, image) }
+            await board.loadNeighbours(of: tile.sheet)
         }
     }
 

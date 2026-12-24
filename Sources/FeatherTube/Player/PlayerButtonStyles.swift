@@ -21,7 +21,7 @@ struct PlayerIconStyle: ButtonStyle {
     }
 }
 
-/// A round glass button over video (regular material before macOS 26).
+/// A round glass button over video.
 struct GlassCircleStyle: ButtonStyle {
     var diameter: CGFloat
     func makeBody(configuration: Configuration) -> some View { GlassBody(configuration: configuration, diameter: diameter) }

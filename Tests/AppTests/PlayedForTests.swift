@@ -13,16 +13,17 @@ import Testing
         timer.playing = false
         let left = timer.left
         #expect(left <= .milliseconds(59_980) && left > .seconds(30))
-        try await Task.sleep(for: .milliseconds(20))
+        try await Task.sleep(for: .milliseconds(100))
         timer.playing = true; timer.playing = false
-        #expect(timer.left <= left && left - timer.left < .milliseconds(20), "the pause didn't count")
+        #expect(timer.left <= left && left - timer.left < .milliseconds(100), "the pause didn't count")
     }
 
     @Test func itHappensOnce() async throws {
         var done = 0
         let timer = PlayedFor(.milliseconds(30)) { done += 1 }
+        timer.playing = true; timer.playing = false
         try await Task.sleep(for: .milliseconds(60))
-        #expect(done == 0, "nothing has played")
+        #expect(done == 0 && timer.left > .zero, "it waits for the rest to be played")
         timer.playing = true
         await until({ done == 1 })
         timer.playing = false; timer.playing = true

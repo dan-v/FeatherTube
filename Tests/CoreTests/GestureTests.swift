@@ -21,6 +21,11 @@ import TubeCore
         #expect(run(&back, [(.began, -10, 0), (.changed, -2000, 0)]).last == .scrub(target: 0, from: 100), "Never before the start")
         #expect(TrackpadGesture.secondsPerPoint(duration: 600) == 0.15 && TrackpadGesture.secondsPerPoint(duration: 4 * 3600) == 3.6)
 
+        // Another video opens under the fingers: with no length to move along it's still over when they lift, or its label would stay.
+        var orphan = TrackpadGesture(allowsVolume: false)
+        _ = run(&orphan, [(.began, 0, 0), (.changed, 40, 0)])
+        #expect(run(&orphan, [(.changed, 10, 0), (.ended, 0, 0)], duration: 0) == [.consumed, .cancel])
+
         // Inline, up and down are the page's, from the first event to the glide.
         var page = TrackpadGesture(allowsVolume: false)
         let scrolled = run(&page, [(.began, 0, -3), (.changed, 1, -30), (.changed, 0, -40), (.ended, 0, 0)])

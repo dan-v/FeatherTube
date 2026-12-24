@@ -399,7 +399,7 @@ final class CompactChromeView: NSView {
     }
 
     private func refreshTrack() {
-        track.configure(chapters: model.chapters, sponsors: model.sponsorSpans, highlight: model.communityMarks.highlight, loop: model.loop, duration: clock.duration,
+        track.configure(chapters: model.chapters, sponsors: model.sponsorSpans, highlight: model.communityMarks.highlight, loop: model.loopOnTimeline, duration: clock.duration,
                         hoverFraction: hoverFraction, overrideFraction: scrubFraction)
         layoutTrack()
         refreshPreview()

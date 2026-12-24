@@ -85,7 +85,8 @@ public struct TrackpadGesture: Sendable {
     }
 
     private mutating func scrub(dx: Double, phase: Phase, duration: Double) -> Output {
-        guard duration > 0, duration.isFinite else { return .consumed }
+        // No length to move along: the video changed under the fingers, whose end still takes down what they were showing.
+        guard duration > 0, duration.isFinite else { return phase == .ended || phase == .cancelled ? .cancel : .consumed }
         target = min(duration, max(0, target + dx * Self.secondsPerPoint(duration: duration)))
         switch phase {
         case .ended: return .commit(target)   // `axis` stays set until the next gesture, so its glide is swallowed

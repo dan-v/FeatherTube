@@ -61,7 +61,7 @@ System text styles only, so weights and widths match the rest of the Mac. No let
 ### Motion
 
 - Movement answers the person: springs that settle in about 0.3 s, with no bounce. Fades are 0.12 to 0.2 s, and leaving is faster than arriving.
-- Things grow from 94% of their size, and buttons press to 98%.
+- Things grow from 94% of their size, and buttons press to 98%, or the player's round ones to 92%.
 - Nothing moves on its own, apart from a slow pulse while something loads and the ambient glow.
 - With Reduce Motion on, every movement becomes a fade or a jump.
 
