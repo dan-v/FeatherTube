@@ -283,8 +283,10 @@ bench() {
 setup() {
   python3 -I scripts/tools.py install
   # An update can install fine and still not read the player YouTube serves today (or be loaded wrongly by the app): the one sign in
-  # the app would be Premium's formats missing. Needs the network, like the download.
-  bench resolve --check-solver || print -u2 "Playback will work, but without the account's Premium formats, until a yt-dlp release reads YouTube's new player. Check for one and run this again."
+  # the app would be Premium's formats missing. Needs the network, like the download. Built on a line of its own: a build that fails
+  # isn't the solver's fault.
+  swift build -c release --product ResolveBench
+  .build/release/ResolveBench --check-solver || print -u2 "Playback will work, but without the account's Premium formats, until a yt-dlp release reads YouTube's new player. Check for one and run this again."
 }
 
 # Real, anonymous answers for every parser that reads one (record_fixtures.py has the requests, the scrubbing and the trimming).

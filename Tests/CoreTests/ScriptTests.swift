@@ -89,6 +89,15 @@ private final class Checkout {
         }
     }
 
+    // MARK: setup
+
+    @Test func aFailedBuildIsntTakenForASolverThatIsTooOld() throws {
+        let failing = try Checkout(programs: ["python3": "", "swift": "print 'error: no such module'; exit 1"])
+        #expect(try failing.yt("setup") == 1 && !failing.said.contains("Playback will work"), "\(failing.said)")
+        let old = try Checkout(programs: ["python3": "", "swift": "mkdir -p .build/release; ln -s /usr/bin/false .build/release/ResolveBench"])
+        #expect(try old.yt("setup") == 0 && old.said.contains("Playback will work"), "\(old.said)")
+    }
+
     // MARK: test
 
     /// `swift test` passes when there's nothing to run, and its last words are the same.
