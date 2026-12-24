@@ -590,7 +590,8 @@ final class PlayerModel {
         }
         let seconds = place
         guard seconds.isFinite, seconds >= 1 || completed else { return }
-        library?.recordWatch(video, seconds: seconds, completed: completed, settled: settled)
+        // Stopped there by a failure, not by the person: near the end, that isn't watched.
+        library?.recordWatch(video, seconds: seconds, completed: completed, settled: settled && !itemIsFailed)
     }
 
     /// Opens a video this app already holds again, for a switch or a recovery rather than a person's choice. `continuing`: it
@@ -798,13 +799,16 @@ final class PlayerModel {
         }
     }
 
+    /// What's in can't play on: it failed, or its addresses ran out.
+    private var itemIsFailed: Bool { player.currentItem.map { $0 === recovery.failedItem } == true }
+
     /// What a failure of this open would find the player doing (`FailureRoute.open`).
     private func failureFacts(_ request: OpenRequest) -> FailureRoute.OpenFailure {
         var facts = FailureRoute.OpenFailure()
         facts.switching = request.switching
         facts.keptSelectionPlaysOn = pipeline.keptSelection.map { $0.url == currentURL && $0.url != request.url } == true && player.currentItem != nil
         facts.hasItem = player.currentItem != nil
-        facts.itemIsFailed = player.currentItem != nil && player.currentItem === recovery.failedItem
+        facts.itemIsFailed = itemIsFailed
         facts.ended = state.ended; facts.wantsToPlay = wantsToPlay; facts.queue = request.trigger == .queue
         return facts
     }
@@ -1167,7 +1171,7 @@ final class PlayerModel {
         pipeline.failedSelection = nil   // Try Again is for this one now, not for a click that failed over it
         if change({ $0.dropHold() }) { surfaces.host?.releaseFrame() }
         guard let url = currentURL, !url.isFileURL else { showFailure(message); return }
-        saveProgress(settled: false)   // stopped here by the failure, not by the person: near the end, that isn't watched
+        saveProgress()
         let item = player.currentItem
         Task { [weak self] in
             let errors = await item?.recentErrors ?? []
@@ -1202,7 +1206,7 @@ final class PlayerModel {
     }
 
     private func showFailure(_ message: String) {
-        saveProgress(settled: false)
+        saveProgress()
         startup.fail(message)
         change { $0.failed(FailureMessage.summary(message, signedIn: signedIn())) }; player.pause(); endCarried()
         publish()
@@ -1289,9 +1293,10 @@ final class PlayerModel {
         recovery.cancelWait()
     }
 
-    /// For `onWatchFinished`, stopping in the outro. Reaching the end has already said so; another account's list isn't this watch's.
+    /// For `onWatchFinished`, stopping in the outro. Reaching the end has already said so, a failure isn't stopping, and another
+    /// account's list isn't this watch's.
     private func watchLeft() {
-        guard !state.ended, !sessionChanging, currentURL?.isFileURL != true,
+        guard !state.ended, !itemIsFailed, !sessionChanging, currentURL?.isFileURL != true,
               let currentVideo, player.currentItem != nil else { return }
         onWatchFinished?(currentVideo, false, player.currentTime().seconds)
     }

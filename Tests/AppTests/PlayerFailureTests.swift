@@ -49,6 +49,25 @@ import TubeCore
         model.stop()
     }
 
+    /// The failure stopped it there, not the person, who may well come back for the rest.
+    @Test(arguments: [true, false]) func leavingAVideoThatFailedNearItsEndDoesntFinishIt(forTheNextOne: Bool) async {
+        let library = PlaybackLibrary.empty(), model = PlayerModel.quiet(library: library) { _ in .minute() }
+        var left: [String] = []
+        model.onWatchFinished = { video, _, _ in left.append(video.id) }
+        await open(first, in: model, at: 50)
+        if forTheNextOne { model.floatingPlayerChanged(open: true) }   // which keeps it up until that one is ready
+        for _ in 0..<2 {   // the first is recovered from
+            let item = model.player.currentItem
+            fail(item)
+            await until({ model.phase == .failed || model.player.currentItem !== item && !model.loading })
+        }
+        #expect(model.phase == .failed)
+        model.saveProgress()   // as another app comes forward
+        if forTheNextOne { await open(second, in: model) } else { model.stop() }
+        #expect(!library.isWatched(first.id) && library.resumePosition(for: first.id).map { $0 >= 49 } == true && left.isEmpty)
+        model.stop()
+    }
+
     /// Paused for hours, its addresses run out: opened again where it stopped, instead of playing what's left and failing.
     @Test func resumingPastTheAddressesEndOpensAgain() async {
         var asked = 0
