@@ -88,7 +88,8 @@ import TubeCore
         entry.task = Task { [read, limit] in
             let result: Result<FragmentIndex, Error>
             do { result = .success(try await read(url, Date().addingTimeInterval(limit), duration, log)) } catch { result = .failure(error) }
-            finished(file, id, result, log)
+            // Cancelled, it's nobody's any more: another read answered first, or the store was cleared.
+            if !Task.isCancelled { finished(file, id, result, log) }
         }
         return entry
     }

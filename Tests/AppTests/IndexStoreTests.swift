@@ -95,7 +95,7 @@ import TubeCore
         store.clear()
         await #expect(throws: CancellationError.self) { try await waiting.value }
         #expect(store.reading == 0 && store.cached(url(1)) == nil)
-        await reads.failLate(CancellationError())
+        await reads.giveLate(index)
         #expect(store.reading == 0 && store.cached(url(2)) == nil)
     }
 }
