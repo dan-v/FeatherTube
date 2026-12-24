@@ -217,8 +217,8 @@ final class Library {
         if signedOut { subscriptions.forget() }
     }
 
-    /// Told once an account has come or gone: what was done as the last one is over.
-    @ObservationIgnored var accountChanged: () -> Void = {}
+    /// Told once an account has come or gone: what was done as the last one is over. `same`: it's the last one, signed in again.
+    @ObservationIgnored var accountChanged: (_ same: Bool) -> Void = { _ in }
 
     private static let accountPages = ["latest", "home", "watchLater", "history"]
     /// Everything read with the account is read again when it's next shown, and stays until then. Latest keeps the date of its last read,
@@ -248,10 +248,12 @@ final class Library {
             _ = page.takeHeld(); page.forgetPaging()
             if Playlist.isPage(key), !same { page.forgetAnswer() }
         }
-        if same { doubtAccountPages() } else { forgetAccountPages() }
-        searching.forgetAnswers()
+        if same { doubtAccountPages(); searching.forgetAnswers() } else {
+            forgetAccountPages(); searching.forget()
+            if selection == .search() { selection = .latest }
+        }
         save()
-        accountChanged()
+        accountChanged(same)
     }
 
     func prepareForRestore() {
@@ -592,7 +594,7 @@ final class Library {
         case .latest: if latestStale || stale(lastRefresh) { refresh() }
         case .watchLater: loadWatchLater()
         case .history: if historySource == .youtube { loadAccountHistory() }
-        // Emptied by a sign-in or sign-out (the account's answers go with it): the same words asked again, as ⌘R would.
+        // Emptied by a new sign-in (the last one's answers go with it): the same words asked again, as ⌘R would.
         case .search: if searching.needsAsking { search(query: searchQuery, in: searchChannel) }
         case .channels, .watch: break
         case .playlist:

@@ -57,11 +57,17 @@ final class SearchSession {
         return true
     }
 
-    /// Emptied by a sign-in or sign-out, not by YouTube: the same words are to be asked again.
+    /// Emptied by a new sign-in, not by YouTube: the same words are to be asked again.
     var needsAsking: Bool { !query.isEmpty && page.videos.isEmpty && !page.paginationInitialized && page.error == nil }
 
     /// YouTube answers a signed-in search for that account: none of it outlives the account.
     func forgetAnswers() { left = []; page.forgetAnswer(); page.forgetPaging() }
+    /// Nor does what was searched for.
+    func forget() {
+        forgetAnswers()
+        query = ""; channel = nil; filter = SearchFilter()
+        extras = nil; extrasRequested = nil
+    }
 
     /// YouTube mixes older and other videos into a filtered search.
     func admits(_ video: FeedVideo) -> Bool { filter.admits(video, now: now()) }

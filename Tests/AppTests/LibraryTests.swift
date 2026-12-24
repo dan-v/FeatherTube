@@ -253,6 +253,26 @@ import TubeCore
         #expect(feeds.latestSince.last == .some(nil), "it starts with the newest, as a first read does")
     }
 
+    /// The same words are asked again for the same account. For another they aren't: it never searched for them.
+    @Test(arguments: [true, false]) func theLastSearchIsItsAccounts(_ same: Bool) async throws {
+        let app = AppModel.quiet(feeds: feeds, account: account), library = app.library
+        sessionChanges()
+        app.navigator.open(.search(query: "cats", filter: SearchFilter(uploaded: .week)))
+        await give([upload(1)], to: feeds.search, for: library)
+        if !same { account.key = "another" }
+        account.fingerprint = "a newer session"
+        sessionChanges()
+        library.refreshAfterConnecting()
+        if same {
+            await give([upload(2)], to: feeds.search, for: library)
+            #expect(feeds.searches == ["cats", "cats"] && library.searchFilter == SearchFilter(uploaded: .week) && app.navigator.searchText == "cats")
+        } else {
+            await give([], to: feeds.latest, for: library)
+            #expect(feeds.searches == ["cats"] && library.selection == .latest && library.searchKey == SearchSession().key)
+            #expect(app.navigator.searchText.isEmpty && !app.navigator.canGoBack)
+        }
+    }
+
     // MARK: Fresh for you
 
     /// Home on screen with one card, and the picks for the row above it answered by hand.

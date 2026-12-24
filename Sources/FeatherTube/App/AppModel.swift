@@ -102,7 +102,10 @@ final class AppModel {
             MainWindow.front { self.session.openSignIn() }
         }
         library.connectionTrouble = { [weak self] trouble in self?.feedNeedsNetwork(trouble) }
-        library.accountChanged = { [weak self] in self?.edits.forget() }
+        library.accountChanged = { [weak self] same in
+            self?.edits.forget()
+            if !same { self?.navigator.forget() }
+        }
         let cleaner = WatchLaterCleaner(library: library, edits: edits)
         playback.onWatchFinished = { cleaner.finished($0, reachedEnd: $1, position: $2) }
     }

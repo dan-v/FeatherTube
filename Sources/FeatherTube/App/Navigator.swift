@@ -188,6 +188,9 @@ final class Navigator {
         return name.map { "Back to " + $0 } ?? "Back"
     }
 
+    /// Another account: Back would lead to the last one's searches, asked again as this one.
+    func forget() { history = NavigationHistory(at: place); searchText = "" }
+
     private var place: Place {
         Place(route: library.selection, channel: library.selectedChannel, playlist: library.selectedPlaylist,
               search: library.selection == .search() && !library.searchQuery.isEmpty ? shownSearch : nil)
