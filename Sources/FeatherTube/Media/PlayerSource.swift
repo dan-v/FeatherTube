@@ -34,12 +34,13 @@ struct PlayerSource: MediaSource {
         }.value
     }
 
+    /// The answer's challenges weren't solved with this player file, or YouTube no longer takes it.
     private struct Unsolved: Error { let script: PlayerScripts.Current }
 
     private func run(_ ask: MediaAsk, _ engine: MediaEngine) async throws -> MediaAnswer {
         guard engine.challenges.available() else { throw SourceFailure(.video("no_solver")) }
         do { return try await attempt(ask, engine) } catch let unsolved as Unsolved {
-            // The player may have moved on (its n function is what failed): the current one, once. Someone waiting goes on instead.
+            // The player has likely moved on: the current one, once. Someone waiting goes on instead.
             NativePremium.note("net.\(name).solve_failed")
             ask.log.time(prefix + "_solve_failed", 1)
             if ask.urgency.isRaised {
@@ -79,6 +80,8 @@ struct PlayerSource: MediaSource {
         // Not OK at all: said now, rather than as an answer with no details to title.
         if case .miss(let miss) = InnerTubePlayer.parse(answer, videoID: videoID) {
             switch miss {
+            // Said of the player file whose timestamp was sent, not of the video.
+            case .notPlayable(_, let reason?) where reason.contains("needs to be reloaded"): throw Unsolved(script: script)
             case .notPlayable, .botCheck, .paid, .wrongVideo: throw missed(miss, ask)
             default: break   // unsolved and untitled yet
             }
@@ -139,7 +142,7 @@ struct PlayerSource: MediaSource {
             throw SourceFailure(.notReady)
         }
         do { return try await Self.value(until: ask.urgency) { try await engine.challenges.prepared(file) } } catch is WaitedOn { throw SourceFailure(.notReady) } catch {
-            throw SourceFailure(request: error, "script")
+            throw SourceFailure(request: error, error is Solver.Failure ? "solve" : "script")
         }
     }
 

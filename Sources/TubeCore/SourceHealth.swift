@@ -56,7 +56,8 @@ public struct SourceFailure: Error, Equatable, Sendable {
 
 /// Whether a source is worth asking: it's left alone for a while when its answers stop being good.
 public struct SourceHealth: Sendable {
-    private var errors = 0, erroredAt = Date.distantPast
+    /// Errors in a row, the last of them and when it was.
+    private var errors = 0, error: SourceFailure?, erroredAt = Date.distantPast
     /// SABR-only or encrypted answers in a row.
     private var unplayable = 0
     private var off: (failure: SourceFailure, since: Date, until: Date)?
@@ -65,7 +66,7 @@ public struct SourceHealth: Sendable {
     /// Why it isn't asked now; nil when it is. Errors and refused files from before the network last changed (`networkSince`) were as
     /// likely its own.
     public func offReason(now: Date, networkSince: Date = .distantPast) -> String? {
-        turnedOff(now, networkSince) ?? (errors >= 3 && errorsCount(now, networkSince) ? "errors" : nil)
+        turnedOff(now, networkSince) ?? (errors >= 3 && errorsCount(now, networkSince) ? error?.label : nil)
     }
     private func turnedOff(_ now: Date, _ networkSince: Date) -> String? {
         guard let off, now < off.until, off.failure.reason != .forbidden || off.since >= networkSince else { return nil }
@@ -84,7 +85,7 @@ public struct SourceHealth: Sendable {
         case .notReady, .offline: break
         case .timedOut, .broken:
             if !errorsCount(now, networkSince) { errors = 0 }
-            errors += 1; erroredAt = now
+            errors += 1; error = failure; erroredAt = now
         case .signedOut: turnOff(failure, for: 10 * 60, now, networkSince)
         case .sabr, .drm:
             unplayable += 1

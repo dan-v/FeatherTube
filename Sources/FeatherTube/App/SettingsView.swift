@@ -256,16 +256,9 @@ private struct AccountSettings: View {
                     Label { Text(error).textSelection(.enabled) } icon: { Image(systemName: "exclamationmark.circle") }
                         .font(TubeStyle.meta).foregroundStyle(.secondary)
                 }
-                // The one outage that otherwise goes unseen: playback works, just without the account's Premium formats.
-                if session.connected, let since = NativePremium.unreadablePlayerSince {
-                    Label {
-                        Text("YouTube changed its player on \(since.formatted(date: .abbreviated, time: .omitted)). Videos still play, without Premium’s formats, until the app is updated.")
-                            .textSelection(.enabled)
-                    } icon: { Image(systemName: "exclamationmark.triangle") }
-                        .font(TubeStyle.meta).foregroundStyle(.secondary)
-                } else if session.connected, let broken = NativePremium.health.warning(now: Date()) {
-                    // Any other break of the account's path, seen several videos running: said once it's clear, cleared by the next
-                    // video that gets Premium's formats.
+                // The one outage that otherwise goes unseen: playback works, just without the account's Premium formats. Said once it's
+                // clear, several videos running, and cleared by the next one that gets them.
+                if session.connected, let broken = NativePremium.health.warning(now: Date()) {
                     Label {
                         Text("The last \(broken.count) videos played without Premium’s formats since \(broken.since.formatted(date: .abbreviated, time: .shortened)): \(PremiumHealth.describe(broken.reason)). The app keeps asking, and this goes away once a video gets them again.")
                             .textSelection(.enabled)

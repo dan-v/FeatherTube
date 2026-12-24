@@ -16,6 +16,8 @@ private final class FakeMedia: Sendable {
     let refusals = Mutex<Int>(0)
     /// The requests to YouTube that find their connection closed.
     let drops = Mutex<Int>(0)
+    /// The oldest player file it still takes, by its timestamp.
+    let oldest = Mutex<Int>(0)
 
     func give(_ client: String, _ reply: Reply) {
         switch reply {
@@ -36,6 +38,12 @@ private final class FakeMedia: Sendable {
         return name == "TVHTML5" ? (client["deviceMake"] == nil ? "tv_downgraded" : "tv_samsung") : name
     }
 
+    private static func timestamp(_ request: URLRequest) -> Int? {
+        let body = request.httpBody.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        let playback = (body?["playbackContext"] as? [String: Any])?["contentPlaybackContext"] as? [String: Any]
+        return playback?["signatureTimestamp"] as? Int
+    }
+
     var transport: MediaEngine.Transport {
         { [self] request in
             let client = Self.client(request)
@@ -45,6 +53,9 @@ private final class FakeMedia: Sendable {
             if gone.withLock({ $0.contains(client) }) { throw URLError(.notConnectedToInternet) }
             if silent.withLock({ $0.contains(client) }) { throw URLError(.timedOut) }
             if let status = statuses.withLock({ $0[client] }) { return (Data(), status) }
+            if let sent = Self.timestamp(request), sent < oldest.withLock({ $0 }) {
+                return (Data(#"{"playabilityStatus": {"status": "UNPLAYABLE", "reason": "The page needs to be reloaded."}}"#.utf8), 200)
+            }
             guard let data = replies.withLock({ $0[client] }) else { return (Data(), 500) }
             return (data, 200)
         }
@@ -62,11 +73,11 @@ private final class FakeMedia: Sendable {
         .init(version: "e03ac44d", signatureTimestamp: file == .main ? 20802 : 20802001, folder: folder, file: file)
     }
 
-    private func engine(ready: Set<PlayerChallenge.PlayerFile> = [.main, .tcl], networkSince: Date = .distantPast) -> MediaEngine {
+    private func engine(ready: Set<PlayerChallenge.PlayerFile> = [.main, .tcl], renewed: PlayerScripts.Current? = nil, networkSince: Date = .distantPast) -> MediaEngine {
         let log = log, suite = "FeatherTube-engine-tests"
         UserDefaults().removePersistentDomain(forName: suite)
         let challenges = Challenges(
-            available: { true }, ready: { ready.contains($0) ? Self.script($0) : nil }, prepared: { Self.script($0) }, renewed: { _ in nil }, load: { _ in },
+            available: { true }, ready: { ready.contains($0) ? Self.script($0) : nil }, prepared: { Self.script($0) }, renewed: { _ in renewed }, load: { _ in },
             solve: { script, n, sig in
                 log.solvedWith.withLock { $0.append(script.file) }
                 return .init(solutions: .init(n: Dictionary(uniqueKeysWithValues: n.map { ($0, "solved") }), sig: [:]), seconds: 0)
@@ -163,6 +174,20 @@ private final class FakeMedia: Sendable {
         #expect(log.failures.withLock { $0 } == ["drm"], "the first source's reason")
         media.ends.withLock { $0 = 206 }
         #expect(try await resolve(self.ask(signedIn: true), engine).stream.title == "Helper's", "left alone for a while")
+    }
+
+    /// What YouTube says once it has dropped the player file whose timestamp it was sent.
+    @Test func thePageToReloadIsThePlayerFile() async throws {
+        media.oldest.withLock { $0 = 20803 }
+        media.give("tv_samsung", .json(playable("TVHTML5", loggedIn: true)))
+        media.give("tv_downgraded", .json(playable("TVHTML5", loggedIn: true)))
+        media.give("VISIONOS", .json(playable("VISIONOS", n: false, title: "A title")))
+        let newer = PlayerScripts.Current(version: "e03ac44e", signatureTimestamp: 20803, folder: Self.folder)
+        #expect(try await resolve(ask(signedIn: true), engine(renewed: newer)).stream.source == "native_premium")
+        // Without a newer one the app can read, it's this source's trouble, and Settings says so.
+        let engine = engine()
+        for _ in 0..<4 { #expect(try await resolve(ask(signedIn: true), engine).stream.source == "tv_downgraded") }
+        #expect(engine.offReason("native_premium") == "solve" && log.failures.withLock { $0 } == [nil, "solve", "solve", "solve", "solve"])
     }
 
     @Test func aRefusalIsSaidAtOnceAndAPassingOneIsNot() async throws {
@@ -267,7 +292,7 @@ private final class FakeMedia: Sendable {
             #expect(engine.offReason("native_premium") == nil)
             #expect(try await resolve(ask(signedIn: true), engine).stream.source == "tv_downgraded")
         }
-        #expect(engine.offReason("native_premium") == "errors")
+        #expect(engine.offReason("native_premium") == "timed_out")
     }
 
     @Test func whatsAskedAfterASilenceGoesOverAnotherConnection() async throws {

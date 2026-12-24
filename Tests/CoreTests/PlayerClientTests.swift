@@ -63,7 +63,7 @@ import Testing
         for _ in 0..<2 { health.failed(SourceFailure(.broken("error")), now: start) }
         #expect(health.offReason(now: start) == nil)
         health.failed(SourceFailure(.broken("error")), now: start)
-        #expect(health.offReason(now: after(9)) == "errors" && health.offReason(now: after(11)) == nil)
+        #expect(health.offReason(now: after(9)) == "error" && health.offReason(now: after(11)) == nil)
         health.failed(SourceFailure(.broken("error")), now: after(11))
         #expect(health.offReason(now: after(11)) == nil, "counted afresh")
     }
@@ -75,14 +75,14 @@ import Testing
         #expect(SourceFailure(request: URLError(.cannotParseResponse), "script").reason == .broken("script"))
         var silent = SourceHealth()
         for _ in 0..<3 { silent.failed(SourceFailure(.timedOut), now: start) }
-        #expect(silent.offReason(now: start) == "errors")
+        #expect(silent.offReason(now: start) == "timed_out")
     }
 
     /// A bad network's errors aren't the source's: they don't outlive it.
     @Test func errorsAreForgottenWithTheNetworkTheyWereOn() {
         var health = SourceHealth()
         for _ in 0..<3 { health.failed(SourceFailure(.broken("error")), now: start) }
-        #expect(health.offReason(now: after(2), networkSince: after(-5)) == "errors" && health.offReason(now: after(2), networkSince: after(1)) == nil)
+        #expect(health.offReason(now: after(2), networkSince: after(-5)) == "error" && health.offReason(now: after(2), networkSince: after(1)) == nil)
         health.failed(SourceFailure(.broken("error")), now: after(2), networkSince: after(1))
         #expect(health.offReason(now: after(2), networkSince: after(1)) == nil, "counted afresh")
         // Nor are files refused: their addresses are signed for a network. That it's encrypted now is so on any.

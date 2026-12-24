@@ -139,7 +139,7 @@ final class Solver: @unchecked Sendable {
             DispatchQueue.global(qos: .utility).async {
                 continuation.resume(with: Result {
                     try autoreleasepool {
-                        guard let player = try? String(contentsOf: script.script, encoding: .utf8) else { throw Failure(reason: "no script") }
+                        let player = try String(contentsOf: script.script, encoding: .utf8)
                         let (context, jsc) = try load(source)
                         let challenge = PlayerChallenge.selfTestChallenge
                         let output = try call(jsc, in: context, PlayerChallenge.solverRequest(player: player, preprocessed: nil, n: [challenge], sig: []))

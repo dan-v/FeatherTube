@@ -120,6 +120,11 @@ import TubeCore
         #expect(try await solver.solve(script, n: ["x"], sig: [], timeout: 10).seconds == 0.01)
     }
 
+    /// Only what the solver makes of a player says the player is one it can't read.
+    @Test func aFileThatIsntThereIsntThePlayersFault() async {
+        await #expect { try await Solver.preprocess(script, with: "", to: script.preprocessed) } throws: { !($0 is Solver.Failure) }
+    }
+
     @Test func anAnswerInTimeIsTheAnswer() async throws {
         let solver = Solver(testJob: { _, _, _ in Solver.Answer(solutions: .init(), seconds: 0.01) })
         #expect(try await solver.solve(script, n: ["x"], sig: [], timeout: 10).seconds == 0.01 && !solver.stuck)

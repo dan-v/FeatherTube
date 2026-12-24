@@ -30,18 +30,6 @@ enum NativePremium {
         return MediaEngine.shared.refused(source, fromAccount: !stream.withoutAccount && PremiumSession.read() != nil, answered: stream.answeredAt)
     }
 
-    /// YouTube's current player is one this solver can't read: every signed-in start falls back to formats without Premium's.
-    /// Kept until a player is read again, and said in Settings ▸ Account.
-    nonisolated static let unreadableKey = "nativePremiumUnreadablePlayer"
-    nonisolated static func noteUnreadablePlayer(_ version: String) {
-        UserDefaults.standard.set(["version": version, "date": Date()], forKey: unreadableKey)
-    }
-    /// Since when, if it's so now.
-    static var unreadablePlayerSince: Date? {
-        guard let entry = UserDefaults.standard.dictionary(forKey: unreadableKey), let date = entry["date"] as? Date else { return nil }
-        return date
-    }
-
     /// The path's own answers lately (`PremiumHealth`), kept across launches and said in Settings ▸ Account when it's broken.
     static let healthKey = "nativePremiumHealth"
     static var health: PremiumHealth {
