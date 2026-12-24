@@ -3,8 +3,8 @@
     {
       "value": {
         "linear-gradient": [
-          "srgb:1.00000,0.60392,0.38431,1.00000",
-          "srgb:0.90980,0.27843,0.47843,1.00000"
+          "srgb:1.00000,1.00000,1.00000,1.00000",
+          "srgb:0.92549,0.93333,0.94510,1.00000"
         ],
         "orientation": {
           "start": {
@@ -22,8 +22,8 @@
       "appearance": "dark",
       "value": {
         "linear-gradient": [
-          "srgb:0.35294,0.13725,0.21961,1.00000",
-          "srgb:0.16471,0.06275,0.12549,1.00000"
+          "srgb:0.17255,0.17255,0.18039,1.00000",
+          "srgb:0.07843,0.07843,0.08235,1.00000"
         ],
         "orientation": {
           "start": {
@@ -44,33 +44,19 @@
         {
           "glass": true,
           "hidden": false,
-          "image-name": "Feather.svg",
-          "name": "Feather"
-        }
-      ],
-      "name": "Feather",
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.4
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": false,
-        "value": 0.3
-      }
-    },
-    {
-      "layers": [
-        {
-          "glass": true,
-          "hidden": false,
           "image-name": "Play.svg",
           "name": "Play",
           "fill-specializations": [
             {
               "appearance": "dark",
               "value": {
-                "solid": "srgb:1.00000,0.60392,0.43137,1.00000"
+                "solid": "srgb:1.00000,0.20000,0.21961,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:1.00000,1.00000"
               }
             }
           ]
@@ -79,7 +65,7 @@
       "name": "Play",
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.4
+        "opacity": 0.3
       },
       "specular": true,
       "translucency": {
