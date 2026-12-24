@@ -42,27 +42,23 @@ extension YouTubeAccount {
         var payload: [String: Any] = ["browseId": "VLWL"], visited = Set<String>()
         for _ in 0..<30 {
             try PremiumSession.check(epoch)
-            let (entry, next) = try await client.ask("browse", payload, as: .change) { (entryID(of: videoID, in: $0), continuation(in: $0)) }
+            let (entry, page) = try await client.ask("browse", payload, as: .change) { (entryID(of: videoID, in: $0), AccountList.parse($0)) }
             if let entry {
                 try await client.ask("browse/edit_playlist", ["playlistId": "WL", "actions": [["action": "ACTION_REMOVE_VIDEO", "setVideoId": entry]]], as: .change) { _ in }
                 return
             }
-            guard let next, visited.insert(next).inserted else { return }
+            // Listed without an ID of its own, or in a form the reader doesn't know: YouTube refused, and it's still there.
+            guard page.recognized, !page.videos.contains(where: { $0.id == videoID }) else { break }
+            guard let next = page.continuation, visited.insert(next).inserted else { return }
             payload = ["continuation": next]
         }
-        throw AppFailure(message: "Could not locate this item in Watch Later. Refresh the playlist and try again.")
+        throw AppFailure(message: "YouTube didn’t remove this video from Watch Later. Refresh the list and try again.")
     }
 
     nonisolated private static func entryID(of videoID: String, in page: [String: Any]) -> String? {
         JSONTree.first(in: page) { object in
             guard let entry = object["playlistVideoRenderer"] as? [String: Any], entry["videoId"] as? String == videoID else { return nil }
             return entry["setVideoId"] as? String
-        }
-    }
-    nonisolated private static func continuation(in page: [String: Any]) -> String? {
-        JSONTree.first(in: page) { object in
-            let endpoint = (object["continuationItemRenderer"] as? [String: Any])?["continuationEndpoint"] as? [String: Any]
-            return (endpoint?["continuationCommand"] as? [String: Any])?["token"] as? String
         }
     }
 }

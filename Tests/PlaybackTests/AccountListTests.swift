@@ -295,6 +295,15 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// Not finding the entry's ID isn't the same as finding it gone.
+    @Test(arguments: ["without its ID", "in a form nobody can read"]) func aRefusedRemovalOfWhatIsStillThereSaysSo(_ listed: String) async throws {
+        let rows: [JSON] = listed == "without its ID" ? [Self.row(2), Self.card(1)] : [["playlistVideoRenderer": ["id": FeedVideo.sample(1).id]]]
+        let youTube = youTube { path, _ in path == "browse" ? Self.page(rows) : ["status": "STATUS_FAILED"] }
+        await #expect(throws: AppFailure.self) { try await YouTubeAccount.setWatchLater(videoID: FeedVideo.sample(1).id, saved: false) }
+        #expect(youTube.calls.map(\.apiPath) == ["browse/edit_playlist", "browse"])
+        leaveYouTube()
+    }
+
     /// No network, or another account by now: paging the list wouldn't do better, or would do it to theirs.
     @Test func onlyARefusalPagesTheList() async throws {
         let youTube = youTube { _, _ in throw URLError(.notConnectedToInternet) }
