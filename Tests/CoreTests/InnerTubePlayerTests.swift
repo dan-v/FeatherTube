@@ -137,6 +137,15 @@ import TubeCore
         #expect(!otf.formats.contains { $0.itag == 136 } && pick(1080, av1: false, in: otf.formats) == "134+140", "OTF is skipped, as yt-dlp skips it")
     }
 
+    /// Passed over here, and marked as yt-dlp marks it for whoever picks from the reply.
+    @Test func aPictureMuchShorterThanTheVideoIsPassedOver() throws {
+        let cut = try #require(try recorded.withFormats { for index in $0.indices where $0[index]["itag"] as? Int == 136 { $0[index]["approxDurationMs"] = "200000" } }.video())
+        #expect(pick(1080, av1: false, in: cut.formats) == "134+140")
+        let whole = try JSONDecoder().decode([AdaptiveVideoFormat].self, from: line(2)), marked = try JSONDecoder().decode([AdaptiveVideoFormat].self, from: line(2, of: cut))
+        #expect(marked.first { $0.format_id == "136" }?.format_note == "720p, DAMAGED")
+        #expect(VideoQuality.available(in: whole, allowAV1: false) == [720, 360, 144] && VideoQuality.available(in: marked, allowAV1: false) == [360, 144])
+    }
+
     private func withCaptions(_ change: (_ tracks: inout [[String: Any]]) throws -> Void) throws -> InnerTubePlayer.Video {
         let answer = try recorded.with("captions") { captions in
             var renderer = try #require(captions["playerCaptionsTracklistRenderer"] as? [String: Any]), tracks = try #require(renderer["captionTracks"] as? [[String: Any]])

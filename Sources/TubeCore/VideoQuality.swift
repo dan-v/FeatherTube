@@ -9,7 +9,7 @@ public enum VideoQuality {
     /// video's 1920×800 counts as 1080p, as on the website. Empty when unknown.
     public static func available(in formats: [AdaptiveVideoFormat], allowAV1: Bool) -> [Int] {
         let heights = formats.compactMap { format -> Int? in
-            guard format.ext == "mp4", let codec = format.vcodec,
+            guard format.ext == "mp4", !format.isDamaged, let codec = format.vcodec,
                   codec.hasPrefix("avc1") || codec.hasPrefix("av01") && allowAV1 else { return nil }
             guard let width = format.width, let height = format.height else { return format.height }
             return min(width, height)

@@ -329,10 +329,11 @@ public enum InnerTubePlayer {
         let projection = (entry["projectionType"] as? String)?.replacingOccurrences(of: "RECTANGULAR", with: "").lowercased()
         let spatial = (entry["spatialAudioType"] as? String)?.replacingOccurrences(of: "SPATIAL_AUDIO_TYPE_", with: "").lowercased()
         let trackLabel = [display.isEmpty ? nil : display, track["audioIsDefault"] as? Bool == true ? "(default)" : nil].compactMap { $0 }.joined(separator: " ")
-        let note = [trackLabel, label, drc ? "DRC" : "", superResolution ? "AI-upscaled" : "", projection ?? "", spatial ?? ""]
+        let approx = number(entry["approxDurationMs"]).map(Int.init)
+        let damaged = approx.map { Double($0) / 1000 < (duration / 2).rounded(.down) } ?? false
+        let note = [trackLabel, label, drc ? "DRC" : "", superResolution ? "AI-upscaled" : "", projection ?? "", spatial ?? "", damaged ? "DAMAGED" : ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
         let fps = number(entry["fps"]).flatMap { $0 > 1 ? $0.rounded(.down) : nil }
-        let approx = number(entry["approxDurationMs"]).map(Int.init)
         let bitrate = number(entry["averageBitrate"]) ?? number(entry["bitrate"])
         return Format(itag: itag, url: url, formatID: "\(itag)" + (drc ? "-drc" : superResolution ? "-sr" : ""), ext: ext,
                       vcodec: parsed.vcodec, acodec: parsed.acodec,
@@ -344,7 +345,7 @@ public enum InnerTubePlayer {
                       language: language, languagePreference: preference, formatNote: note,
                       channels: number(entry["audioChannels"]).map(Int.init), quality: rank,
                       loudness: parsed.acodec == "none" ? nil : number(entry["loudnessDb"]) ?? loudness,
-                      damaged: approx.map { Double($0) / 1000 < (duration / 2).rounded(.down) } ?? false)
+                      damaged: damaged)
     }
 
     /// yt-dlp's `parse_codecs`, for the codecs YouTube lists: the first video and first audio codec, and HDR from the codec string.

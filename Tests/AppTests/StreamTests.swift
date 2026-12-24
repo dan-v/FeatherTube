@@ -68,6 +68,18 @@ import TubeCore
         #expect(later.selecting(height: 720, av1: false, audioID: "es")?.requested_formats?.last?.format_id == "140-1")
     }
 
+    /// Another quality or dub picks from what's listed: a picture that ends partway is there for want of a whole one, and only then.
+    @Test func aPictureCutShortIsTheLastChosen() throws {
+        func chosen(_ notes: String...) throws -> Int? {
+            let pictures = zip([1080, 720], notes).map { height, note in
+                #"{"url":"https://example.invalid/\#(height)","ext":"mp4","vcodec":"avc1.4d401f","acodec":"none","width":\#(height * 16 / 9),"height":\#(height),"format_note":"\#(note)"}"#
+            }
+            return try stream(#"{"title":"","requested_formats":[{"url":"https://example.invalid/sound","vcodec":"none","acodec":"mp4a.40.2"}]}"#,
+                              formats: "[" + pictures.joined(separator: ",") + "]").selecting(height: 1080, av1: false, audioID: nil)?.height
+        }
+        #expect(try chosen("1080p", "720p") == 1080 && chosen("1080p, DAMAGED", "720p") == 720 && chosen("1080p, DAMAGED", "720p, DAMAGED") == 1080)
+    }
+
     /// An address that has run out can only be refused, so its stream is as good as unknown.
     @Test func aStreamPastItsTimeIsntHandedOut() {
         let cache = StreamCache(networkSince: { .distantPast }), now = Date()

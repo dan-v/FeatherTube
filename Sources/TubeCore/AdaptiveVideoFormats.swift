@@ -47,12 +47,15 @@ public struct AdaptiveVideoFormat: Decodable, Sendable {
 
     /// An AI-upscaled copy (`Upscales`): this app's label, and the helper's, whose format IDs don't say.
     var isUpscaled: Bool { format_id?.hasSuffix("-sr") == true || format_note?.contains("AI-upscaled") == true }
+    /// It ends long before the video does. The helper's label, and this app's.
+    var isDamaged: Bool { format_note?.contains("DAMAGED") == true }
     /// The smaller side: 1080 for a portrait 1080p too.
     var size: Int { min(width ?? 0, height ?? 0) }
 
-    /// Without the upscales an original makes pointless.
+    /// Without the upscales an original makes pointless, and without the damaged ones unless they all are.
     public static func originals(in formats: [Self], wanted: Int) -> [Self] {
-        Upscales.dropped(from: formats, wanted: wanted, size: \.size, upscaled: \.isUpscaled)
+        let whole = formats.filter { !$0.isDamaged }
+        return Upscales.dropped(from: whole.isEmpty ? formats : whole, wanted: wanted, size: \.size, upscaled: \.isUpscaled)
     }
 
     /// The one track to play among versions of the same audio. Their bitrates differ by chance (`140-drc` is sometimes the larger by 0.004),
