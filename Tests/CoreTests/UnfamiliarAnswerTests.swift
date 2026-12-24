@@ -77,6 +77,18 @@ import Testing
         #expect(SubscriptionList.parse(subscribed).channels.count == 1)
     }
 
+    /// Most channels never stream. Asked for their Live tab, YouTube sends their Home.
+    @Test func aChannelsHomeIsNotTheTabAskedFor() throws {
+        func recorded(_ name: String) throws -> JSON { try #require(JSONSerialization.jsonObject(with: Fixtures.load(name)) as? JSON) }
+        let live = "EgdzdHJlYW1z8gYECgJ6AA==", playlists = "EglwbGF5bGlzdHPyBgQKAkIA"
+        let home: JSON = ["contents": ["twoColumnBrowseResultsRenderer": ["tabs": [
+            ["tabRenderer": ["selected": true, "endpoint": ["browseEndpoint": ["params": "EghmZWF0dXJlZPIGBAoCMgA%3D"]]]], ["tabRenderer": JSON()]]]]]
+        #expect(ChannelPage.lacks(live, home) && ChannelPage.lacks(playlists, home))
+        #expect(try !ChannelPage.lacks(live, recorded("channel-live.json")) && !ChannelPage.lacks(playlists, recorded("channel-playlists.json")))
+        #expect(try ChannelPage.lacks(live, recorded("channel-videos.json")))
+        #expect(!ChannelPage.lacks(live, [:]), "not if the page doesn't say")
+    }
+
     @Test func channelsNobodyCanReadAreNotUnsubscribed() {
         #expect(!SubscriptionList.parse(page([["channelRenderer": ["id": "UC0000000000000000000001"]]])).recognized)
         #expect(SubscriptionList.parse(page([])).recognized)

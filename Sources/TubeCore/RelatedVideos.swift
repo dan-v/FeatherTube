@@ -59,6 +59,15 @@ public enum ChannelPage {
         let avatar = ((Lockups.path(metadata ?? [:], "avatar", "thumbnails") as? [[String: Any]])?.last?["url"] as? String).flatMap(URL.init(string:))
         return (title, avatar, BrowseFeed.parse(response, now: now).videos)
     }
+
+    /// Whether the channel lacks the tab that `params` asks for: YouTube sends its Home instead, whose videos aren't that tab's. The
+    /// parameter starts with the tab's name, and so does the one the page gives for the tab it shows.
+    public static func lacks(_ params: String, _ response: [String: Any]) -> Bool {
+        let tabs = Lockups.path(response, "contents", "twoColumnBrowseResultsRenderer", "tabs") as? [[String: Any]] ?? []
+        let shown = tabs.first { Lockups.path($0, "tabRenderer", "selected") as? Bool == true }
+        let its = shown.flatMap { Lockups.path($0, "tabRenderer", "endpoint", "browseEndpoint", "params") as? String }
+        return its.map { !$0.hasPrefix(params.prefix(8)) } ?? false
+    }
 }
 
 /// Playlist pages (Watch Later) and account history share the search reader's row handling.

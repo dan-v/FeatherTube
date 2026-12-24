@@ -32,10 +32,12 @@ enum PublicChannel {
         try await list(.playlists, of: channel) { let page = PlaylistList.parse($0); return (page.playlists, page.recognized) }
     }
 
+    /// What a tab lists: nothing when the channel doesn't have it.
     private static func list<Entry: Sendable>(_ tab: Tab, of channel: Channel, read: @escaping @Sendable ([String: Any]) -> (entries: [Entry], recognized: Bool)) async throws -> [Entry] {
         let data = try await browse(channel, tab)
         return try await Task.detached(priority: .userInitiated) { () throws -> [Entry] in
             let response = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            if ChannelPage.lacks(tab.rawValue, response) { return [] }
             let page = read(response)
             guard page.recognized else { throw unfamiliar }
             return page.entries

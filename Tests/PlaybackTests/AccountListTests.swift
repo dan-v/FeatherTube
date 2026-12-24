@@ -151,6 +151,25 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// Asked for a tab it doesn't have, YouTube sends a channel's Home, whose videos were never streams.
+    @Test func aTabTheChannelLacksIsEmpty() async throws {
+        let network = PublicChannel.transport, youTube = FakeTransport(), channel = Channel.sample(1)
+        PublicChannel.transport = youTube
+        defer { PublicChannel.transport = network }
+        func tab(_ params: String, _ row: JSON) -> JSON {
+            ["contents": ["twoColumnBrowseResultsRenderer": ["tabs": [["tabRenderer": [
+                "selected": true, "endpoint": ["browseEndpoint": ["params": params]], "content": ["richGridRenderer": ["contents": [["richItemRenderer": ["content": row]]]]]]]]]]]
+        }
+        youTube.answer = { _, body in tab(try #require(body["params"] as? String), Self.card(1)) }
+        #expect(try await PublicChannel.streams(for: channel).map(\.id) == [FeedVideo.sample(1).id])
+        youTube.answer = { _, _ in tab("EghmZWF0dXJlZPIGBAoCMgA%3D", Self.card(1)) }
+        #expect(try await PublicChannel.streams(for: channel).isEmpty)
+        #expect(try await PublicChannel.playlists(for: channel).isEmpty)
+        youTube.answer = { _, body in tab(try #require(body["params"] as? String), ["lockupViewModel": ["contentId": FeedVideo.sample(1).id]]) }
+        await #expect(throws: AppFailure.self) { try await PublicChannel.streams(for: channel) }
+        await #expect(throws: AppFailure.self) { try await PublicChannel.playlists(for: channel) }
+    }
+
     /// The next page would be asked for as the account signed in meanwhile, and its channels added to this one's.
     @Test func aListEndsWithItsSession() async throws {
         let page = Self.page((1...4_000).map(Self.subscription), next: "next")
