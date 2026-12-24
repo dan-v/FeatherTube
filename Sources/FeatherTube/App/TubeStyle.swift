@@ -74,7 +74,6 @@ enum Motion {
     /// `snappy`'s fade would still slide it.
     static var move: Animation? { reduced ? nil : spring }
     private static let spring = Animation.spring(response: 0.32, dampingFraction: 1)
-    static var scroll: Animation? { move }
     /// Hover and press: quick enough to feel attached to the pointer.
     static var hover: Animation { reduced ? fast : .spring(response: 0.22, dampingFraction: 1) }
     /// Overlays, controls and whole pages coming and going.

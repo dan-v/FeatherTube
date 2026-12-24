@@ -36,7 +36,7 @@ struct QueuePanel: View {
                 // "Play Next" elsewhere puts a video first; this starts the first one now.
                 if let next = library.nextVideo {
                     Button("Play") { play(next) }.primaryButton()
-                        .help("Play the first video")
+                        .help("Play Up Next")
                 }
             }.padding(.horizontal, Space.panel).frame(height: 44)
             TubeStyle.line.frame(height: 1)

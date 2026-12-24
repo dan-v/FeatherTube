@@ -49,7 +49,7 @@ struct ChannelsView: View {
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, -Space.s8)
                 // Chosen again in the sidebar, or with its key: back to the top, as the feeds do.
-                .onChange(of: app.navigator.topRequest) { _, _ in withAnimation(Motion.scroll) { reader.scrollTo("channels-top", anchor: .top) } }
+                .onChange(of: app.navigator.topRequest) { _, _ in withAnimation(Motion.move) { reader.scrollTo("channels-top", anchor: .top) } }
                 }
             }
         }

@@ -129,7 +129,7 @@ private struct FeedPageView: View {
                 FeedScreen.lastWidth = measured
                 if measured != width { width = measured }
             }
-            .onChange(of: app.navigator.topRequest) { _, _ in withAnimation(Motion.scroll) { reader.scrollTo("feed-top", anchor: .top) } }
+            .onChange(of: app.navigator.topRequest) { _, _ in withAnimation(Motion.move) { reader.scrollTo("feed-top", anchor: .top) } }
         }
         .overlay(alignment: .top) { if !selecting { updatesPill } }
         .overlay(alignment: .bottom) {
