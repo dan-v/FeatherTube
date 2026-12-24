@@ -96,6 +96,39 @@ import TubeCore
         #expect(cancelled == true)
     }
 
+    /// To be played once more: another stream of what's playing isn't that.
+    @Test func whatPlaysCanBePutInUpNext() async {
+        let setup = Setup([first, second]), model = setup.model!
+        model.openVideo(first)
+        await setup.playing(first)
+        await until({ setup.library.queue.map(\.id) == [second.id] })
+        setup.library.enqueue(first)
+        let item = model.player.currentItem
+        model.setAudioOnly(true)
+        await until({ model.player.currentItem !== item })
+        await setup.playing(first)
+        #expect(setup.library.queue.map(\.id) == [second.id, first.id])
+        model.stop()
+    }
+
+    /// Its first stream fails on the way in. Another is asked for without a word, and that's it playing.
+    @Test func whatIsRecoveredOnTheWayInLeavesUpNext() async {
+        let library = PlaybackLibrary.empty()
+        var asked = 0
+        let model = PlayerModel.quiet(library: library) { _ in
+            asked += 1
+            var stream = FeatherTube.Stream.minute()
+            if asked == 1 { stream.url = TestMedia.folder.appending(path: "gone.m4a") }
+            return stream
+        }
+        library.enqueue(first); library.enqueue(second)
+        model.openVideo(first)
+        await until({ model.phase == .playing }, "it plays")
+        await until({ library.queue.map(\.id) == [second.id] })
+        #expect(asked == 2)
+        model.stop()
+    }
+
     @Test(arguments: [true, false]) func pausedOrToldToStopThereItStays(paused: Bool) async {
         let answer = Answer<Void>(), setup = Setup([second, third], refusing: second, after: answer), model = setup.model!
         if !paused { model.stopAfterQueuedID = second.id }

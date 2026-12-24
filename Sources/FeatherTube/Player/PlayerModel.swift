@@ -986,7 +986,7 @@ final class PlayerModel {
         removeItemObservers()
         watchReports.itemChanging(to: currentURL?.isFileURL == true ? nil : currentVideo?.id, duration: currentVideo?.duration,
                                   continuing: continuingSession, position: player.currentTime().seconds)
-        if !continuingSession { library?.beginWatchSession(videoID: currentVideo?.id) }
+        if !continuingSession { library?.beginWatchSession(videoID: currentVideo?.id); leavingUpNext = currentVideo?.id }
         change { $0.itemInstalled(continuing: continuingSession) }
         startup.installed(item)
         // With a tenth of the bytes, audio can buffer further ahead and leave the network alone for longer.
@@ -994,10 +994,7 @@ final class PlayerModel {
         // Play the creator's stereo mix as-is, like the website: AVPlayer otherwise spatializes stereo for AirPods
         // and other headphones (a virtual room with head tracking), which sounds roomy and moves with your head.
         item.allowedAudioSpatializationFormats = []
-        let queuedVideoID = currentVideo?.id
-        itemObservers = PlayerItemObservers(item: item, player: player) { [weak self] event, item in
-            self?.itemEvent(event, item, queuedVideoID: queuedVideoID)
-        }
+        itemObservers = PlayerItemObservers(item: item, player: player) { [weak self] event, item in self?.itemEvent(event, item) }
         let previousResources = mediaResources
         mediaResources = resources
         startupProbe.follow(item)
@@ -1073,17 +1070,17 @@ final class PlayerModel {
         carried = nil
     }
 
-    /// What the installed item says, while it's still the player's (`PlayerItemObservers` drops the rest). `queuedVideoID` is
-    /// the video it was installed for, which Up Next confirms once it's ready.
-    private func itemEvent(_ event: PlayerItemObservers.Event, _ item: AVPlayerItem, queuedVideoID: String?) {
+    /// The video that went in, until an item of it is ready: only then does it leave Up Next. Put there again while it plays, it stays.
+    @ObservationIgnored private var leavingUpNext: String?
+
+    /// What the installed item says, while it's still the player's (`PlayerItemObservers` drops the rest).
+    private func itemEvent(_ event: PlayerItemObservers.Event, _ item: AVPlayerItem) {
         switch event {
         case .status:
             if item.status == .failed { failCurrent(item.error?.localizedDescription ?? "The stream could not be played.", underlying: item.error) }
             else {
                 if item.status == .readyToPlay { goToAwaitedMoment(item); watchTimes(of: item); scheduleBufferWidening(for: item); noteNoVideoSurface() }
-                if item.status == .readyToPlay, let queuedVideoID {
-                    library?.confirmQueuedPlayback(id: queuedVideoID)
-                }
+                if item.status == .readyToPlay, let id = leavingUpNext { leavingUpNext = nil; library?.confirmQueuedPlayback(id: id) }
                 publish()
             }
         case .presentationSize(let size):
