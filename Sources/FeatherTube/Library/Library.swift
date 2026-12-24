@@ -695,7 +695,7 @@ final class Library {
     var changingWatchLater: Set<String> { watchLater.changing }
     func isInWatchLater(_ id: String) -> Bool { watchLater.contains(id) }
     func wantsInWatchLater(_ id: String) -> Bool { watchLater.wants(id) }
-    func setWatchLater(video: FeedVideo, saved: Bool) { watchLater.set(video, saved: saved) }
+    @discardableResult func setWatchLater(video: FeedVideo, saved: Bool) -> WatchLater.Change { watchLater.set(video, saved: saved) }
 
     private func heard(_ event: WatchLater.Event) {
         switch event {

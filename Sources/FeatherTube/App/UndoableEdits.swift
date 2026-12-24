@@ -92,12 +92,12 @@ import TubeCore
     // MARK: The account's lists
 
     /// ⌘Z does the opposite even before YouTube has answered (the account's write is followed by another), and only in the account it
-    /// was made in. A video still listed is one YouTube didn't remove: there's nothing to put back.
+    /// was made in. A change that came to nothing has nothing to undo. The list can't say which: it holds only what's been loaded.
     func setWatchLater(_ video: FeedVideo, saved: Bool, name: String? = nil) {
         let account = PremiumSession.generation, name = name ?? (saved ? "Save to Watch Later" : "Remove from Watch Later")
-        library.setWatchLater(video: video, saved: saved)
+        let change = library.setWatchLater(video: video, saved: saved)
         made(name) {
-            guard PremiumSession.generation == account, saved || !$0.library.wantsInWatchLater(video.id) else { return }
+            guard PremiumSession.generation == account, !change.failed else { return }
             $0.setWatchLater(video, saved: !saved, name: name)
         }
     }

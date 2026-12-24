@@ -18,6 +18,13 @@ import TubeCore
         await until({ library.changingWatchLater.isEmpty })
     }
 
+    /// YouTube refuses what was just asked of Watch Later.
+    func refused() async {
+        await until({ account.watchLaterWrites.isWaiting })
+        account.watchLaterWrites.fail()
+        await until({ library.changingWatchLater.isEmpty })
+    }
+
     // MARK: Watch Later
 
     /// W on a card.
@@ -75,11 +82,37 @@ import TubeCore
     @Test func aRemovalYouTubeRefusedLeavesNothingToPutBack() async {
         library.page("watchLater").videos = [video]
         step { finish() }
-        await until({ account.watchLaterWrites.isWaiting })
-        account.watchLaterWrites.fail()
-        await until({ library.changingWatchLater.isEmpty })
+        await refused()
         undo.undo()
         #expect(library.changingWatchLater.isEmpty && account.writes.count == 1)
+    }
+
+    /// Saved long ago, below what's loaded, and the save that failed added nothing: taking it back would remove what was there before.
+    @Test func aSaveYouTubeRefusedIsntTakenBack() async {
+        step { app.triage(video, .watchLater) }
+        await refused()
+        undo.undo()
+        #expect(library.changingWatchLater.isEmpty && account.writes.map(\.added) == [true] && !undo.canRedo)
+    }
+
+    /// ⌘Z before YouTube answered waits for the answer, and goes with the change it was to take back. So does what it would redo.
+    @Test func whatWaitedForARefusedSaveIsDroppedWithIt() async {
+        step { app.triage(video, .watchLater) }
+        undo.undo()
+        await refused()
+        undo.redo()
+        #expect(library.changingWatchLater.isEmpty && account.writes.map(\.added) == [true])
+    }
+
+    /// Removed, then ⌘Z, and by then the list was full.
+    @Test func aVideoThatCouldntBePutBackIsntRemovedAgain() async {
+        library.page("watchLater").videos = [video]
+        step { app.triage(video, .watchLater) }
+        await taken()
+        undo.undo()
+        await refused()
+        undo.redo()
+        #expect(library.changingWatchLater.isEmpty && account.writes.map(\.added) == [false, true])
     }
 
     // MARK: Subscriptions
