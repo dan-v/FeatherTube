@@ -1,0 +1,332 @@
+#!/bin/zsh
+# Everything this project does from a shell:
+#   scripts/yt setup                  yt-dlp and Deno into .tools, checked; run again to update them
+#   scripts/yt build [ARGS]           swift build, with a toolchain that can (toolchain.sh)
+#   scripts/yt test [ARGS]            swift test: seconds, headless, no network or account
+#   scripts/yt test playback          the tests that play real video, over a connection they slow and cut: half a minute
+#   scripts/yt check                  all of it, before a commit: those tests, warnings, benchmarks and the shipping binary
+#   scripts/yt check warnings|shipping
+#   scripts/yt dev build|start|c|stop      a private copy of the app, in the background
+#   scripts/yt app [back]             the app itself, into dist/ and over the installed one; back, the build before it again
+#   scripts/yt bench [NAME] [ARGS]    core (the default), start, feel, app, motion, scroll, redraws, seek, resolve or players
+#   scripts/yt starts [ARGS]          how real clicks were served, from the startup log
+#   scripts/yt fixtures [--check]     record YouTube's answers again; --check only says which parsers no longer read them
+set -eu
+setopt pipefail null_glob
+root=${0:A:h:h} self=${0:A}
+cd "$root"
+source scripts/toolchain.sh || exit 1
+command=${1:-help}; (( $# )) && shift
+
+# MARK: check
+
+logs=.build/check-logs failed=0
+# part NAME COMMAND...: one line on how it went, and what it said if it failed. Each command is a process of its own, so its exit
+# status is the whole verdict: `set -e` is off inside anything called from an `if`.
+part() {
+  local name=$1 began=$SECONDS; shift
+  local log="$logs/${name// /-}.log"
+  if "$@" >"$log" 2>&1; then
+    printf "ok    %4ds  %s\n" $(( SECONDS - began )) "$name"
+  else
+    local rc=$?
+    # Without its colours, and errors before the warnings that can bury them.
+    local said=$(sed $'s/\e\\[[0-9;]*m//g' "$log")
+    local why=$(print -r -- "$said" | grep -E "✘|^↳  |error:|Fatal error|Over budget" | grep -v "^error: SwiftCompile" | head -20)
+    [[ -n $why ]] || why=$(print -r -- "$said" | grep "warning:" | head -20)
+    print -r -- "$(printf "FAIL  %4ds  %s (exit %d)" $(( SECONDS - began )) "$name" $rc)
+$(print -r -- "${why:-$(tail -15 "$log")}" | sed 's/^/      /')
+      All of it: $log"
+    return 1
+  fi
+}
+
+check_all() {
+  mkdir -p $logs
+  # The builds use every core, so one after another; what's left takes a core or two each.
+  part "Build" swift build --build-tests || exit 1
+  part "Release build" swift build -c release --product FeatherTube || exit 1
+  part "Benchmarks build" build_bench || exit 1
+  local pid pids=()
+  part "Tests" run_tests all --skip-build --ignore-lock & pids+=$!
+  FEATHERTUBE_REAL_PLAYBACK=1 part "Real playback" run_tests RealPlaybackTests --skip-build --ignore-lock & pids+=$!
+  part "Warnings" "$self" check warnings & pids+=$!
+  part "Benchmarks" core_bench & pids+=$!
+  part "Shipping binary" "$self" check shipping & pids+=$!
+  for pid in $pids; do wait $pid || failed=1; done
+  switched_off
+  (( ! failed )) || { print "Something failed."; exit 1; }
+  print "All checks passed."
+}
+
+# all|SUITE [ARGS]: `swift test`, which is content to run nothing: a filter whose suite was renamed, or a target that's gone, passes.
+# So the suite, or a run for every target, has to be there in what it said.
+run_tests() {
+  local wanted=$1 said rc=0 targets=(Tests/*Tests(/)) ran; shift
+  [[ $wanted == all ]] || set -- "$@" --filter $wanted
+  said=$(swift test "$@" 2>&1) || rc=$?
+  print -r -- "$said"
+  (( ! rc )) || return $rc
+  if [[ $wanted == all ]]; then
+    ran=$(print -r -- "$said" | grep -cE "Test run with [1-9][0-9]* tests?" || true)
+    (( ran == $#targets )) || { print "error: $ran of $#targets test targets ran anything"; return 1; }
+  else
+    print -r -- "$said" | grep "Suite $wanted passed" >/dev/null || { print "error: $wanted ran nothing"; return 1; }
+  fi
+}
+
+# The tests neither run ran. Not a failure (one needs a recording YouTube rarely gives), but it's said.
+switched_off() {
+  local of='Test ([^ ]+)\(.*\)' off
+  local logs=($logs/{Tests,Real-playback}.log)
+  off=$(comm -23 <(sed -nE "s/^.*$of skipped\.$/\1/p" $logs | sort -u) <(sed -nE "s/^.*$of passed after.*/\1/p" $logs | sort -u))
+  [[ -z $off ]] || print "off          ${(j:, :)${(f)off}}"
+}
+
+# No compiler warnings, in the harness and the tests either. A type-check of everything, because a build only says what it warned of
+# in the files it recompiled. Remembered per source state.
+check_warnings() {
+  local cache=.build/warnings-$(cat {Sources,Tests}/**/*.swift "$self" | shasum | cut -d' ' -f1) part flags files
+  # For the macOS the package targets, as a build compiles it: for this Mac's own, every API a newer SDK retires would count.
+  local swiftc=(swiftc -typecheck -wmo -swift-version 6 -target $(uname -m)-apple-macos27.0 -DDEBUG)
+  local developer=${DEVELOPER_DIR:-$(xcode-select -p)}
+  local testing=(-F $developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -plugin-path $developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing)
+  if [[ ! -e $cache ]]; then
+    rm -f .build/warnings-*
+    # The modules each one imports are the last build's.
+    for part in Sources/TubeCore Sources/FeatherTube Tests/*(/); do
+      files=($part/**/*.swift(N)); (( $#files )) || continue
+      flags=(-I .build/debug)
+      [[ $part != Sources/FeatherTube ]] || flags+=(-DDEV_HARNESS)
+      [[ -e $part/main.swift ]] || flags+=(-parse-as-library)
+      [[ $part != Tests/*(Tests|TestSupport) ]] || flags+=($testing)
+      $swiftc $flags -module-name ${part:t} $files 2>&1 | tee -a $cache.new
+    done
+    { grep -E "^[^ ]+:[0-9]+:[0-9]+: warning:" $cache.new || true } | sort -u >$cache
+    rm $cache.new
+  fi
+  cat $cache
+  [[ ! -s $cache ]] || { print "$(wc -l <$cache | tr -d ' ') compiler warnings"; exit 1; }
+  print "No compiler warnings"
+}
+
+# The release binary has no development harness and is stamped with this SDK.
+check_shipping() {
+  local binary=.build/release/FeatherTube listing code found stamp sdk
+  # Symbols catch the code. One that must exist guards against passing on a stripped binary.
+  listing=$(nm $binary)
+  [[ $listing == *AppModel* ]] || { print "No symbols to read in $binary."; exit 1; }
+  found=$(print -r -- "$listing" | grep -E 'DevHarness|WindowBurst|FrameWatch|ScrollBenchmark|devSetPageError' || true)
+  [[ -z $found ]] || { print -r -- "${found[1,400]}"; print "Harness symbols in the release binary."; exit 1; }
+  # And this catches flags: Swift keeps strings of 15 bytes or fewer ("--dev-fifo=") as immediates in instructions, where `strings`
+  # can't see them. "--dev-" on arm64: mov #0x2d2d ("--"), movk #0x6564 ("de"), movk #0x2d76 ("v-"). Through a file: a reader that
+  # stops early would kill otool, and this has to fail for that rather than read it as no match.
+  code=.build/shipping-code.txt
+  otool -tv $binary >$code
+  found=$(grep -A3 -E 'mov.*#0x2d2d$' $code | grep -E 'movk.*#0x2d76, lsl #32' || true)
+  rm $code
+  [[ -z $found ]] || { print "A --dev- flag is compiled into the release binary."; exit 1; }
+  # macOS draws an app in the look of the SDK it says it was built with, and the build system has written the wrong one before
+  # (swift-driver#2240): at 14.0 the toolbar and search field were macOS 14's for nine days before anyone noticed.
+  stamp=$(xcrun vtool -show-build $binary | awk '$1 == "sdk" { print int($2) }')
+  sdk=$(xcrun --show-sdk-version | cut -d. -f1)
+  (( stamp == sdk )) || { print "The binary says it was built with the macOS $stamp SDK, not $sdk: it would be drawn in that system's look."; exit 1; }
+  print "macOS $stamp SDK, no harness symbols or --dev- flags"
+}
+
+# MARK: apps
+
+# The icon in every size and appearance (Assets.car), and an .icns for what still reads one.
+bundle_icon() {
+  xcrun actool Resources/AppIcon.icon --compile "$1/Contents/Resources" --app-icon AppIcon --platform macosx --target-device mac \
+    --minimum-deployment-target 27.0 --output-partial-info-plist .build/icon.plist --output-format human-readable-text >.build/icon.log ||
+    { cat .build/icon.log; exit 1; }
+}
+
+# into BUNDLE: the helper's files. It gets the session's cookies, so only the tools setup verified, unchanged since.
+bundle_tools() {
+  local resources="$1/Contents/Resources"
+  # Again after a setup: an old helper beside new checksums would read as a tampered solver.
+  if ! cmp -s .tools/versions.json "$resources/versions.json"; then
+    rm -rf "$resources/Resolver"
+    cp -R .tools/resolver "$resources/Resolver"
+    cp .tools/deno .tools/versions.json "$resources/"
+  fi
+  rm -rf "$resources/HelperPlugins"
+  cp -R Resources/HelperPlugins "$resources/HelperPlugins"
+}
+
+# Each checkout has its own app, pipe, data folder and bundle ID, so several can run at once without sharing preferences or saved
+# window frames. After removing a checkout: defaults delete personal.FeatherTube.dev.HASH (the ID is in its Info.plist).
+# Data is .build/dev-home, copied from DEV_HOME_SEED if there's none. It may hold a real session: never write to an account with it.
+dev() {
+  local pipe="$root/.build/dev/fifo" app="$root/.build/FeatherTube Dev.app" action=${1:-} config line
+  (( $# )) && shift
+  mkdir -p .build/dev
+  case $action in
+    build)   # [debug|release]
+      config=${1:-release}
+      swift build -c $config -Xswiftc -DDEV_HARNESS --product FeatherTube 2>&1 | { grep -E "error|Build complete|Build of product" || true } | head -40
+      mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+      cp .build/$config/FeatherTube "$app/Contents/MacOS/FeatherTube"
+      bundle_icon "$app"
+      bundle_tools "$app"
+      cat >"$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>FeatherTube</string><key>CFBundleName</key><string>FeatherTube Dev</string>
+<key>CFBundleIdentifier</key><string>personal.FeatherTube.dev.$(print -r -- "$root" | shasum | cut -c1-10)</string>
+<key>CFBundleIconFile</key><string>AppIcon</string><key>CFBundleIconName</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>LSMinimumSystemVersion</key><string>27.0</string><key>NSHighResolutionCapable</key><true/></dict></plist>
+PLIST
+      codesign --force --deep --sign - "$app" 2>&1 | { grep -v replacing || true } ;;
+    start)   # [app arguments]
+      pkill -f "$app/Contents/MacOS" || true; sleep 0.4
+      rm -f $pipe.out
+      [[ -d .build/dev-home || -z ${DEV_HOME_SEED:-} ]] || cp -R "$DEV_HOME_SEED" .build/dev-home
+      open -g -n "$app" --args --stay-in-background --dev-fifo=$pipe --dev-home="$root/.build/dev-home" --layout-size=1440x900 --muted "$@"
+      sleep 3 ;;
+    c)       # "command"...: to its harness (DevHarness.swift lists them), and the replies
+      # Writing to the pipe blocks forever with no reader, so a crashed app has to fail here.
+      pgrep -f "$app/Contents/MacOS" >/dev/null || { print "The dev app isn't running."; exit 1; }
+      for line in "$@"; do print -r -- "$line" >$pipe; sleep 0.5; done
+      tail -n $# $pipe.out | cut -c1-900 ;;
+    stop) pkill -f "$app/Contents/MacOS" ;;
+    *) print -u2 "scripts/yt dev build [debug|release] | start [APP ARGS] | c \"COMMAND\"... | stop"; exit 2 ;;
+  esac
+}
+
+# FEATHERTUBE_BUILD_APP_PATH builds a bundle somewhere else, and leaves the installed app and what opens links alone.
+app() {
+  local elsewhere=${FEATHERTUBE_BUILD_APP_PATH:-} installed="/Applications/FeatherTube.app" identity=${FEATHERTUBE_CODESIGN_IDENTITY:-}
+  local bundle=${elsewhere:-$root/dist/FeatherTube.app}
+  local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  # Builds before this one, newest last, without `.app` so nothing opens or finds them.
+  local earlier="$bundle:h/Earlier builds" kept
+  kept=("$earlier"/*(N/on))
+  if [[ ${1:-} == back ]]; then
+    (( $#kept )) || { print -u2 "There's no earlier build in $earlier."; exit 1; }
+    rm -rf "$bundle"
+    mv "$kept[-1]" "$bundle"
+    codesign --verify --deep --strict "$bundle"
+    print "Back to the build of $kept[-1]:t"
+    install_app
+    return
+  fi
+  python3 -I scripts/tools.py verify
+  swift build -c release --product FeatherTube
+  if [[ -d $bundle ]]; then
+    $lsregister -u "$bundle" || true
+    mkdir -p "$earlier"
+    mv "$bundle" "$earlier/$(stat -f %Sm -t '%Y-%m-%d %H.%M.%S' "$bundle/Contents/MacOS/FeatherTube")"
+    kept=("$earlier"/*(N/on))
+    (( $#kept <= 3 )) || rm -rf "${(@)kept[1,-4]}"
+  fi
+  mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+  cp .build/release/FeatherTube "$bundle/Contents/MacOS/FeatherTube"
+  cp Resources/Info.plist "$bundle/Contents/Info.plist"
+  bundle_icon "$bundle"
+  bundle_tools "$bundle"
+  # The first Apple Development or Developer ID identity in the keychain, unless one is named.
+  [[ -n $identity ]] || identity=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"(Apple Development|Developer ID Application): / {print $2; exit}')
+  codesign --force --deep --sign "${identity:--}" "$bundle"
+  codesign --verify --deep --strict "$bundle"
+  print "Built $bundle"
+  install_app
+}
+
+# The rest of `app`, and of `app back`: puts the bundle where it's used.
+install_app() {
+  [[ -z $elsewhere ]] || return 0
+  # Rebuilding in place leaves the Dock and Finder showing a cached (often blank) icon; registering it again doesn't.
+  touch "$bundle"
+  $lsregister -f "$bundle"
+  # Once it's installed, keep that copy current and the only one links can open.
+  [[ -d $installed ]] || return 0
+  rm -rf "$installed"
+  ditto "$bundle" "$installed"
+  $lsregister -f "$installed"
+  $lsregister -u "$bundle" || true
+  print "Updated $installed"
+}
+
+# MARK: the rest
+
+# Optimised like the app, but able to reach inside it, as the tests are. Apart, or each kind of build would undo the other's.
+bench=.build/bench/release/bench
+# Swift seeds its hashing afresh in every process, and a set in another order is other work: the budgets need the same one each time.
+core_bench() { SWIFT_DETERMINISTIC_HASHING=1 $bench "$@"; }
+build_bench() { swift build -c release --scratch-path .build/bench -Xswiftc -enable-testing -Xswiftc -DDEV_HARNESS --product bench; }
+
+bench() {
+  local name=${1:-core} scratch
+  (( $# )) && shift
+  case $name in
+    core) build_bench; core_bench "$@" ;;
+    start) build_bench; $bench start "$@" ;;
+    feel)
+      build_bench
+      scratch=$(mktemp -d); trap "rm -rf ${(q)scratch}" EXIT
+      core_bench feel --dev-home=$scratch "$@" ;;
+    resolve) swift build -c release --product ResolveBench; .build/release/ResolveBench "$@" ;;
+    seek)
+      swift build --product SeekBench
+      scratch=$(mktemp -d); trap "rm -rf ${(q)scratch}" EXIT
+      .build/debug/SeekBench --dev-home=$scratch "$@" ;;
+    app|motion|scroll|redraws|players) python3 scripts/bench-$name.py "$@" ;;
+    *) print -u2 "scripts/yt bench core|start|feel|app|motion|scroll|redraws|seek|resolve|players"; exit 2 ;;
+  esac
+}
+
+setup() {
+  python3 -I scripts/tools.py install
+  # An update can install fine and still not read the player YouTube serves today (or be loaded wrongly by the app): the one sign in
+  # the app would be Premium's formats missing. Needs the network, like the download.
+  bench resolve --check-solver || print -u2 "Playback will work, but without the account's Premium formats, until a yt-dlp release reads YouTube's new player. Check for one and run this again."
+}
+
+# Real, anonymous answers for every parser that reads one (record_fixtures.py has the requests, the scrubbing and the trimming).
+# Never signed in, no cookies. Fresh, untrimmed answers are checked first: what fails there is a parser YouTube has moved away from.
+fixtures() {
+  local work=$(mktemp -d) name folder previous fresh
+  trap "rm -rf ${(q)work}" EXIT
+  mkdir $work/raw $work/trimmed
+  FEATHERTUBE_FIXTURE_TOKENS=$work/tokens.json FEATHERTUBE_FIXTURE_CHANNEL=$(python3 -I scripts/record_fixtures.py --channel) \
+    swift test --filter FixtureTests.writesTheRecordersTokens >$work/log 2>&1 || { tail -20 $work/log; exit 1; }
+  python3 -I scripts/record_fixtures.py --tokens $work/tokens.json --out $work/trimmed --raw $work/raw
+  # A just-ended broadcast can't always be found; the last one recorded stands in. So does the signed-in TV answer, which is
+  # recorded only on purpose: python3 -I scripts/record_fixtures.py --tv-session COOKIES --out Tests/Fixtures
+  for name in player-post-live player-tv; do
+    previous=(Tests/Fixtures/$name.json*)
+    for folder in $work/raw $work/trimmed; do
+      fresh=($folder/$name.json*)
+      (( $#fresh || ! $#previous )) || cp $previous $folder/
+    done
+  done
+  replay() { FEATHERTUBE_FIXTURES=$1 swift test --skip-build --filter FixtureTests 2>&1 | { grep -E "✘|^↳|Test run" || true } }
+  replay $work/raw || { print "A parser no longer reads what YouTube sends (above). Tests/Fixtures is unchanged."; exit 1; }
+  [[ ${1:-} != --check ]] || return 0
+  replay $work/trimmed || { print "Trimming lost something a test needs. Tests/Fixtures is unchanged."; exit 1; }
+  rm -r Tests/Fixtures
+  cp -R $work/trimmed Tests/Fixtures
+}
+
+case $command in
+  setup) setup ;;
+  build) swift build "$@" ;;
+  test)
+    if [[ ${1:-} == playback ]]; then FEATHERTUBE_REAL_PLAYBACK=1 run_tests RealPlaybackTests
+    else swift test "$@"; fi ;;
+  check)
+    case ${1:-} in
+      "") check_all ;;
+      warnings) check_warnings ;;
+      shipping) check_shipping ;;
+      *) print -u2 "scripts/yt check [warnings|shipping]"; exit 2 ;;
+    esac ;;
+  dev) dev "$@" ;;
+  app) app "$@" ;;
+  bench) bench "$@" ;;
+  starts) python3 -I scripts/startup-report.py "$@" ;;
+  fixtures) fixtures "$@" ;;
+  *) sed -n '2,/^set /{/^#/s/^# \{0,1\}//p;}' "$self"; [[ $command == help ]] || exit 2 ;;
+esac
