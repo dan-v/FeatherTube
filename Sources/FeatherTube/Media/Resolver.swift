@@ -385,8 +385,8 @@ final class Resolver {
         } catch {
             try Task.checkCancellation()
             try PremiumSession.check(epoch)
-            // A paid video's answer won't change for asking again.
-            if FailureMessage.Kind(message: FailureMessage.summary(error.localizedDescription)) == .paid { throw error }
+            // What was just said of the video itself won't change for asking again.
+            if PlaybackPrefetch.failsOnlyThisVideo(error) { throw error }
             let retry = try await resolvePlayback(url, height: height, av1: av1)
             PlaybackPrefetch.noteResolved()
             return (retry, .joinFailed)
@@ -399,8 +399,8 @@ final class Resolver {
         return (stream, .resolved)
     }
 
-    /// Every playback resolve, a click's, a hover's or look-ahead's. A private or removed video's failure is kept
-    /// (`UnavailableVideoStore`), so the feeds leave it out; a success clears it.
+    /// Every playback resolve, a click's, a hover's or look-ahead's. What a failure says of the video is kept
+    /// (`UnavailableVideoStore`), so the feeds leave out one that's gone; a success clears it.
     func resolvePlayback(_ url: URL, height: Int, av1: Bool) async throws -> Stream {
         do {
             let stream = try await resolvePlaybackOnce(url, height: height, av1: av1)
@@ -450,7 +450,7 @@ final class Resolver {
         }
         let stream = answer.stream
         try PremiumSession.check(epoch)
-        if stream.isShort { throw AppFailure(message: "Shorts are disabled.") }
+        if stream.isShort { throw AppFailure(message: FailureMessage.Kind.short.message) }
         let media = [stream.url].compactMap { $0 } + (stream.requested_formats ?? []).map(\.url)
             + (stream.formatSummaries ?? []).compactMap(\.url)
         // One without the account's formats is reused for ten minutes, not the hour: the next resolve may have them.

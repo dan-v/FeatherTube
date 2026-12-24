@@ -8,7 +8,7 @@ import TubeCore
 final class UnavailableVideoStore {
     static let shared = UnavailableVideoStore()
 
-    /// Private or removed, not yet due for a re-check: left out of Latest, Home, channels, search and related.
+    /// Gone (`UnavailableVideos.Reason`), not yet due for a re-check: left out of Latest, Home, channels, search and related.
     private(set) var goneIDs: Set<String> = []
     @ObservationIgnored private var known: UnavailableVideos
     @ObservationIgnored private let fileURL: URL

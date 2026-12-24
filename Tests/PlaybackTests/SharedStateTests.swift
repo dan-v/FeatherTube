@@ -54,6 +54,8 @@ private struct Refusing: MediaSource {
         let stream: [String: Any] = ["title": "A minute", "duration": 60, "url": TestMedia.minute.absoluteString]
         return try! JSONSerialization.data(withJSONObject: stream) + Data("\n[]\n[]\n".utf8)
     }()
+    /// And for a Short no list said was one: upright, and half a minute long.
+    static let short = Data(#"{"title":"A Short","duration":30,"width":360,"height":640,"requested_formats":[{"url":"https://example.invalid/v","vcodec":"avc1"},{"url":"https://example.invalid/a","vcodec":"none"}]}"#.utf8) + Data("\n[]\n[]\n".utf8)
     func url(_ n: Int) -> URL { FeedVideo.sample(n).url }
     func key(_ n: Int, height: Int = 720) -> String { Resolver.playbackCacheKey(url(n), height: height, av1: false) }
     /// A server with files that are all index: enough to prepare a stream, not to play it.
@@ -276,10 +278,27 @@ private struct Refusing: MediaSource {
         await finish()
     }
 
+    /// Refused for what it is, and out of the lists from then on.
     @Test func aShortIsRefusedAndNotKept() async throws {
-        helper.answer = Data(#"{"title":"Short","duration":30,"webpage_url":"https://www.youtube.com/shorts/x"}"#.utf8) + Data("\n[]\n[]\n".utf8)
+        helper.answer = Self.short
         let error = await #expect(throws: AppFailure.self) { try await Resolver().resolvePlayback(self.url(8), height: 720, av1: false) }
-        #expect(error?.localizedDescription == "Shorts are disabled." && Resolver.cachedPlayback(key(8)) == nil)
+        #expect(error?.localizedDescription == FailureMessage.Kind.short.message && Resolver.cachedPlayback(key(8)) == nil)
+        #expect(UnavailableVideoStore.shared.goneIDs.contains(FeedVideo.sample(8).id))
+        await finish()
+    }
+
+    /// What a hover was just told of the video is the click's answer too.
+    @Test func aRefusalOfTheVideoIsntAskedForTwice() async {
+        helper.answer = Self.short
+        helper.holds = true
+        PlaybackPrefetch.start(url(9), height: 720, av1: false, fromPointer: true)
+        let click = Resolver()
+        click.qualityOfService = .userInitiated
+        let clicked = Task { try await click.playback(self.url(9), height: 720, av1: false) }
+        await until({ self.helper.runs == 1 && PlaybackPrefetch.state(key(9))?.urgent == true })
+        helper.holds = false
+        let error = await #expect(throws: AppFailure.self) { try await clicked.value }
+        #expect(error?.localizedDescription == FailureMessage.Kind.short.message && helper.runs == 1)
         await finish()
     }
 
@@ -412,16 +431,17 @@ private struct Refusing: MediaSource {
 
     /// One private video in Latest's first row had ended every preview after it.
     @Test func onlyAFailureThatIsntTheVideosOwnHoldsUpTheNext() async {
-        func goesOn(after message: String) async -> Bool {
-            Resolver.standIns = [Refusing(message: message)]
+        func goesOn(after source: any MediaSource) async -> Bool {
+            Resolver.standIns = [source]
             PlaybackPrefetch.start(url(1), height: 720, av1: false)
             await until({ PlaybackPrefetch.state(key(1)) == nil })
             PlaybackPrefetch.start(url(2), height: 720, av1: false)
             defer { PlaybackPrefetch.cancelAll(); PlaybackPrefetch.noteResolved() }
             return PlaybackPrefetch.state(key(2)) != nil
         }
-        #expect(await goesOn(after: "Private video. If the owner of this video has granted you access, please sign in."))
-        #expect(await !goesOn(after: "YouTube didn’t answer. Try again."))
+        #expect(await goesOn(after: Refusing(message: "Private video. If the owner of this video has granted you access, please sign in.")))
+        #expect(await goesOn(after: Canned(name: "account", asksAccount: true, replies: [FeedVideo.sample(1).id: Self.short])), "a Short")
+        #expect(await !goesOn(after: Refusing(message: "YouTube didn’t answer. Try again.")))
         await finish()
     }
 

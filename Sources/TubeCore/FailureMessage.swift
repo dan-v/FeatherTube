@@ -100,6 +100,8 @@ public enum FailureMessage {
         case botCheck, signInNeeded
         /// Primetime Channels, a rental or a purchase (`PaidContent`): DRM the app can't play, whoever is signed in.
         case paid
+        /// Known only once YouTube has answered: the lists leave out those they can tell (`Stream.isShort`).
+        case short
         case other
 
         /// What the player says; `summary` returns exactly these, which is how `init(message:)` recognises them.
@@ -117,15 +119,16 @@ public enum FailureMessage {
             case .botCheck: "YouTube is checking this connection. Try again in a few minutes."
             case .signInNeeded: "YouTube wants you to sign in before it plays this."
             case .paid: FailureMessage.paid(channel: nil, live: false)
+            case .short: "This is a Short. FeatherTube doesn’t play square or vertical videos of three minutes or less."
             case .other: ""
             }
         }
 
         /// Trying again can help: the network, something unexplained, or once signed in. Otherwise the answer won't change.
         public var retryable: Bool { [.offline, .botCheck, .signInNeeded, .sessionRejected, .other].contains(self) }
-        /// About this one video (private, removed, members-only, age, region, not started): every other video still resolves,
-        /// so it says nothing about the network or the helper.
-        public var videoSpecific: Bool { [.privateVideo, .membersOnly, .ageRestricted, .regionBlocked, .upcoming, .justEnded, .removed, .paid].contains(self) }
+        /// About this one video (private, removed, members-only, age, region, not started, a Short): every other video still
+        /// resolves, so it says nothing about the network or the helper.
+        public var videoSpecific: Bool { [.privateVideo, .membersOnly, .ageRestricted, .regionBlocked, .upcoming, .justEnded, .removed, .paid, .short].contains(self) }
 
         public init(message: String) {
             if message == FailureMessage.unreachable { self = .offline; return }

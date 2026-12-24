@@ -109,8 +109,11 @@ import TubeCore
         #expect(FailureMessage.Kind(message: FailureMessage.unreachable) == .offline && FailureMessage.Kind.offline.retryable)
         #expect(FailureMessage.Kind(message: FailureMessage.Kind.sessionRejected.message) == .sessionRejected)
         #expect(!FailureMessage.Kind.removed.retryable)
+        // What the app says of its own accord comes through as it is, and is known again.
+        for kind in FailureMessage.Kind.allCases where kind != .other { #expect(FailureMessage.Kind(message: FailureMessage.summary(kind.message)) == kind) }
         // A private or removed video's failure is that video's; the network, the session and the unexplained aren't.
         #expect(FailureMessage.Kind.privateVideo.videoSpecific && FailureMessage.Kind.removed.videoSpecific && FailureMessage.Kind.upcoming.videoSpecific)
+        #expect(FailureMessage.Kind.short.videoSpecific && !FailureMessage.Kind.short.retryable, "a Short stays one")
         #expect(!FailureMessage.Kind.offline.videoSpecific && !FailureMessage.Kind.sessionRejected.videoSpecific && !FailureMessage.Kind.other.videoSpecific)
     }
 
