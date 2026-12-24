@@ -25,10 +25,13 @@ final class Page {
     var playlist: Playlist?
 
     /// Read afresh. The old list's paging goes with it: its next page, if on its way, and how that went.
-    func replace(with first: FeedPage, read: Date) {
+    func replace(with first: FeedPage, read: Date?) {
         cancelMore(); moreError = nil; manualContinuation = false
         videos = first.videos; more = first.more; self.read = read
     }
+    /// The first of an answer whose rest is on its way. What follows isn't known yet, and the old list's next page doesn't. Unread until
+    /// the rest is in: should that be cancelled or fail, the page is read again when it's next shown.
+    func show(part videos: [FeedVideo]) { replace(with: FeedPage(videos: videos, more: nil), read: nil) }
 
     /// Nothing read: its paging and its request stay as they are.
     func forgetAnswer() { videos = []; read = nil; channel = nil; header = nil; playlist = nil }

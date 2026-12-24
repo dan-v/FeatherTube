@@ -57,8 +57,8 @@ final class SearchSession {
         return true
     }
 
-    /// Emptied by a new sign-in, not by YouTube: the same words are to be asked again.
-    var needsAsking: Bool { !query.isEmpty && page.videos.isEmpty && !page.paginationInitialized && page.error == nil }
+    /// Emptied by a new sign-in, or its answer cancelled, not empty by YouTube's word: the same words are to be asked again.
+    var needsAsking: Bool { !query.isEmpty && page.read == nil && page.error == nil }
 
     /// YouTube answers a signed-in search for that account: none of it outlives the account.
     func forgetAnswers() { left = []; page.forgetAnswer(); page.forgetPaging() }

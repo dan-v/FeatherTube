@@ -63,11 +63,11 @@ final class FakeFeeds: FeedResolving {
     /// Requests begun, and those cancelled since. A cancelled one still gets its answer: its helper can be slow to stop.
     var begun = 0
     private(set) var cancelled = 0
-    /// The page after Home's first, the one after Watch Later's, and a playlist's first page.
+    /// The page after Home's first, Watch Later's or a search's, and a playlist's first page.
     var homeMore: (@MainActor () async throws -> FeedPage)?, watchLaterMore: (@MainActor () async throws -> FeedPage)?
-    var playlist: (@MainActor () async throws -> FeedPage)?
-    /// Shows a first part of Home while its answer is awaited.
-    private(set) var homePart: (@MainActor ([FeedVideo]) -> Void)?
+    var searchMore: (@MainActor () async throws -> FeedPage)?, playlist: (@MainActor () async throws -> FeedPage)?
+    /// Shows a first part of Home, or of a search, while its answer is awaited.
+    private(set) var homePart: (@MainActor ([FeedVideo]) -> Void)?, searchPart: (@MainActor ([FeedVideo]) -> Void)?
 
     func cancel() { cancelled += 1 }
     func subscriptionVideos(since: Date?) async throws -> [FeedVideo] { latestSince.append(since); return try await latest() }
@@ -86,7 +86,8 @@ final class FakeFeeds: FeedResolving {
         return try await playlist()
     }
     func searchPage(query: String, filter: SearchFilter, progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage {
-        searches.append(query); return FeedPage(videos: try await search(), more: nil)
+        searches.append(query); searchPart = progress
+        return FeedPage(videos: try await search(), more: searchMore)
     }
 }
 

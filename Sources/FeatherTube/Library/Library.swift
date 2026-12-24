@@ -479,7 +479,7 @@ final class Library {
                 // Home shows its first page while the second loads; later pages come as you scroll.
                 return try await resolver.homePage { [weak self] partial in
                     guard let self, self.requests.isCurrent(requestID), !partial.isEmpty, !self.selectedPageState.defersUpdates else { return }
-                    self.homeVideos = partial; self.adoptHeldFresh()
+                    self.page("home").show(part: partial); self.adoptHeldFresh()
                 }
             }, accept: { recommended || $0.subscriptions.isCurrent(revision) },
                arrivals: \.videos) { library, fresh in
@@ -645,7 +645,7 @@ final class Library {
             if let channel { return try await resolver.channelSearchPage(channel: channel, query: query) }
             return try await resolver.searchPage(query: query, filter: searching.filter) { partial in
                 guard requests.isCurrent(requestID), !partial.isEmpty else { return }
-                searching.page.videos = partial.filter(searching.admits)
+                searching.page.show(part: partial.filter(searching.admits))
             }
         }) { library, fresh in
             let searching = library.searching
