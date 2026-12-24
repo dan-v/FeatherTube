@@ -368,6 +368,16 @@ extension WatchRecord {
         #expect(HistoryStore(folder: copies.url).load().contents.playback.history.count == 20)
     }
 
+    /// An older app over it: a daily copy that it can't read would push out one that it can.
+    @Test func aStoreThisVersionCannotReadIsNotCopied() throws {
+        do { let store = store(); store.save(.watched(.sample(1))); store.flush() }
+        try Database(url: file).execute("PRAGMA user_version = \(HistoryStore.version + 1)")
+        #expect(throws: HistoryStore.NewerVersion.self) { try HistoryStore.copy(file, to: folder.file("copy.sqlite")) }
+        try Database(url: file).execute("PRAGMA user_version = \(HistoryStore.version); DROP TABLE queue")
+        #expect(throws: (any Error).self) { try HistoryStore.copy(file, to: folder.file("copy.sqlite")) }
+        #expect(!FileManager.default.fileExists(atPath: folder.file("copy.sqlite").path))
+    }
+
     @Test func aDamagedStoreIsNotCopied() throws {
         do { let store = store(); for n in 1...200 { store.save(.watched(.sample(n))) }; store.flush() }
         var bytes = try Data(contentsOf: file)
