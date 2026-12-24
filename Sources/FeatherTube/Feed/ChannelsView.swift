@@ -126,7 +126,7 @@ private struct ChannelCell: View {
         .buttonStyle(RowHover())
         .overlay {
             if app.keyboardActive, app.keyboardSelection == channel.id {
-                Radius.shape(Radius.control).strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2.5)
+                Radius.shape(Radius.control).strokeBorder(Color.accentColor, lineWidth: 2.5)
             }
         }
         .help(channel.title)

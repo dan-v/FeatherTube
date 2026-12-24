@@ -61,4 +61,10 @@ import Testing
             #expect(try Self.contrast(Self.resolved(TubeStyle.liveWord, dark: dark), Self.resolved(TubeStyle.canvas, dark: dark)) >= 4.5)
         }
     }
+
+    /// The system's focus colour is the accent at half strength, which a picture beside it drowns.
+    @Test func theRingIsTheAccentInFull() throws {
+        let look = try #require(NSAppearance(named: .darkAqua))
+        #expect(GridPaint(appearance: look, scale: 1).ring.alpha == 1)
+    }
 }

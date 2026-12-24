@@ -285,7 +285,7 @@ final class StillLayers: NSObject, CALayerDelegate, @unchecked Sendable {   // h
 
     static func of(_ appearance: NSAppearance, scale: CGFloat) -> GridLook {
         var colors: [CGColor] = []
-        appearance.performAsCurrentDrawingAppearance { colors = [NSColor.labelColor, .controlAccentColor, .keyboardFocusIndicatorColor].map(\.cgColor) }
+        appearance.performAsCurrentDrawingAppearance { colors = [NSColor.labelColor, .controlAccentColor].map(\.cgColor) }
         let key = Key(appearance: appearance.name, scale: scale, colors: colors)
         if let look = known[key] { return look }
         if known.count >= 6 { known = [:] }
@@ -299,6 +299,8 @@ final class StillLayers: NSObject, CALayerDelegate, @unchecked Sendable {   // h
 @MainActor struct GridPaint {
     struct Glyph { let image: CGImage?; let size: CGSize }
     let placeholder: CGColor, canvas: CGColor, progress: CGColor, ring: CGColor, pickedRing: CGColor, edge: CGColor
+    /// Behind a day's heading while cards pass under it.
+    let heading: CGColor?
     let shadowOpacity: Float
     let checked: Glyph, unchecked: Glyph, missing: Glyph, play: Glyph
     let wash: CGColor
@@ -327,8 +329,10 @@ final class StillLayers: NSObject, CALayerDelegate, @unchecked Sendable {   // h
         }
         placeholder = color(NSColor(TubeStyle.placeholder))
         canvas = color(NSColor(TubeStyle.canvas))
+        heading = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? canvas : canvas.copy(alpha: 0.94)
         progress = color(NSColor(TubeStyle.progress))
-        ring = color(.keyboardFocusIndicatorColor)
+        // In full: the system's focus colour is the accent at half strength, too faint beside a picture. A picked card has its tick too.
+        ring = color(.controlAccentColor)
         pickedRing = color(.controlAccentColor.withAlphaComponent(0.55))
         edge = color(NSColor(TubeStyle.edge))
         let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

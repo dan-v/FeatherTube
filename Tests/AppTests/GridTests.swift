@@ -37,6 +37,18 @@ import TubeCore
     func scroll(to y: CGFloat) { scroll.contentView.scroll(to: CGPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView) }
     var shown: [Int] { grid.cells.keys.sorted() }
 
+    /// What the grid draws at a point: red, green and blue, 0 to 255.
+    func color(at point: CGPoint) throws -> [Int] {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        try pixel.withUnsafeMutableBytes { bytes in
+            let context = try #require(CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.translateBy(x: -point.x, y: point.y + 1); context.scaleBy(x: 1, y: -1)
+            grid.layer?.render(in: context)
+        }
+        return pixel.prefix(3).map(Int.init)
+    }
+
     static func content(_ counts: [Int], columns: Int = 3, cardWidth: CGFloat = 320) -> GridContent {
         var next = 0
         let sections = counts.enumerated().map { number, count in
@@ -306,6 +318,23 @@ import TubeCore
         app.keyboardSelection = videos[9].id   // the fourth row, below the fold: its bottom edge and 12 more
         let target = stage.grid.layoutMap.frame(9).maxY + 12 - 800
         await until({ abs(stage.grid.pageOffset - target) < 1 }, "it goes to where the row just shows")
+    }
+
+    @Test func aHeadingCoversCardsButNotTheRingOfTheRowUnderIt() async throws {
+        let stage = stage([6, 30]), paint = try #require(stage.grid.paint)
+        func near(_ point: CGPoint, _ color: CGColor) throws -> Bool {
+            let wanted = try #require(color.components).prefix(3).map { Int(($0 * 255).rounded()) }
+            return zip(try stage.color(at: point), wanted).allSatisfy { abs($0 - $1) <= 8 }
+        }
+        app.keyboardActive = true
+        app.keyboardSelection = stage.grid.videos[1].id
+        await until({ stage.grid.layer?.sublayers?.contains { $0.zPosition == 6 && !$0.isHidden } == true })
+        let ring = GridPaint.ringFrame(around: stage.grid.pictureFrame(1))
+        #expect(try near(CGPoint(x: ring.midX, y: ring.maxY - 1), paint.ring) && near(CGPoint(x: ring.midX, y: ring.minY + 1), paint.ring), "whole, its top edge too")
+        let picture = middle(stage, 2)
+        #expect(try !near(picture, paint.canvas))
+        stage.scroll(to: picture.y - 10)
+        #expect(try near(picture, paint.canvas), "the heading now passes over it")
     }
 
     @Test func aPlaceIsAVideoAndHowFarPastItYouWere() {

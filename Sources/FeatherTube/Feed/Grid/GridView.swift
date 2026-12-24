@@ -351,13 +351,12 @@ final class GridView: NSView {
         let pinned = layoutMap.pinnedHeader(at: view.minY)
         let titles = content.sections.filter { !$0.videos.isEmpty }
         for section in layoutMap.sections.indices {
-            let rest = layoutMap.headerTop(section), isPinned = pinned?.section == section
+            let rest = layoutMap.headerTop(section), isPinned = pinned?.section == section, top = isPinned ? pinned!.y : rest
             guard isPinned || (rest + height > view.minY - 80 && rest < view.maxY) else { headers[section]?.isHidden = true; continue }
             let header = headers[section] ?? {
                 let strip = CALayer(), text = CALayer()
                 strip.delegate = StillLayers.shared; text.delegate = StillLayers.shared
                 strip.zPosition = 10
-                strip.backgroundColor = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? paint.canvas : paint.canvas.copy(alpha: 0.94)
                 if let label = GridLabels.label(titles[section].title, .header, ink: ink) {
                     text.contents = label.image
                     text.frame = CGRect(x: 0, y: GridMetrics.headerAbove + ((GridMetrics.headerLine - label.size.height) / 2).rounded(), width: label.size.width, height: label.size.height)
@@ -366,7 +365,9 @@ final class GridView: NSView {
                 return strip
             }()
             header.isHidden = false
-            header.frame = CGRect(x: 0, y: isPinned ? pinned!.y : rest, width: bounds.width, height: height)
+            header.frame = CGRect(x: 0, y: top, width: bounds.width, height: height)
+            // A ground only over cards: where it belongs, it would hide the top of the ring on the row under it.
+            header.backgroundColor = top == rest ? nil : paint.heading
         }
     }
 }

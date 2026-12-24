@@ -87,7 +87,7 @@ System text styles only, so weights and widths match the rest of the Mac. No let
 - Several uploads from one channel in a day stack into one card, which opens in place.
 - Day headers stick to the top and hold no controls.
 - Hovering shows the ••• and, after 450 ms, a silent preview. Only the hovered card has anything extra, and hover never changes a card's size.
-- The keyboard ring is the system's focus colour, 2.5 pt wide and 4 pt out from the picture. It scrolls the page only as far as it must.
+- The keyboard ring is the accent, 2.5 pt wide and 4 pt out from the picture. (The system's focus colour is the accent at half strength, which is lost beside a picture.) It scrolls the page only as far as it must.
 - New videos never push the page while it's scrolled. A **New Videos** button offers them.
 - A playlist is a numbered list of rows, 128 × 72 pictures, with Play All, Shuffle, Continue and Add All to Up Next above it.
 - A channel page has its banner fading into the page, an 88 pt avatar over its edge, and the system's tabs: Videos, Live, Playlists, About.
