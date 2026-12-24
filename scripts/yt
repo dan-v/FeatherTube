@@ -73,8 +73,8 @@ run_tests() {
   else
     print -r -- "$said" | grep "Suite $wanted passed" >/dev/null || { print "error: $wanted ran nothing"; return 1; }
   fi
-  # A test that's off is no failure (one needs a recording YouTube rarely gives), but it's said.
-  off=$(print -r -- "$said" | sed -nE 's/^.*Test ([^ ]+)\(.*\) skipped\.$/\1/p' | sort -u)
+  # A test that's off is no failure (one needs a recording YouTube rarely gives, another that macOS keeps what's logged), but it's said.
+  off=$(print -r -- "$said" | sed -nE 's/^.*Test ([^ ]+)\(.*\) (skipped|was cancelled)[. ].*$/\1/p' | sort -u)
   [[ -z $off ]] || print "off          ${(j:, :)${(f)off}}"
 }
 

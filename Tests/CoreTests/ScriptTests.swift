@@ -107,9 +107,10 @@ private final class Checkout {
     private let oneRan = "print '✔ Test run with 3 tests in 1 suite passed after 1 seconds.'\n"
 
     @Test func aTargetThatRanNothingFailsARunOfEverything() throws {
-        let whole = try tester(oneRan + oneRan + "print '➜ Test onlyNowAndThen() skipped.'")
+        let off = "print '➜ Test onlyNowAndThen() skipped.\n➜ Test cannotTell(it:) was cancelled after 2 seconds: \"a reason\"'"
+        let whole = try tester(oneRan + oneRan + off)
         #expect(try whole.yt("test", "--skip-build") == 0 && whole.said.contains("args: test --skip-build --skip RealPlaybackTests\n"), "\(whole.said)")
-        #expect(whole.said.contains("off          onlyNowAndThen\n"), "\(whole.said)")
+        #expect(whole.said.contains("off          cannotTell, onlyNowAndThen\n"), "\(whole.said)")
 
         let half = try tester(oneRan + "print '✔ Test run with 0 tests in 0 suites passed after 0 seconds.'")
         #expect(try half.yt("test") == 1 && half.said.contains("error: 1 of 2 test targets ran anything"), "\(half.said)")
