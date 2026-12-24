@@ -37,7 +37,7 @@ extension Resolver: FeedResolving {
         } catch where directSessionRejected && !(error is CancellationError) { throw SessionRejected() }
     }
 
-    /// Up to a thousand entries of JSON: decode it off the main actor.
+    /// Thousands of entries of JSON at most: decode it off the main actor.
     private func listing(_ data: Data) async throws -> ChannelListing {
         try await Task.detached(priority: .userInitiated) { try JSONDecoder().decode(ChannelListing.self, from: data) }.value
     }
@@ -169,7 +169,11 @@ extension Resolver: FeedResolving {
     func accountSubscriptions() async throws -> [Channel] {
         if let channels = try await direct("subscriptions", { try await YouTubeAccount.subscriptions() }), !channels.isEmpty { return channels }
         FeedDiagnostics.record("helper.subscriptions")
-        return (try await accountListing(["--flat-playlist", "--playlist-end", "1000", "--dump-single-json", "--", "https://www.youtube.com/feed/channels"]).entries ?? []).compactMap { entry in
+        // It stops at the limit without a word, so as many as that may be a part.
+        let limit = 10_000
+        let entries = try await accountListing(["--flat-playlist", "--playlist-end", String(limit), "--dump-single-json", "--", "https://www.youtube.com/feed/channels"]).entries ?? []
+        guard entries.count < limit else { throw YouTubeAccount.partOfSubscriptions }
+        return entries.compactMap { entry in
             guard let id = entry.id, let title = entry.title,
                   Channel.isValidID(id) else { return nil }
             return Channel(id: id, title: title, avatarURL: entry.thumbnails?.last?.url)

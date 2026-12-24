@@ -87,19 +87,23 @@ extension YouTubeAccount {
         return Paged(videos: Array(videos.prefix(kept)), continuation: next, details: details)
     }
 
-    /// The account's subscribed channels, all of them: any that a part left out would be taken as unsubscribed.
+    /// For a subscriptions list that isn't known to be whole: any channel a part left out would be taken as unsubscribed.
+    static let partOfSubscriptions = AppFailure(message: "YouTube didn’t send all of your subscriptions. Your current channel list was kept.")
+
+    /// The account's subscribed channels, all of them. Two hundred pages are only a stop for a list without an end.
     static func subscriptions() async throws -> [Channel] {
         guard PremiumSession.read() != nil else { throw SessionRejected() }
         let epoch = PremiumSession.generation
-        var found: [Channel] = [], payload: [String: Any] = ["browseId": "FEchannels"], seen = Set<String>()
-        for _ in 0..<40 {
+        var found: [Channel] = [], payload: [String: Any] = ["browseId": "FEchannels"], seen = Set<String>(), usedTokens = Set<String>()
+        for _ in 0..<200 {
             try PremiumSession.check(epoch)
             let page = try await client.ask("browse", payload) { SubscriptionList.parse($0) }
             guard page.recognized else { throw unfamiliar }
             found += page.channels.filter { seen.insert($0.id).inserted }
             guard let token = page.continuation else { return found }
+            guard usedTokens.insert(token).inserted else { break }
             payload = ["continuation": token]
         }
-        return found
+        throw partOfSubscriptions
     }
 }
