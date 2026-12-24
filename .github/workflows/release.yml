@@ -72,24 +72,25 @@ jobs:
           export FEATHERTUBE_BUILD_APP_PATH="$APP"
           scripts/yt app
           scripts/yt check shipping
-      - name: It opens
-        run: |
-          open -n "$APP"
-          sleep 10
-          pgrep -f "$APP/Contents/MacOS/$EXECUTABLE" || { echo "::error::The app didn't stay open."; exit 1; }
-          pkill -f "$APP/Contents/MacOS/$EXECUTABLE"
       - name: Zip
         env:
           SUFFIX: ${{ !inputs.publish && format('-test{0}', github.run_number) || '' }}
         run: |
           file="$RUNNER_TEMP/${NAME// /-}-$VERSION$SUFFIX.zip"
           ditto -c -k --keepParent "$APP" "$file"
-          # What comes out of it is still the app, whole.
+          # What comes out of it is still the app, whole, and its helper still starts.
+          unzipped="$RUNNER_TEMP/unzipped/$NAME.app"
           ditto -x -k "$file" "$RUNNER_TEMP/unzipped"
-          ls "$RUNNER_TEMP/unzipped"
-          codesign --verify --deep --strict "$RUNNER_TEMP/unzipped/$NAME.app"
+          codesign --verify --deep --strict "$unzipped"
+          python3 -I scripts/tools.py try "$unzipped"
           shasum -a 256 "$file"
-          echo "ZIP=$file" >>"$GITHUB_ENV"
+          { echo "ZIP=$file"; echo "UNZIPPED=$unzipped"; } >>"$GITHUB_ENV"
+      - name: It opens
+        run: |
+          open -n "$UNZIPPED"
+          sleep 10
+          pgrep -f "$UNZIPPED/Contents/MacOS/$EXECUTABLE" || { echo "::error::The app didn't stay open."; exit 1; }
+          pkill -f "$UNZIPPED/Contents/MacOS/$EXECUTABLE"
       - name: Test build
         if: ${{ !inputs.publish }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
