@@ -41,6 +41,19 @@ import Testing
         #expect(asked == 1)
     }
 
+    /// The clock shows the end until the seek lands.
+    @Test func onTheWayBackFromTheEndItIsntOver() {
+        var state = playing()
+        state.finished(pausing: true)
+        let ticket = state.seekBegan(to: 50)
+        #expect(state.toggle(atEnd: true) == .play)
+        #expect(state.rateSet(playing: false, atEnd: true) == .pause && state.rateSet(playing: true, atEnd: true) == .play)
+        state.leave()
+        #expect(state.comeBack(hasItem: true, atEnd: true) == .play)
+        #expect(state.seekLanded(ticket, finished: true) && state.toggle(atEnd: true) == .pause)
+        #expect(state.toggle(atEnd: true) == .restart, "there now, and over")
+    }
+
     @Test func aRateSetElsewhereIsAPersonsUnlessAFrameIsHeld() {
         var state = playing()
         #expect(state.rateSet(playing: true, atEnd: false) == .none, "as it is")

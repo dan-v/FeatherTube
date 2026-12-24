@@ -45,7 +45,7 @@ public struct PlayerState: Equatable, Sendable {
         guard selected else { return .none }
         intent.request(!wantsToPlay)
         guard wantsToPlay else { return .pause }
-        guard ended || atEnd() else { return .play }
+        guard isOver(atEnd) else { return .play }
         ended = false
         return .restart
     }
@@ -55,10 +55,13 @@ public struct PlayerState: Equatable, Sendable {
         guard !source.holding, playing != wantsToPlay else { return .none }
         intent.request(playing)
         guard playing else { return .pause }
-        guard ended || atEnd() else { return .play }
+        guard isOver(atEnd) else { return .play }
         ended = false
         return .restart
     }
+
+    /// At its end, whether or not the player has said so. With a seek on its way, the clock still shows where that began.
+    private func isOver(_ atEnd: () -> Bool) -> Bool { ended || !seek.seeking && atEnd() }
 
     /// The page was left, with nowhere else for the picture.
     public mutating func leave() {
@@ -70,7 +73,7 @@ public struct PlayerState: Equatable, Sendable {
     public mutating func comeBack(hasItem: Bool, atEnd: @autoclosure () -> Bool) -> Command {
         guard pausedByLeaving else { return .none }
         pausedByLeaving = false
-        guard hasItem || loading, !ended, !atEnd() else { return .none }
+        guard hasItem || loading, !isOver(atEnd) else { return .none }
         intent.request(true)
         return .play
     }

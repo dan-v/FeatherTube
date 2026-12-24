@@ -154,6 +154,18 @@ import TubeCore
         model.stop()
     }
 
+    /// Back, then Space, before the player has got there.
+    @Test func playRightAfterASeekBackFromTheEndPlaysFromThere() async {
+        let model = PlayerModel.quiet()
+        await playing(model, startAt: 58)
+        await until({ model.phase == .ended })
+        let asked = ContinuousClock.now
+        model.seek(to: 40); model.togglePlayback()
+        await until({ model.seekTarget == nil && model.seconds > 40.2 }, "it plays on from there")
+        #expect(model.wantsToPlay && model.isOn(from: 40, since: asked), "\(model.seconds)")
+        model.stop()
+    }
+
     /// Where one track is shorter, a seek past its end lands early and the player says it's over from there. An end from before a
     /// seek back says so too, but then it's playing.
     @Test func anEarlyEndIsTheEndOnlyIfThePlayerStopped() async throws {
