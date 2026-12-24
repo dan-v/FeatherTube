@@ -139,17 +139,20 @@ private final class Checkout {
             [[ $* == *--filter* ]] || print '➜ Test onlyNowAndThen() skipped.'
             """,
             "nm": "print AppModel", "otool": "", "swiftc": "", "xcode-select": "", "xcrun": "[[ $1 == vtool ]] && print 'sdk 27.0' || print 27.0",
-        ].merging(broken) { $1 }, files: ["Tests/OneTests/a.swift": "", "Sources/TubeCore/b.swift": "", "Sources/FeatherTube/c.swift": ""])
+        ].merging(broken) { $1 }, files: ["Tests/OneTests/a.swift": "", "Sources/TubeCore/b.swift": "", "Sources/FeatherTube/c.swift": "", "Sources/App/main.swift": ""])
     }
 
     @Test func aCheckIsAsGoodAsItsWorstPart() throws {
         let good = try checker()
         #expect(try good.yt("check") == 0 && good.said.contains("off          onlyNowAndThen\nAll checks passed."), "\(good.said)")
 
+        func warns(_ when: String) -> String { "[[ ! ( \(when) ) ]] || print \"${@[-1]}:1:2: warning: never used\"" }
         let flag = "print 'mov w8, #0x2d2d\nmovk w8, #0x6564, lsl #16\nmovk x8, #0x2d76, lsl #32'"
         for (part, problem, broken) in [
             ("Tests", "ran anything", ["swift": "[[ $1 == build || $* == *--filter* ]] && print 'Suite RealPlaybackTests passed' || print nothing"]),
-            ("Warnings", "warning: never used", ["swiftc": "print \"${@[-1]}:1:2: warning: never used\""]),
+            ("Warnings", "OneTests/a.swift:1:2: warning: never used", ["swiftc": warns("$* == *-DDEBUG*OneTests*")]),
+            ("Warnings", "App/main.swift:1:2: warning: never used", ["swiftc": warns("$* == *-DDEBUG*App/main*")]),
+            ("Warnings", "FeatherTube/c.swift:1:2: warning: never used", ["swiftc": warns("$* == *FeatherTube/* && $* != *-D*")]),
             ("Shipping binary", "Harness symbols", ["nm": "print 'AppModel\nDevHarness'"]),
             ("Shipping binary", "No symbols to read", ["nm": "print stripped"]),
             ("Shipping binary", "A --dev- flag", ["otool": flag]),

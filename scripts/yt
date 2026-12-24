@@ -83,19 +83,20 @@ run_tests() {
 check_warnings() {
   local cache=.build/warnings-$(cat {Sources,Tests}/**/*.swift "$self" | shasum | cut -d' ' -f1) part flags files
   # For the macOS the package targets, as a build compiles it: for this Mac's own, every API a newer SDK retires would count.
-  local swiftc=(swiftc -typecheck -wmo -swift-version 6 -target $(uname -m)-apple-macos27.0 -DDEBUG)
+  local swiftc=(swiftc -typecheck -wmo -swift-version 6 -target $(uname -m)-apple-macos27.0)
   local developer=${DEVELOPER_DIR:-$(xcode-select -p)}
   local testing=(-F $developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -plugin-path $developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing)
   if [[ ! -e $cache ]]; then
     rm -f .build/warnings-*
-    # The modules each one imports are the last build's.
-    for part in Sources/TubeCore Sources/FeatherTube Tests/*(/); do
+    # The modules each one imports are the last build's. The app's own twice: with the harness, and as they ship.
+    for part in Sources/*(/) Tests/*(/); do
       files=($part/**/*.swift(N)); (( $#files )) || continue
-      flags=(-I .build/debug)
-      [[ $part != Sources/FeatherTube ]] || flags+=(-DDEV_HARNESS)
+      flags=(-I .build/debug -module-name ${part:t})
       [[ -e $part/main.swift ]] || flags+=(-parse-as-library)
       [[ $part != Tests/*(Tests|TestSupport) ]] || flags+=($testing)
-      $swiftc $flags -module-name ${part:t} $files 2>&1 | tee -a $cache.new
+      [[ $part != Sources/* ]] || $swiftc $flags $files 2>&1 | tee -a $cache.new
+      [[ $part != Sources/* ]] || flags+=(-DDEV_HARNESS)
+      $swiftc $flags -DDEBUG $files 2>&1 | tee -a $cache.new
     done
     { grep -E "^[^ ]+:[0-9]+:[0-9]+: warning:" $cache.new || true } | sort -u >$cache
     rm $cache.new
