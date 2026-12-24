@@ -95,11 +95,11 @@ final class AppModel {
         playback.showShortcuts = { [weak self] in self?.showingShortcuts = true }
         playback.toggleUpNext = { [weak self] in self?.showingQueue.toggle() }
         playback.focusSearch = { [weak self] in self?.focusSearch() }
-        playback.signIn = { [weak self] expired in
+        playback.signIn = { [weak self] in
             guard let self else { return }
             // The sheet is the window's, which full screen covers.
             if self.playback.fullScreenMode { self.playback.toggleFullScreen() }
-            MainWindow.front { self.session.beginSignIn(expired: expired) }
+            MainWindow.front { self.session.openSignIn() }
         }
         library.connectionTrouble = { [weak self] trouble in self?.feedNeedsNetwork(trouble) }
         let cleaner = WatchLaterCleaner(isInWatchLater: { [weak library] in library?.wantsInWatchLater($0) ?? false },

@@ -208,7 +208,7 @@ private struct AccountSettings: View {
     /// with its Return and Escape going to Settings.
     static func signInFromSettings(_ app: AppModel) {
         bringForward()
-        app.session.beginSignIn(expired: app.library.pageNeedsAccount)
+        app.session.openSignIn()
     }
     private static func bringForward() {
         MainWindow.show()

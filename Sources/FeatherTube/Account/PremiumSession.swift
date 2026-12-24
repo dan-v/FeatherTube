@@ -130,7 +130,7 @@ final class PremiumSession {
         identity: { try await YouTubeAccount.identity(cookies: $0) },
         save: { [weak self] in try self?.save($0, of: $1) })
 
-    func beginSignIn(expired: Bool = false) { error = nil; signIn.begin(expired: expired) }
+    func openSignIn() { error = nil; signIn.beginAgain() }
 
     var connecting: Bool { signIn.isBusy }
 

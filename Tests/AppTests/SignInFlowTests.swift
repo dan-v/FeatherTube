@@ -19,15 +19,15 @@ import TubeCore
     let whole = SignInFlowTests.jar(SignInReport.Cookies.expected)
 
     @Test func googlesPageSignsInAndIsGone() async throws {
-        flow.begin(expired: true)
-        #expect(flow.step == .start && flow.expired && flow.google == nil)
+        flow.begin()
+        #expect(flow.step == .start && flow.google == nil)
         flow.signInWithGoogle()
         let page = try #require(flow.google)
         #expect(flow.step == .onGoogle && flow.isBusy)
         page.ended?(.signedIn(whole))
         #expect(flow.google == nil && flow.step == .checking && page.ended == nil)
         await until({ self.flow.step == .idle })
-        #expect(saved == ["Someone"] && !flow.expired && flow.report?.text.hasSuffix("Worked\n") == true)
+        #expect(saved == ["Someone"] && flow.report?.text.hasSuffix("Worked\n") == true)
     }
 
     @Test func whatWentWrongIsSaidAndTriedAgain() async throws {
@@ -50,6 +50,25 @@ import TubeCore
         flow.google?.ended?(.signedIn(whole))
         await until({ !self.flow.isBusy })
         #expect(flow.step == .failed(.notSaved("The Keychain is locked.")))
+    }
+
+    /// A session that has ended: one press to Google's page, and Cancel is back in the app.
+    @Test func signingInAgainGoesStraightToGoogle() async {
+        flow.beginAgain()
+        #expect(flow.step == .onGoogle)
+        flow.back()
+        #expect(flow.step == .idle && flow.google == nil)
+        flow.beginAgain()
+        flow.google?.ended?(.notSignedIn)
+        #expect(flow.step == .failed(.signedOut))
+        flow.back()
+        #expect(flow.step == .idle && saved.isEmpty)
+        flow.beginAgain()
+        flow.google?.ended?(.signedIn(whole))
+        await until({ self.flow.step == .idle })
+        #expect(saved == ["Someone"])
+        flow.begin()
+        #expect(flow.step == .start, "signed out later, it starts at the first step again")
     }
 
     @Test func leavingSavesNothing() async throws {
