@@ -136,10 +136,11 @@ check_shipping() {
 
 # MARK: apps
 
-# The icon in every size and appearance (Assets.car), and an .icns for what still reads one.
+# The icon in every size and appearance (Assets.car), and an .icns for what still reads one. From $root, never a relative path:
+# actool leaves the work to ibtoold, which stays in the folder it was started in, so it would take another checkout's.
 bundle_icon() {
-  xcrun actool Resources/AppIcon.icon --compile "$1/Contents/Resources" --app-icon AppIcon --platform macosx --target-device mac \
-    --minimum-deployment-target 27.0 --output-partial-info-plist .build/icon.plist --output-format human-readable-text >.build/icon.log ||
+  xcrun actool "$root/Resources/AppIcon.icon" --compile "$1/Contents/Resources" --app-icon AppIcon --platform macosx --target-device mac \
+    --minimum-deployment-target 27.0 --output-partial-info-plist "$root/.build/icon.plist" --output-format human-readable-text >.build/icon.log ||
     { cat .build/icon.log; exit 1; }
 }
 
