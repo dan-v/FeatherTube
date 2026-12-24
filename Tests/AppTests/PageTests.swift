@@ -73,8 +73,8 @@ import TubeCore
         page.setScrolled(true); page.setScrolled(false); #expect(!page.defersUpdates, "scrolled, then back at the top")
         page.appear(settles: true)
         page.settle(away: false); #expect(!page.defersUpdates, "it had nowhere to go")
-        page.setScrolled(true); page.settle(away: false)
-        #expect(page.defersUpdates, "settling is over: only a scroll moves it")
+        page.appear(settles: false)
+        page.settle(away: true); #expect(page.defersUpdates, "nothing was held, and it's back where it was left all the same")
     }
 
     @Test func aHeldAnswerIsTakenOnce() {

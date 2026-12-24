@@ -221,6 +221,7 @@ private struct FeedPageView: View {
     @ViewBuilder private var content: some View {
         let _ = day
         let metrics = metrics, listing = width > 0 ? listing(columns: metrics.columns) : FeedListing()
+        let _ = grid.list = list
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 1)
             if let channel { channelHeader(channel).padding(.bottom, Space.s24) }
@@ -330,9 +331,9 @@ private struct FeedPageView: View {
     /// The page is where it was left, or at its top: where that is says whether a refresh held for the way back goes in.
     private func settled() {
         guard library.selection == route else { return }
-        // Said of the list before it, if there was one on this page.
-        grid.away = nil
-        library.scrollSettled(away: (grid.view?.pageOffset ?? 0) > 120)
+        let away = (grid.view?.pageOffset ?? 0) > 120
+        grid.away = away   // it was the last list's, if this page had another
+        library.scrollSettled(away: away)
     }
 
     private var layoutVideos: [FeedVideo] { grid.videos }
@@ -489,14 +490,14 @@ private struct FeedPageView: View {
 
     /// A channel's playlists in the feed's columns; each opens the playlist page.
     @ViewBuilder private func channelPlaylists(_ channel: Channel) -> some View {
-        let grid = cardGrid
+        let shown = grid, grid = cardGrid
         if let playlists = library.channelPages.playlists.values[channel.id], !playlists.isEmpty {
             LazyVStack(alignment: .leading, spacing: 0) { ForEach(stride(from: 0, to: playlists.count, by: grid.columns).map { $0 }, id: \.self) { start in
                 HStack(alignment: .top, spacing: GridMetrics.spacing) {
                     ForEach(playlists[start..<min(start + grid.columns, playlists.count)]) { PlaylistCard(playlist: $0, width: grid.cardWidth) }
                 }
                 .padding(.bottom, grid.rowGap)
-            } }.background(ListPlace(page: list))
+            } }.background(ListPlace(page: list, isShown: { shown.list === $0 }))
         } else {
             let tab = library.channelPages.playlists
             empty(.list(loading: tab.loading.contains(channel.id) || tab.values[channel.id] == nil, failure: tab.errors[channel.id],

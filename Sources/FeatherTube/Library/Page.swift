@@ -128,10 +128,7 @@ final class Page {
         scrolledAway = away
     }
     /// It has scrolled back to where it was, or had nowhere to go: its place is real from here.
-    func settle(away: Bool) {
-        guard settling else { return }
-        settling = false; scrolledAway = away
-    }
+    func settle(away: Bool) { settling = false; scrolledAway = away }
     func setSelecting(_ selecting: Bool) { self.selecting = selecting }
     func returnToTop() { settling = false; scrolledAway = false }
 }

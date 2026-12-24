@@ -122,7 +122,7 @@ final class Library {
         change(page)
         if !page.defersUpdates { applyHeldAnswer() }
     }
-    /// The page has scrolled back to where it was (or had nowhere to go): a hold waiting for that ends, at the page's real place.
+    /// The page has scrolled back to where it was (or had nowhere to go), and what it held may wait on or go in.
     func scrollSettled(away: Bool) { placed { $0.settle(away: away) } }
     func setFeedScrolled(_ away: Bool) { placed { $0.setScrolled(away) } }
     /// The New videos pill: what's held goes in now, wherever the page is.

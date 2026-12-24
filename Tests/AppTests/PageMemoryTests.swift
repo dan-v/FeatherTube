@@ -125,12 +125,15 @@ import TubeCore
         #expect(app.ringed == ringed)
     }
 
+    /// This Mac's and YouTube's. What the library knows of the page's place is that of the one on show.
     @Test func eachOfHistorysTwoListsHasItsOwnPlace() async throws {
-        let app = AppModel.quiet(feeds: feeds)
+        let app = AppModel.quiet(feeds: feeds), page = app.library.page("history")
         for n in 0..<90 { app.playbackLibrary.recordWatch(.sample(n), seconds: 60) }
         app.navigator.selectPage(.history)
         let stage = PageStage(app)
         await stage.settled()
+        stage.scroll?.scrollPage(to: 2_000)
+        #expect(page.defersUpdates)
         app.library.selectHistorySource(.youtube)
         await until({ feeds.history.isWaiting })
         feeds.history.give((0..<90).map { FeedVideo.sample($0) })
@@ -140,16 +143,36 @@ import TubeCore
             await until({ stage.layOut(); return stage.grid !== last && stage.grid?.onScroll != nil })
         }
         await until({ stage.layOut(); return stage.grid?.videos.first?.id == FeedVideo.sample(0).id && stage.grid?.onScroll != nil })
-        await show(.local)
-        #expect(stage.offset == 0)
-        stage.scroll?.scrollPage(to: 2_000)
-        await show(.youtube)
-        #expect(stage.offset == 0, "the other's place isn't this one's")
+        #expect(stage.offset == 0 && !page.defersUpdates, "the other's place isn't this one's")
         stage.scroll?.scrollPage(to: 700)
         await show(.local)
-        #expect(stage.offset == 2_000)
+        #expect(stage.offset == 2_000 && page.defersUpdates)
         await show(.youtube)
         #expect(stage.offset == 700)
+    }
+
+    @Test func eachOfAChannelsOrdersHasItsOwnPlace() async {
+        let app = AppModel.quiet(feeds: feeds), id = Channel.sample(3).id, page = app.library.page(id)
+        func videos(_ numbers: Range<Int>) -> [FeedVideo] { numbers.map { .sample($0, channel: .sample(3)) } }
+        app.library.channelPages.fetchSortedUploads = { _, _ in FeedPage(videos: videos(200..<300), more: nil) }
+        app.navigator.open(.channel(id))
+        await until({ feeds.channel.isWaiting })
+        feeds.channel.give(ChannelFeed(channel: .sample(3), videos: videos(0..<100)))
+        let stage = PageStage(app)
+        await stage.settled()
+        func show(_ sort: ChannelSort) async {
+            let last = stage.grid
+            app.navigator.channelTabRequest = .init(channel: id, tab: .videos, sort: sort)
+            await until({ stage.layOut(); return stage.grid !== last && stage.grid?.onScroll != nil })
+        }
+        stage.scroll?.scrollPage(to: 900)
+        await show(.popular)
+        #expect(stage.grid?.videos.first == videos(200..<201).first && stage.offset == 0 && !page.defersUpdates)
+        stage.scroll?.scrollPage(to: 600); stage.scroll?.scrollPage(to: 0)
+        await show(.latest)
+        #expect(stage.offset == 900 && page.defersUpdates)
+        stage.scroll?.scrollPage(to: 0)
+        #expect(!page.defersUpdates, "nor is where the other was last seen")
     }
 
     // MARK: Pages that aren't cards
@@ -274,5 +297,9 @@ import TubeCore
         stage.layOut()
         app.goBack()
         await until({ stage.layOut(); return stage.offset == 1_500 }, "where they were left")
+        app.navigator.channelTabRequest = .init(channel: Channel.sample(3).id, tab: .live)
+        await until({ stage.layOut(); return stage.offset == 0 })
+        app.navigator.channelTabRequest = .init(channel: Channel.sample(3).id, tab: .playlists)
+        await until({ stage.layOut(); return stage.offset == 1_500 }, "nor does another tab lose it")
     }
 }

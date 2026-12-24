@@ -4,6 +4,9 @@ import TubeCore
 /// The page's hold on its grid: for the keys, which act on what's shown, and for what waits on the scroll.
 @MainActor final class GridHandle {
     weak var view: GridView?
+    /// The list on show, where the page has several (a channel's tabs and orders). As one gives way to another the page is short for a
+    /// moment, which puts it at its top: that isn't where the last one was left.
+    var list: PageMemory?
     /// Whether the page was last said to be scrolled down.
     var away: Bool?
     var videos: [FeedVideo] { view?.videos ?? [] }
@@ -55,8 +58,9 @@ struct FeedGrid: View {
             let view = GridView(app: app, page: page, pictures: pictures)
             view.show(content)
             app.hero.cardFrame = { [weak view] in view?.pictureInWindow($0) }
-            let done = { [page, scrolled, settled, weak view] in
+            let done = { [handle, page, scrolled, settled, weak view] in
                 view?.onScroll = { view in
+                    guard handle.list === page else { return }
                     page.place = view.place
                     scrolled(view)
                 }
