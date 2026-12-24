@@ -82,6 +82,17 @@ import TubeCore
         #expect(SignInText.google(.refused) != nil && SignInText.google(.passkey) != nil && SignInText.google(.password) == nil)
     }
 
+    @Test func theWindowOnlyOpensGoogleAndYouTube() throws {
+        let opened = [GooglePage.address.absoluteString, "https://www.youtube.com/signin", "https://accounts.youtube.com/accounts/SetSID", "https://support.google.com/accounts",
+                      "https://accounts.google.co.uk/accounts/SetSID", "https://accounts.google.com.au/accounts/SetSID"]
+        let kept = ["http://accounts.google.com/", "https://accounts.google.com:8443/", "https://accounts.google.com@example.org/", "https://google.com@accounts.google.com/",
+                    "https://accounts.google.com.example.org/", "https://notgoogle.com/", "https://youtube.com.evil.example/", "https://login.example.edu/", "https://maps.google.de/",
+                    "about:blank", "file:///etc/hosts", "javascript:alert(1)", "data:text/html,x"]
+        for address in opened { #expect(GooglePage.opens(try #require(URL(string: address))), "\(address)") }
+        for address in kept { #expect(!GooglePage.opens(try #require(URL(string: address))), "\(address)") }
+        #expect(SignInText.google(.elsewhere) != nil)
+    }
+
     /// Google's own cookies stay in the web view, which is thrown away.
     @Test func onlyYouTubesCookiesAreTaken() throws {
         func cookie(_ name: String, _ domain: String) throws -> HTTPCookie {

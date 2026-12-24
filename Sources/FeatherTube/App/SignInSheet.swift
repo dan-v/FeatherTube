@@ -76,7 +76,11 @@ private struct GooglePanel: View {
 
 private struct WebPage: NSViewRepresentable {
     let view: NSView
-    func makeNSView(context: Context) -> NSView { view }
+    /// With the keys from the start, so the address can be typed at once.
+    func makeNSView(context: Context) -> NSView {
+        Task { view.window?.makeFirstResponder(view) }
+        return view
+    }
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
@@ -142,6 +146,7 @@ enum SignInText {
     static func google(_ place: GooglePage.Place) -> String? {
         switch place {
         case .passkey: "Passkeys and security keys don’t work in this window. Choose “Try another way” below."
+        case .elsewhere: "This window only opens Google and YouTube, so it stopped there. Accounts that sign in on a company’s or school’s own page don’t work here."
         case .refused: "Google didn’t accept signing in from inside this app. Nothing is wrong with your account."
         default: nil
         }

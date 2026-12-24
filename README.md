@@ -60,9 +60,9 @@ You need a Mac with Apple silicon, macOS 27 or later, and a YouTube account.
    xattr -dr com.apple.quarantine "/Applications/FeatherTube.app"
    ```
 
-3. Open it and sign in. The app lists the browsers on your Mac that are signed in to YouTube, and you pick one. Chrome, Arc, Brave, Edge, Vivaldi, Chromium and Firefox work; Safari doesn't yet.
+3. Open it and sign in with Google.
 
-The app copies that browser's YouTube session into your Keychain, and never sees your Google password. For browsers other than Firefox, macOS asks for your Mac's password first. Click **Always Allow**. It asks again after an update.
+You sign in on Google's own page, in a window that only opens Google and YouTube. FeatherTube doesn't read or keep your password. It keeps YouTube's sign-in in your Mac's Keychain, and after an update macOS may ask for your Mac's password to open it again: click **Always Allow**. [Security](SECURITY.md) has the details. Passkeys don't work in that window, so choose "Try another way" if Google offers one.
 
 To build it yourself, see [Development](docs/DEVELOPMENT.md).
 

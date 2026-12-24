@@ -10,7 +10,7 @@ extension Notification.Name {
     static let sessionAttention = Notification.Name("FeatherTube.sessionAttention")
 }
 
-/// Session material stays out of the library and bundle. An explicit private development export takes precedence over Keychain.
+/// Session material stays out of the library and bundle. A development build can keep it in a private file instead of the Keychain.
 @MainActor @Observable
 final class PremiumSession {
     private(set) var connected: Bool
@@ -38,7 +38,14 @@ final class PremiumSession {
     private static var lookedUp = false
     static let localSessionURL = AppFolders.support.appendingPathComponent("Development/youtube-session.cookies.txt")
     /// A private development home always uses its own file: it must never read, replace or delete the real Keychain session.
-    static var usesLocalSession: Bool { AppFolders.usesDevelopmentHome || FileManager.default.fileExists(atPath: localSessionURL.path) }
+    /// The app people have never does: its session is in the Keychain and nowhere else.
+    static var usesLocalSession: Bool {
+        #if DEBUG || DEV_HARNESS
+        AppFolders.usesDevelopmentHome || FileManager.default.fileExists(atPath: localSessionURL.path)
+        #else
+        false
+        #endif
+    }
     /// A launch flag for measurements and checks, which the shipping app ignores without a development session.
     static func devFlag(_ name: String) -> Bool { CommandLine.arguments.contains(name) && usesLocalSession }
 

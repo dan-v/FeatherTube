@@ -272,6 +272,9 @@ private struct AccountSettings: View {
                     } icon: { Image(systemName: "exclamationmark.triangle") }
                         .font(TubeStyle.meta).foregroundStyle(.secondary)
                 }
+            } footer: {
+                Text("Signing out removes your sign-in and your account’s lists from this Mac. To end it at Google too, find this Mac in [your devices](https://myaccount.google.com/device-activity).")
+                    .font(TubeStyle.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section {
                 // Signed out it reads as off, since nothing can be sent.

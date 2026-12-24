@@ -12,7 +12,9 @@ import WebKit
 final class GooglePage: NSObject {
     /// Where on the way it is. The names go in Copy Details, so they're only ever these.
     enum Place: String {
-        case opening = "opening", email = "email", password = "password", passkey = "passkey", twoStep = "second step", refused = "refused by Google"
+        case opening, email, password, passkey, twoStep = "second step", refused = "refused by Google"
+        /// It wanted to go to a site this window doesn't open, as a work or school account's own sign-in is.
+        case elsewhere = "another site"
         case youTube = "back at YouTube", other = "another page"
     }
     enum End { case signedIn(Data), notSignedIn, failed(any Error) }
@@ -42,6 +44,12 @@ final class GooglePage: NSObject {
     /// accounts.google.com, or a country's, where Google signs people in to its local site too (accounts.google.de, .co.uk, .com.au).
     static func isGoogleSignIn(_ host: String) -> Bool { host.lowercased().wholeMatch(of: /accounts\.google\.(com|((co|com)\.)?[a-z]{2})/) != nil }
 
+    /// Where the window goes: Google's and YouTube's own hosts, over HTTPS.
+    static func opens(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.port == nil, let host = url.host?.lowercased() else { return false }
+        return host.wholeMatch(of: /([a-z0-9-]+\.)*(google|youtube)\.com/) != nil || isGoogleSignIn(host)
+    }
+
     static func place(of url: URL) -> Place {
         guard let host = url.host?.lowercased() else { return .other }
         if ["www.youtube.com", "m.youtube.com"].contains(host) { return .youTube }
@@ -70,6 +78,8 @@ final class GooglePage: NSObject {
         isDone = true; ended = nil; watching = []
         guard loads else { return }
         view.stopLoading(); view.navigationDelegate = nil; view.uiDelegate = nil
+        // It's only in memory and goes with the view, but not before now.
+        view.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
     }
 
     private func makeView() -> WKWebView {
@@ -77,7 +87,7 @@ final class GooglePage: NSObject {
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self; view.uiDelegate = self
-        view.allowsLinkPreview = false
+        view.allowsLinkPreview = false; view.isInspectable = false
         // Google goes from step to step without loading a page, which only the address tells.
         watching = [view.observe(\.url) { [weak self] view, _ in MainActor.assumeIsolated { self?.moved(to: view.url) } },
                     view.observe(\.isLoading) { [weak self] view, _ in MainActor.assumeIsolated { self?.isLoading = view.isLoading } }]
@@ -85,7 +95,7 @@ final class GooglePage: NSObject {
     }
 
     private func moved(to url: URL?) {
-        guard !isDone, let url, let host = url.host else { return }
+        guard !isDone, let url, let host = url.host, Self.opens(url) else { return }
         self.host = host
         go(Self.place(of: url))
     }
@@ -104,7 +114,9 @@ final class GooglePage: NSObject {
 extension GooglePage: WKNavigationDelegate, WKUIDelegate {
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard action.targetFrame?.isMainFrame == true else { return .allow }
-        return action.request.url?.scheme == "https" ? .allow : .cancel
+        if action.request.url.map(Self.opens) == true { return .allow }
+        go(.elsewhere)
+        return .cancel
     }
     func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         if response.isForMainFrame, let answer = response.response as? HTTPURLResponse, answer.statusCode == 403, answer.url?.host.map(Self.isGoogleSignIn) == true { go(.refused) }
