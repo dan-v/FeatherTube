@@ -309,6 +309,10 @@ final class PlayerModel {
     @ObservationIgnored private var sessionObserver: NSObjectProtocol?
     /// Renewed by every open, a switch or a recovery included, and by Stop and a file (`OpenTicket`); views key on it.
     var selectionID: UUID { pipeline.ticket.selectionID }
+    /// Moves on with each thing a person chooses: a video, the next one, a playlist, or to close the player. Not with where Up Next or a
+    /// recovery goes by itself. A playlist that took a while to read sees by it that something else was chosen since.
+    @ObservationIgnored private(set) var choice = 0
+    @discardableResult func noteChoice() -> Int { choice &+= 1; return choice }
     /// The length YouTube gave, or a file's card, for while the item doesn't know its own.
     private var currentDuration: Double? { installed.map(\.stream.duration) ?? currentVideo?.duration }
     @ObservationIgnored private var mediaResources: ManifestServer.Served?
@@ -500,6 +504,7 @@ final class PlayerModel {
     }
 
     func openVideo(_ video: FeedVideo, revealPlayer: Bool = true, trigger: OpenTrigger = .user, startAt: Double? = nil, preview: CarriedPreview? = nil, origin: StartOrigin = StartOrigin()) {
+        if trigger == .user { noteChoice() }
         if isUp(video.id) {
             if revealPlayer && !floatingPlayerOpen { showingPlayer = true }
             if trigger == .queue { playAgain(video.id) } else if let startAt { seek(to: startAt) }
@@ -637,6 +642,7 @@ final class PlayerModel {
     }
 
     func open(_ text: String, video: FeedVideo? = nil, revealPlayer: Bool = true, trigger: OpenTrigger = .user, startAt: Double? = nil) {
+        if trigger == .user { noteChoice() }
         startOpen(text, video: video, revealPlayer: revealPlayer, trigger: trigger, startAt: startAt, continuing: false)
     }
 
@@ -1364,6 +1370,7 @@ final class PlayerModel {
     }
 
     func stop() {
+        noteChoice()
         surfaces.leaveFullScreen()
         closeFloatingPlayer()
         cancelResolution(); change { $0.pause() }
