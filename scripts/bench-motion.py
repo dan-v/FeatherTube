@@ -27,60 +27,18 @@ the window: other load moves every number, and a real pointer over the cards end
                                        (--no-native-premium: signed-in starts the earlier way, cookieless then the
                                         helper's upgrade; --no-native-resolve: the helper only)
 """
-import argparse, errno, functools, json, os, pathlib, statistics, subprocess, sys, time
+import argparse, functools, json, pathlib, statistics, sys, time
+
+from dev_app import HOME, ROOT, command, started
 
 print = functools.partial(print, flush=True)   # progress shows when the output goes to a file
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEV = [str(ROOT / "scripts/yt"), "dev"]
-APP = str(ROOT / ".build/FeatherTube Dev.app/Contents/MacOS")   # what `dev` starts and stops
-FIFO = ROOT / ".build/dev/fifo"
-OUTPUT = ROOT / ".build/dev/fifo.out"
-STARTUP = ROOT / ".build/dev-home/Caches/last-startup.json"
+STARTUP = HOME / "Caches/last-startup.json"
 SCRATCH = ROOT / ".build/dev/bench-motion-history.sqlite"
-SESSION = ROOT / ".build/dev-home/Application Support/Development/youtube-session.cookies.txt"   # looked for, never read
+SESSION = HOME / "Application Support/Development/youtube-session.cookies.txt"   # looked for, never read
 BUDGETS = json.loads((ROOT / "docs/performance/motion-budgets.json").read_text())
 PHASES = ("resolve", "prepare", "first_frame", "audio", "motion", "total")
 HOVER_CARDS = 10   # candidates for the six hovers: some are stacked under another card, and a private one never previews
-
-
-class AppDied(Exception):
-    """The development app quit (crashed) mid-run: the run has failed."""
-
-
-def app_running():
-    return subprocess.run(["pgrep", "-f", APP], stdout=subprocess.DEVNULL).returncode == 0
-
-
-def command(line, timeout=5.0):
-    """Sends one harness command straight to the pipe and returns its reply, without its half-second pause. Opening a pipe
-    nobody reads blocks forever, so it's opened without blocking: no reader within the timeout, or the app gone while waiting
-    for the reply, means the app died, and the run stops there."""
-    before = OUTPUT.read_text().count("\n") if OUTPUT.exists() else 0
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            pipe = os.open(FIFO, os.O_WRONLY | os.O_NONBLOCK)
-            break
-        except OSError as error:   # ENXIO: no reader yet (or any more); ENOENT: no pipe
-            if error.errno not in (errno.ENXIO, errno.ENOENT):
-                raise
-            if not app_running() or time.monotonic() > deadline:
-                raise AppDied(f"no reader on the pipe for {line!r}")
-            time.sleep(0.05)
-    try:
-        os.write(pipe, (line + "\n").encode())
-    finally:
-        os.close(pipe)
-    while time.monotonic() < deadline:
-        lines = OUTPUT.read_text().splitlines() if OUTPUT.exists() else []
-        for reply in lines[before:]:
-            if reply.startswith(line + " => "):
-                return reply[len(line) + 4:]
-        if not app_running():
-            raise AppDied(f"quit before answering {line!r}")
-        time.sleep(0.01)
-    sys.exit(f"No reply to {line!r}")
 
 
 def wait_for(predicate, seconds, step=0.05):
@@ -268,15 +226,11 @@ def main():
     parser.add_argument("--app-args", default="")
     args = parser.parse_args()
     cases = args.cases.split(",")
-    if not args.no_build:
-        subprocess.run([*DEV, "build", "release"], check=True)
     for suffix in ("", "-wal", "-shm"): pathlib.Path(f"{SCRATCH}{suffix}").unlink(missing_ok=True)
     # With no session its window would be the sign-in.
     account = [] if SESSION.exists() else ["--sample-account"]
-    subprocess.run([*DEV, "start", *account, "--measure-inline-motion", f"--playback-file={SCRATCH}", *args.app_args.split()],
-                   check=True, stdout=subprocess.DEVNULL)
     results = {}
-    try:
+    with started(*account, "--measure-inline-motion", f"--playback-file={SCRATCH}", *args.app_args.split(), build=not args.no_build):
         command("page latest"); command("mini front")
         # The feed loads and the warm helper starts at launch; nothing is measured until both have settled.
         if not wait_for(lambda: len(ids()) >= 2 * args.runs + HOVER_CARDS + 1, 60, step=1):
@@ -298,13 +252,6 @@ def main():
         if "cached" in cases:
             print("cached (stream resolved ahead, as look-ahead does)")
             results["cached"] = summarize(run_cached(args.runs, fresh, args.verbose))
-    except AppDied as died:
-        reports = sorted(pathlib.Path.home().glob("Library/Logs/DiagnosticReports/FeatherTube-*.ips"), key=lambda p: p.stat().st_mtime)
-        print(f"\nFAILED: the development app died mid-run ({died})."
-              + (f" Newest crash report: {reports[-1]}" if reports and time.time() - reports[-1].stat().st_mtime < 120 else ""))
-        sys.exit(1)
-    finally:
-        subprocess.run([*DEV, "stop"])
     print("\nmedian / p90 in seconds")
     print(f"{'':10}" + "".join(f"{name:>15}" for name in PHASES))
     for case, rows in results.items():

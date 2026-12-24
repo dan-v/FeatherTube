@@ -11,31 +11,16 @@ A made-up signed-in library (`--sample-account`) in .build/dev-home, or what's t
   scripts/yt bench redraws --write      what this counts, with room, becomes the budget
 Counts move with the network (a partial answer is one more redraw), so the budgets have room for that.
 """
-import json, math, os, pathlib, re, sqlite3, statistics, subprocess, sys, time
+import json, math, pathlib, re, sqlite3, statistics, sys, time
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEV = [str(ROOT / "scripts/yt"), "dev"]
-FIFO, REPLIES = ROOT / ".build/dev/fifo", ROOT / ".build/dev/fifo.out"
-FEEDS = ROOT / ".build/dev-home/Application Support/feeds.sqlite"
+from dev_app import HOME, ROOT, command, made_up_home, started
+
+FEEDS = HOME / "Application Support/feeds.sqlite"
 BUDGETS = ROOT / "docs/performance/redraws-budgets.json"
 RUNS = 3
 # The pages and the chrome: rows and cards add up across every one on screen, and say more about the window than about a redraw.
 JUDGED = ("FeedGrid", "FeedPageView", "FeedScreen", "MainView", "Sidebar", "SidebarList", "Toolbar")
 CARDS = 12   # drawn at least, in a 1440 by 900 window
-
-
-def command(text, timeout=20):
-    before = REPLIES.read_text().count("\n") if REPLIES.exists() else 0
-    descriptor = os.open(FIFO, os.O_WRONLY)
-    os.write(descriptor, (text + "\n").encode())
-    os.close(descriptor)
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        lines = REPLIES.read_text().splitlines() if REPLIES.exists() else []
-        if len(lines) > before:
-            return lines[before].split(" => ", 1)[-1]
-        time.sleep(0.01)
-    sys.exit(f"No reply to {text!r}")
 
 
 def settle(quiet=1.0, timeout=60):
@@ -88,12 +73,8 @@ def judge(results):
 
 
 def main():
-    if "--no-build" not in sys.argv:
-        subprocess.run([*DEV, "build", "release"], check=True, stdout=subprocess.DEVNULL)
-    if not (ROOT / ".build/dev-home").exists():
-        subprocess.run([sys.executable, str(ROOT / "scripts/made-up-home.py"), str(ROOT / ".build/dev-home")], check=True)
-    subprocess.run([*DEV, "start", "--sample-account"], check=True, stdout=subprocess.DEVNULL)
-    try:
+    made_up_home()
+    with started("--sample-account", build="--no-build" not in sys.argv):
         command("page latest"); settle(quiet=4)
         shown = {key: int(value) for key, value in re.findall(r"(\w+)=(\d+)", command("cards"))}
         if shown.get("worded", 0) < CARDS:
@@ -142,8 +123,6 @@ def main():
             pathlib.Path(sys.argv[sys.argv.index("--json") + 1]).write_text(json.dumps(results, indent=2) + "\n")
         if "--write" in sys.argv:
             BUDGETS.write_text(json.dumps({name: {view: math.ceil(counts[view] * 1.5) for view in JUDGED if view in counts} for name, counts in results.items()}, indent=2) + "\n")
-    finally:
-        subprocess.run([*DEV, "stop"])
     sys.exit(0 if judge(results) else 1)
 
 

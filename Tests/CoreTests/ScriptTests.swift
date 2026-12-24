@@ -163,6 +163,24 @@ private final class Checkout {
         }
     }
 
+    // MARK: bench
+
+    /// They speak to an app of their own over a pipe, which waits forever for somebody who isn't there.
+    @Test func aBenchmarkWhoseAppQuitEndsAndStopsWhatItStarted() throws {
+        for name in ["motion", "redraws", "scroll"] {
+            let checkout = try Checkout(programs: ["open": "mkfifo .build/dev/fifo; print open >>log", "pkill": "print stop >>log", "sleep": ""],
+                                        files: ["docs/performance/\(name)-budgets.json": "{}", ".build/dev-home/library": ""])
+            #expect(try checkout.yt("bench", name, "--no-build") == 1 && checkout.said.contains("the development app died"), "\(name): \(checkout.said)")
+            #expect(checkout.read("log") == "stop\nopen\nstop\n")
+        }
+    }
+
+    @Test func aPlayerThatWasAskedForIsMeasuredOrMissed() throws {
+        let checkout = try Checkout(programs: ["swift": "print 'error: no such module'; exit 1"])
+        #expect(try checkout.yt("bench", "players", "--only", "chorme") == 1 && checkout.said.contains("Not found: chorme"), "\(checkout.said)")
+        #expect(try checkout.yt("bench", "players", "--only", "lite") == 1 && checkout.said.contains("no such module"), "a checkout's first build comes first: \(checkout.said)")
+    }
+
     // MARK: fixtures
 
     /// Records without the network: a new search and nothing else, though the parsers' tests need every recording there was. PARSERS is what
