@@ -103,9 +103,13 @@ final class AppModel {
             MainWindow.front { self.session.openSignIn() }
         }
         library.connectionTrouble = { [weak self] trouble in self?.feedNeedsNetwork(trouble) }
+        library.accountChanged = { [weak self] in self?.edits.forget() }
         let cleaner = WatchLaterCleaner(library: library, edits: edits)
         playback.onWatchFinished = { cleaner.finished($0, reachedEnd: $1, position: $2) }
     }
+
+    /// Before a backup replaces this Mac's lists: what's playing stops, and ⌘Z keeps nothing that would put the old ones back.
+    func prepareForRestore() { playback.stop(); edits.forget() }
 
     /// Held only while a feed page has failed for want of the network.
     @ObservationIgnored private var feedNetworkWait: NetworkWait?

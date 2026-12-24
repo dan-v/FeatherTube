@@ -16,6 +16,8 @@ import TubeCore
         undoManager()?.registerUndo(withTarget: self, handler: undo)
         undoManager()?.setActionName(name)
     }
+    /// After a restore, or as another account: the lists aren't the ones these changes were made to.
+    func forget() { undoManager()?.removeAllActions(withTarget: self) }
 
     // MARK: The feeds
 

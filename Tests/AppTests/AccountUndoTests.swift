@@ -4,7 +4,7 @@ import TubeCore
 @testable import TestSupport
 @testable import FeatherTube
 
-/// ⌘Z and ⇧⌘Z over the account's own lists, with writes answered by hand.
+/// ⌘Z and ⇧⌘Z over the account's own lists, with writes answered by hand, and what ends them.
 @MainActor @Suite struct AccountUndoTests {
     let app: AppModel, account = FakeAccount(), undo = UndoManager()
     let video = FeedVideo.sample(1)
@@ -80,5 +80,29 @@ import TubeCore
         await until({ library.changingWatchLater.isEmpty })
         undo.undo()
         #expect(library.changingWatchLater.isEmpty && account.writes.count == 1)
+    }
+
+    // MARK: What ends it
+
+    @Test func anotherAccountHasNothingToUndo() async {
+        step { app.edits.toggleQueued(video) }
+        step { app.triage(video, .watchLater) }
+        await taken()
+        undo.undo(); await taken()
+        #expect(undo.canUndo && undo.canRedo)
+        account.key = "another"; account.fingerprint = "another session"
+        account.announcements.post(name: .sessionChanged, object: nil)
+        #expect(!undo.canUndo && !undo.canRedo)
+    }
+
+    /// The queue before a restore isn't put back over the backup's.
+    @Test func nothingFromBeforeARestoreComesBack() throws {
+        let store = HistoryStore(folder: TestMedia.folder.appending(path: "\(UUID())")), backup = PlaybackLibrary(store: store)
+        backup.enqueue(.sample(7)); backup.flush()
+        app.playbackLibrary.enqueue(video)
+        step { app.edits.clearQueue() }
+        #expect(undo.canUndo)
+        _ = try app.personal.restoreFile(store.url, playback: app.playbackLibrary, library: library, merge: false, beforeRestore: app.prepareForRestore)
+        #expect(!undo.canUndo && app.playbackLibrary.queue.map(\.title) == ["Video 7"])
     }
 }

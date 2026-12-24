@@ -34,7 +34,7 @@ import TubeCore
 
     func export(_ mac: Mac) throws -> Data { try mac.personal.backupData(playback: mac.playback, library: mac.library, defaults: defaults) }
     func restore(_ data: Data, to mac: Mac, merge: Bool) throws {
-        try mac.personal.restoreData(data, playback: mac.playback, library: mac.library, merge: merge, defaults: defaults)
+        try mac.personal.restoreData(data, playback: mac.playback, library: mac.library, merge: merge, defaults: defaults, beforeRestore: {})
     }
     func filledMac() throws -> Mac {
         let mac = Mac()
@@ -158,7 +158,7 @@ import TubeCore
             playback["history"] = (playback["history"] as! [Any]) + [["video": "nonsense"], 12]
             object["playback"] = playback
         }
-        #expect(try mac.personal.restoreData(data, playback: mac.playback, library: mac.library, merge: true, defaults: defaults) == 2)
+        #expect(try mac.personal.restoreData(data, playback: mac.playback, library: mac.library, merge: true, defaults: defaults, beforeRestore: {}) == 2)
         #expect(mac.playback.history.count == 1)
     }
 
@@ -220,7 +220,7 @@ import TubeCore
 
         playback.recordWatch(another, seconds: 9)
         let copy = daily.appending(path: days[6]).appending(path: HistoryStore.fileName)
-        #expect(try personal.restoreFile(copy, playback: playback, library: mac.library, merge: true) == 0)
+        #expect(try personal.restoreFile(copy, playback: playback, library: mac.library, merge: true, beforeRestore: {}) == 0)
         #expect(playback.resumePosition(for: video.id) == 50 && playback.resumePosition(for: another.id) == 9 && playback.error == nil)
         playback.flush()
         AutomaticBackup.runIfDue(in: mac.folder, now: today + 21 * 86_400)
@@ -234,7 +234,7 @@ import TubeCore
         source.playback.flush()
         try mac.library.restoreChannels([creator], merge: false)
         mac.playback.recordWatch(another, seconds: 9)
-        _ = try mac.personal.restoreFile(source.folder.appending(path: HistoryStore.fileName), playback: mac.playback, library: mac.library, merge: false)
+        _ = try mac.personal.restoreFile(source.folder.appending(path: HistoryStore.fileName), playback: mac.playback, library: mac.library, merge: false, beforeRestore: {})
         let next = mac.reopened()
         #expect(next.playback.history == source.playback.state.history && next.playback.queue == [video] && next.personal.hiddenChannels == [hidden])
         #expect(mac.library.channels == [creator] && mac.kept.count == 1)

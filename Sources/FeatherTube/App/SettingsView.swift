@@ -155,7 +155,7 @@ private struct DataSettings: View {
     @State private var dailyCopyTrouble: String?
 
     private func restore() {
-        outcome = app.personal.importBackup(playback: app.playbackLibrary, library: app.library, merge: mergeBackup, beforeRestore: app.playback.stop) ?? outcome
+        outcome = app.personal.importBackup(playback: app.playbackLibrary, library: app.library, merge: mergeBackup, beforeRestore: app.prepareForRestore) ?? outcome
         app.playback.reloadPreferences()
     }
 

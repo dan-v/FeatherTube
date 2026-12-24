@@ -214,6 +214,9 @@ final class Library {
         if signedOut { subscriptions.forget() }
     }
 
+    /// Told once an account has come or gone: what was done as the last one is over.
+    @ObservationIgnored var accountChanged: () -> Void = {}
+
     private static let accountPages = ["latest", "home", "watchLater", "history"]
     /// Everything read with the account.
     private func forgetAccountPages() {
@@ -238,6 +241,7 @@ final class Library {
         forgetAccountPages()
         searching.forgetAnswers()
         save()
+        accountChanged()
     }
 
     func prepareForRestore() {
