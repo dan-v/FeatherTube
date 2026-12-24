@@ -1,5 +1,4 @@
 import Foundation
-import MediaFixtures
 import Synchronization
 import Testing
 import TubeCore
@@ -292,17 +291,6 @@ private final class FakeMedia: Sendable {
             #expect(try await resolve(ask(signedIn: true), engine).stream.source == "tv_downgraded")
         }
         #expect(engine.offReason("native_premium") == "timed_out")
-    }
-
-    @Test func whatsAskedAfterASilenceGoesOverAnotherConnection() async throws {
-        let server = DistantServer(["page": Data("Hello".utf8)]), before = MediaEngine.session
-        var request = URLRequest(url: server.url("page"))
-        #expect(try await MediaEngine.send(request).1 == 200 && MediaEngine.session === before)
-        server.next("page", .silence)
-        request.timeoutInterval = 0.2
-        let error = await #expect(throws: URLError.self) { try await MediaEngine.send(request) }
-        #expect(error?.code == .timedOut && MediaEngine.session !== before)
-        #expect(try await MediaEngine.send(URLRequest(url: server.url("page"))).1 == 200)
     }
 
     /// A connection kept from before sleep, which the server has closed since.

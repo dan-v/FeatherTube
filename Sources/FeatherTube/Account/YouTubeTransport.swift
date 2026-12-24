@@ -18,7 +18,7 @@ struct HTTPFailure: LocalizedError {
 /// The network, for requests that may carry the session's cookies: only to YouTube's own hosts, and never on to another by a
 /// redirect. It keeps its connections, so a request after the first needs no new handshake.
 final class YouTubeTransport: Transport {
-    private let session: URLSession
+    private let session: ReplaceableSession
     private let pacer: RequestPacer
     private let closed = Mutex(false)
 
@@ -30,15 +30,12 @@ final class YouTubeTransport: Transport {
         config.httpCookieStorage = nil
         config.timeoutIntervalForRequest = 15
         if !protocols.isEmpty { config.protocolClasses = protocols }
-        session = URLSession(configuration: config, delegate: StaysOnYouTube(), delegateQueue: nil)
+        session = ReplaceableSession(config, delegate: StaysOnYouTube())
     }
-
-    /// Only once no request is left: an invalidated session answers one that asks for a task with an exception, which ends the app.
-    deinit { session.invalidateAndCancel() }
 
     nonisolated func cancel() {
         closed.withLock { $0 = true }
-        session.getAllTasks { $0.forEach { $0.cancel() } }
+        session.cancel()
     }
 
     func data(for request: URLRequest) async throws -> Data {

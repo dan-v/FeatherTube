@@ -61,8 +61,8 @@ actor ArtworkStore {
     /// Video pictures and channel pictures cache apart. Avatars are a few kilobytes and a channel's address changes when its
     /// picture does, so they are kept indefinitely in a store of their own; sharing one small cache, thumbnails (about 100 KB
     /// each) pushed every avatar out within a session, and each was downloaded again.
-    private let session: URLSession
-    private let avatarSession: URLSession
+    private let session: ReplaceableSession
+    private let avatarSession: ReplaceableSession
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpMaximumConnectionsPerHost = 4
@@ -72,15 +72,15 @@ actor ArtworkStore {
                                            directory: AppFolders.caches.appendingPathComponent("Thumbnails"))
         configuration.requestCachePolicy = .returnCacheDataElseLoad
         configuration.timeoutIntervalForRequest = 15
-        session = URLSession(configuration: configuration)
+        session = ReplaceableSession(configuration)
         let avatars = configuration.copy() as! URLSessionConfiguration
         avatars.urlCache = URLCache(memoryCapacity: 1024 * 1024, diskCapacity: 40 * 1024 * 1024,
                                     directory: AppFolders.caches.appendingPathComponent("Avatars"))
-        avatarSession = URLSession(configuration: avatars)
+        avatarSession = ReplaceableSession(avatars)
         now = { Date() }
     }
     /// With a host and a clock of the test's own.
-    init(session: URLSession, now: @escaping @Sendable () -> Date) { self.session = session; avatarSession = session; self.now = now }
+    init(session: ReplaceableSession, now: @escaping @Sendable () -> Date) { self.session = session; avatarSession = session; self.now = now }
 
     /// `soon`: a card on screen waits for it, so it goes ahead of prefetches and launch's housekeeping.
     func ask(_ url: URL, pixels: Int, soon: Bool = true) async -> PictureAnswer {
@@ -112,7 +112,7 @@ actor ArtworkStore {
         return answer
     }
 
-    private func download(_ url: URL, pixels: Int, live: Bool, from session: URLSession, soon: Bool) -> Task<PictureAnswer, Never> {
+    private func download(_ url: URL, pixels: Int, live: Bool, from session: ReplaceableSession, soon: Bool) -> Task<PictureAnswer, Never> {
         Task.detached(priority: soon ? .userInitiated : .utility) {
             var request = URLRequest(url: url)
             if live { request.cachePolicy = .useProtocolCachePolicy }

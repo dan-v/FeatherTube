@@ -140,7 +140,7 @@ actor MediaEngine {
                 NativePremium.note("net.\(source.name).miss.\(failure.label)")
                 // The next one would only take a while to find the same.
                 if failure.reason == .offline { throw URLError(.notConnectedToInternet) }
-                // Nothing came back over two connections (`retire`): the network's doing, not theirs.
+                // Nothing came back over two connections (`ReplaceableSession`): the network's doing, not theirs.
                 if silent.count > 1, !ask.log[\.heard] { throw URLError(.timedOut) }
                 if failure.reason == .live { ask.log[\.live] = true }
                 if source.name == first, failure.blamesSource { missing = failure.label }
@@ -189,38 +189,19 @@ actor MediaEngine {
 
     /// No cookie storage: an account's request carries the session's cookies in its header. (Its answers carry no `Set-Cookie`,
     /// measured; the session's rotation is `Resolver.keepSessionFresh`'s.) No redirects: those cookies go where they were sent.
-    private static func makeSession() -> URLSession {
+    private static let network: ReplaceableSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 10
-        return URLSession(configuration: config, delegate: NoRedirects.shared, delegateQueue: nil)
-    }
-    private static let current = Mutex(makeSession())
-    static var session: URLSession { current.withLock { $0 } }
+        return ReplaceableSession(config, delegate: NoRedirects.shared)
+    }()
 
     static let send: Transport = { request in
-        let session = session
-        do {
-            let (data, response) = try await session.data(for: request)
-            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
-        } catch let error as URLError where error.code == .timedOut && request.url?.host?.hasSuffix(".googlevideo.com") != true {
-            retire(session)
-            throw error
-        }
-    }
-
-    /// A connection can go dead without a word (a router forgot it). Over HTTP/2 a session holds on to one like that, whatever times
-    /// out on it (measured), so what's asked next goes out on another's.
-    private static func retire(_ silent: URLSession) {
-        guard current.withLock({ session in
-            guard session === silent else { return false }
-            session = makeSession()
-            return true
-        }) else { return }
-        // Whoever holds it can still ask.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 60) { silent.finishTasksAndInvalidate() }
+        // A file's host is hardly ever the last one's, and its silence says nothing of YouTube's.
+        let (data, response) = try await network.data(for: request, telling: request.url?.host?.hasSuffix(".googlevideo.com") != true)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
     /// A request to YouTube's API, paced. `log`: the resolve's it's for.
@@ -325,7 +306,7 @@ actor MediaEngine {
         connectedAt = Date()
         var request = URLRequest(url: URL(string: "https://www.youtube.com/generate_204")!)
         request.httpMethod = "HEAD"
-        request.timeoutInterval = 4   // one gone dead since is found before the click (`retire`)
+        request.timeoutInterval = 4   // one gone dead since is found before the click (`ReplaceableSession`)
         _ = try? await transport(request)
     }
 

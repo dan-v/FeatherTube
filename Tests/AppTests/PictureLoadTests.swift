@@ -64,7 +64,7 @@ import TubeCore
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [Host.self]
         configuration.requestCachePolicy = .returnCacheDataElseLoad
-        store = ArtworkStore(session: URLSession(configuration: configuration), now: { [clock] in clock.now })
+        store = ArtworkStore(session: ReplaceableSession(configuration), now: { [clock] in clock.now })
     }
     private func load(_ url: URL, else fallback: URL? = nil) async -> CGImage? {
         await loadPicture(url, fallback: fallback, pixels: 64, from: store, pause: { [clock] in try await clock.wait($0) })
