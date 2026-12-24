@@ -199,8 +199,9 @@ actor MediaEngine {
     }()
 
     static let send: Transport = { request in
-        // A file's host is hardly ever the last one's, and its silence says nothing of YouTube's.
-        let (data, response) = try await network.data(for: request, telling: request.url?.host?.hasSuffix(".googlevideo.com") != true)
+        // Of a media file only the status is wanted (`endStatus`). A server that took no notice of the range would send all of it.
+        let (data, response) = request.url?.host?.hasSuffix(".googlevideo.com") == true
+            ? (Data(), try await network.head(of: request)) : try await network.data(for: request)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
