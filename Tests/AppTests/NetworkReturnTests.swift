@@ -97,6 +97,24 @@ import TubeCore
         setup.done()
     }
 
+    /// Closed with the failure up, opened again where there's Wi-Fi: it's ready where it was, and says nothing until asked.
+    @Test(arguments: [true, false]) func afterSleepItComesBackPaused(inMidPlay: Bool) async {
+        let setup = Setup(), start = ContinuousClock.now
+        if inMidPlay { await setup.open(at: 30); await setup.offline() } else {
+            setup.connection(false)
+            setup.model.openVideo(setup.video, startAt: 30)
+            await until({ setup.model.phase == .failed })
+        }
+        setup.model.pauseForSleep()
+        setup.connection(true)
+        await until({ setup.model.player.currentItem?.status == .readyToPlay && !setup.model.loading && setup.model.seekTarget == nil && setup.model.playbackFailure == nil })
+        #expect(!setup.model.wantsToPlay && setup.model.player.rate == 0 && setup.network.listening == 0)
+        #expect(setup.model.isOn(from: 30, since: start))
+        setup.model.togglePlayback()
+        await setup.playing()
+        setup.done()
+    }
+
     @Test func aMomentsTroubleRetriesWithNothingShown() async {
         let setup = Setup()
         await setup.open(at: 20)

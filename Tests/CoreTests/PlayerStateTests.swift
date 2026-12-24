@@ -73,6 +73,27 @@ import Testing
         var state = playing()
         state.failed("Offline"); state.retryAfterNetwork(away: true)
         #expect(!state.wantsToPlay && state.pausedByLeaving)
+        #expect(state.comeBack(hasItem: true, atEnd: false) == .play && state.wantsToPlay)
+    }
+
+    @Test func theConnectionsReturnUndoesOnlyTheFailuresOwnPause() {
+        var state = playing()
+        state.failed("Offline"); state.failed("Offline")
+        state.retryAfterNetwork(away: false)
+        #expect(state.wantsToPlay, "it can be told of one failure twice")
+        state.failed("Offline")
+        #expect(state.sleep() == .none, "nothing to pause")
+        state.retryAfterNetwork(away: false)
+        #expect(!state.wantsToPlay, "the Mac slept since")
+        _ = state.toggle(atEnd: false)
+        #expect(state.sleep() == .pause)
+        state.failed("Offline"); state.retryAfterNetwork(away: false); state.retryAfterNetwork(away: true)
+        #expect(!state.wantsToPlay && !state.pausedByLeaving, "paused when it failed")
+        // The queue's next video, under a Floating Player that shows the last one's end.
+        _ = state.toggle(atEnd: false)
+        state.finished(pausing: false)
+        _ = state.showOpenFailure("Offline", .init(), hasItem: true)
+        #expect(!state.wantsToPlay)
         state.retryAfterNetwork(away: false)
         #expect(state.wantsToPlay)
     }
@@ -163,7 +184,7 @@ import Testing
         var random = Repeatable(seed: UInt64(seed) + 1), state = PlayerState(), tickets: [SeekState.Ticket] = [], asked: UInt64?
         func flip() -> Bool { random.next() & 1 == 0 }
         for step in 0..<500 {
-            let event = Int(random.next() % 27)
+            let event = Int(random.next() % 28)
             switch event {
             case 0: _ = state.toggle(atEnd: flip())
             case 1: _ = state.rateSet(playing: flip(), atEnd: flip())
@@ -193,7 +214,12 @@ import Testing
             case 22: _ = state.dropHold()
             case 23: state.finished(pausing: flip())
             case 24: state.failed("x")
-            case 25: state.openFailed(); _ = state.showOpenFailure("x", .init(rollsBack: flip(), stopsFailedItem: flip()), hasItem: flip())
+            case 25:
+                _ = state.sleep()
+                var back = state
+                back.retryAfterNetwork(away: flip())
+                #expect(!state.wantsToPlay && !back.wantsToPlay, "nobody asked to hear it")
+            case 26: state.openFailed(); _ = state.showOpenFailure("x", .init(rollsBack: flip(), stopsFailedItem: flip()), hasItem: flip())
             default: state.itemReleased(); state.stopped()
                 #expect(!state.wantsToPlay && !state.loading && !state.selected)
             }

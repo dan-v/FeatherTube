@@ -1523,8 +1523,9 @@ final class PlayerModel {
     /// The Mac going to sleep: paused, as a person would (waking shouldn't start a video out loud), and where it is saved.
     func pauseForSleep() {
         saveProgress()
-        guard hasSelection, wantsToPlay, phase != .failed else { return }
-        togglePlayback()
+        guard change({ $0.sleep() }) == .pause else { return }
+        player.pause(); carried?.pause()
+        publish()
     }
 
     func undoSponsorSkip() { sponsors.undo(); skipNotice.show(nil) }
