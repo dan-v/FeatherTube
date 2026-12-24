@@ -212,7 +212,7 @@ import TubeCore
     /// Back, then Space, before the player has got there.
     @Test func playRightAfterASeekBackFromTheEndPlaysFromThere() async {
         let model = PlayerModel.quiet()
-        await playing(model, startAt: 58)
+        model.openFile(TestMedia.minute, as: video, startAt: 58)
         await until({ model.phase == .ended })
         let asked = ContinuousClock.now
         model.seek(to: 40); model.togglePlayback()
