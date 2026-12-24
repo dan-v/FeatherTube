@@ -36,14 +36,30 @@ import TubeCore
         #expect(titles("youtube.com/@mkbhd", in: contents()) == ["Open Channel", "Search YouTube for “@mkbhd”"])
     }
 
+    func press(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = .command, held: Bool = false) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                         characters: characters, charactersIgnoringModifiers: characters, isARepeat: held, keyCode: code)!
+    }
+    var palette: CommandPalette {
+        CommandPalette(contents: contents(), playVideo: { _ in }, queueVideo: { _ in true }, openInFloatingPlayer: { _ in },
+                       toggleWatchLater: { _ in true }, isInWatchLater: { _ in false }, isQueued: { _ in false }, copyLink: { _ in },
+                       openChannel: { _ in }, openLink: { _ in }, search: { _ in }, used: { _ in }, close: { [closed] in closed.count += 1 })
+    }
+
     /// ⌘W with no video selected closed the whole window.
-    @Test func closingWithNoVideoSelectedClosesOnlyThePalette() throws {
-        let press = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
-                                                  characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13))
-        let palette = CommandPalette(contents: contents(), playVideo: { _ in }, queueVideo: { _ in true }, openInFloatingPlayer: { _ in },
-                                     toggleWatchLater: { _ in true }, isInWatchLater: { _ in false }, isQueued: { _ in false }, copyLink: { _ in },
-                                     openChannel: { _ in }, openLink: { _ in }, search: { _ in }, used: { _ in }, close: { [closed] in closed.count += 1 })
-        #expect(palette.handleKey(press) && closed.count == 1)
+    @Test func closingWithNoVideoSelectedClosesOnlyThePalette() {
+        #expect(palette.handleKey(press(13, "w")) && closed.count == 1)
+    }
+
+    /// Held, ⌘W would save a video and take it out again, and Return run whatever comes first the moment the list opens.
+    @Test func aKeyHeldDownDoesItsOneThingOnce() {
+        let palette = palette
+        for (code, characters, flags) in [(13, "w", .command), (37, "l", .command), (36, "\r", .command), (36, "\r", .option), (36, "\r", []), (53, "\u{1B}", [])]
+            as [(UInt16, String, NSEvent.ModifierFlags)] {
+            #expect(palette.handleKey(press(code, characters, flags, held: true)), "\(characters) is taken")
+        }
+        #expect(closed.count == 0)
+        #expect(!palette.handleKey(press(9, "v", held: true)) && !palette.handleKey(press(125, "", [], held: true)), "the rest is the field's")
     }
 
     /// A title corrected, or a video replaced, in the middle of a list as long as before: its new name wasn't found until the list grew.

@@ -141,9 +141,13 @@ struct CommandPalette: View {
             withAnimation(Motion.fast) { scope = nil }
             return true
         }
+        let isReturn = event.keyCode == GridKey.Code.returnKey || event.keyCode == GridKey.Code.enter
+        let letter = flags == .command ? event.charactersIgnoringModifiers?.lowercased() : nil
+        // Held down: taken, so neither the field nor a menu hears it, but done once.
+        if event.isARepeat, isReturn || event.keyCode == GridKey.Code.escape || letter == "l" || letter == "w" { return true }
         guard flags == .command else { return false }
-        if event.keyCode == 36 || event.keyCode == 76 { return perform(.floating) || perform(.open) }
-        switch event.charactersIgnoringModifiers?.lowercased() {
+        if isReturn { return perform(.floating) || perform(.open) }
+        switch letter {
         case "l": perform(.copyLink); return true
         case "w": if !perform(.watchLater) { close() }; return true
         default: return false

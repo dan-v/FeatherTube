@@ -55,6 +55,9 @@ public enum GridKey: Equatable, Sendable {
         default: return nil
         }
     }
+
+    /// Worth holding down. Held, the others are done once: X would dismiss card after card, W save a video and take it out again.
+    public var repeats: Bool { if case .move = self { true } else { false } }
 }
 
 /// Where the selection goes when its card leaves a list: a page's, or Up Next's.

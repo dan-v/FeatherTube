@@ -34,6 +34,8 @@ struct GridKeys: View {
         override var canBecomeKeyView: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func keyDown(with event: NSEvent) {
+            // Held down: taken, so nothing else hears it, but done once.
+            if event.isARepeat, let key = GridKey(event), !key.repeats { return }
             if handle?(event) != true, !scrollPage(event) { super.keyDown(with: event) }
         }
         /// A page without cards (a channel's Playlists and About) scrolls with the keys any page does. It lies in front of this view
@@ -62,5 +64,14 @@ struct GridKeys: View {
                 window.makeFirstResponder(self)
             }
         }
+    }
+}
+
+extension GridKey {
+    init?(_ event: NSEvent) {
+        let flags = event.modifierFlags
+        guard let key = Self.action(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, shift: flags.contains(.shift),
+                                    commandLike: !flags.isDisjoint(with: [.command, .control, .option])) else { return nil }
+        self = key
     }
 }

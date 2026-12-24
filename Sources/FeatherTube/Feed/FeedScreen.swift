@@ -41,6 +41,8 @@ private struct FeedPageView: View {
     @State private var grid = GridHandle()
     @State private var selecting = false
     @State private var selectedIDs: Set<String> = []
+    /// The Space being pressed was a card's: held down, it doesn't go on to turn the page.
+    @State private var spaceTaken = false
     /// Moves on at midnight and when the app comes back, so "Today" and "3 hours ago" are never yesterday's.
     @State private var day = 0
     /// A channel page's tab: its uploads, its Live tab (streams now and past broadcasts), its playlists or its About panel.
@@ -158,22 +160,12 @@ private struct FeedPageView: View {
             endSelection()
             return true
         }
-        // Selecting, Space picks the selected card out, as Return does.
-        if selecting, !app.expandedPlayer, event.keyCode == GridKey.Code.space, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-           let video = keyTarget {
-            toggleSelection(video)
-            return true
-        }
-        // Space on a "+N" card shows the rest of that channel's day, as its badge does; anywhere else it's the page's.
-        if !selecting, !app.expandedPlayer, event.keyCode == GridKey.Code.space, event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
-           let video = keyTarget {
-            if let view = grid.view, view.content.card(video).more != nil { view.pointer?.hooks.expand(video); return true }
+        if !app.expandedPlayer, event.keyCode == GridKey.Code.space, event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
+            if !event.isARepeat { spaceTaken = pressSpace(shift: event.modifierFlags.contains(.shift)) }
+            if spaceTaken { return true }
         }
         if !app.expandedPlayer, let view = grid.view, let turn = PageTurn(event) { view.turn(turn); return true }
-        guard !app.expandedPlayer,
-              let key = GridKey.action(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
-                                       shift: event.modifierFlags.contains(.shift),
-                                       commandLike: !event.modifierFlags.isDisjoint(with: [.command, .control, .option])) else { return false }
+        guard !app.expandedPlayer, let key = GridKey(event) else { return false }
         switch key {
         case .move(let direction): return moveFocus(direction)
         case .toggleUpNext: app.showingQueue.toggle(); return true
@@ -201,6 +193,16 @@ private struct FeedPageView: View {
         case .queue, .playNext, .watchLater, .watched, .dismiss: triage(video, key)
         default: return false
         }
+        return true
+    }
+
+    /// Selecting, Space picks the selected card out, as Return does. On a "+N" card it shows the rest of that channel's day, as its badge
+    /// does. False anywhere else, where it's the page's.
+    private func pressSpace(shift: Bool) -> Bool {
+        guard let video = keyTarget else { return false }
+        if selecting { toggleSelection(video); return true }
+        guard !shift, let view = grid.view, view.content.card(video).more != nil else { return false }
+        view.pointer?.hooks.expand(video)
         return true
     }
 
