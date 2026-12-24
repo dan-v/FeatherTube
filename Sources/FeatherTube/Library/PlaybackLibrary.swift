@@ -127,14 +127,21 @@ final class PlaybackLibrary {
 
     /// One queue edit (`QueueEdit`); false when it changed nothing, with a message when that's a full queue.
     @discardableResult
-    func apply(_ edit: QueueEdit) -> Bool {
-        if case .insert(let video, _) = edit { forgetRefusal(of: video.id) }   // asked for again
-        guard state.apply(edit) else {
-            if case .insert(let video, _) = edit, !state.isQueued(video.id) { error = Self.full }
-            return false
+    func apply(_ edit: QueueEdit) -> Bool { !apply([edit]).isEmpty }
+    /// Several, shown and saved as one change. The edits that undo them, in their order; none when nothing changed.
+    func apply(_ edits: [QueueEdit]) -> [QueueEdit] {
+        var inverses: [QueueEdit] = []
+        for edit in edits {
+            if case .insert(let video, _) = edit { forgetRefusal(of: video.id) }   // asked for again
+            let before = state.queue
+            guard state.apply(edit) else {
+                if case .insert(let video, _) = edit, !state.isQueued(video.id) { error = Self.full }
+                continue
+            }
+            if let inverse = edit.inverse(before: before) { inverses.append(inverse) }
         }
         saveQueue()
-        return true
+        return inverses.reversed()
     }
     /// The queue becomes exactly these, in this order (a shuffle, a clear).
     func replaceQueue(_ videos: [FeedVideo]) { state.replaceQueue(with: videos); saveQueue() }

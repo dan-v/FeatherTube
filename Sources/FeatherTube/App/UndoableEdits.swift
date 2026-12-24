@@ -67,12 +67,7 @@ import TubeCore
     /// moved since stays. False when nothing changed.
     @discardableResult
     private func editQueue(_ edits: [QueueEdit], name: String) -> Bool {
-        var inverses: [QueueEdit] = []
-        for edit in edits {
-            let before = playbackLibrary.queue
-            guard playbackLibrary.apply(edit), let inverse = edit.inverse(before: before) else { continue }
-            inverses.insert(inverse, at: 0)
-        }
+        let inverses = playbackLibrary.apply(edits)
         guard !inverses.isEmpty else { return false }
         made(name) { $0.editQueue(inverses, name: name) }
         return true
