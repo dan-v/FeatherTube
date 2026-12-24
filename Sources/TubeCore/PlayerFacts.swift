@@ -57,14 +57,9 @@ public enum PlayerPhase: Equatable, Sendable {
 
 extension PlayerFacts {
     public var phase: PlayerPhase { .derive(self) }
-    public var isBusy: Bool { phase.isBusy }
     /// Paused or ended on a picture that nothing is about to change.
     public var pictureCanRest: Bool {
         hasItem && itemReady && hasDisplayFrame && av == .paused && !seeking && !loading && !switching && !frameHeld && !audioOnlyInstalled
-    }
-    public var waitsForPicture: Bool { phase.waitsForPicture(hasItem: hasItem, frameHeld: frameHeld) }
-    public var readyForStageHandoff: Bool {
-        Self.readyForStageHandoff(hasDisplayFrame: hasDisplayFrame, seeking: seeking, loading: loading, audioOnlyInstalled: audioOnlyInstalled)
     }
 
     /// The picture on the stage can take over from the hero: a frame on screen where it'll stay (no seek or open moving it), and a picture at all.
