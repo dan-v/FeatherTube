@@ -50,6 +50,8 @@ final class ResolveLog: Sendable {
         var extras: AccountPlayerExtras?
         /// A source said it's a live stream.
         var live = false
+        /// Something of YouTube's has come: a source that stays silent has trouble of its own.
+        var heard = false
         var cookieless: Task<Data, any Error>?
     }
     private let state = Mutex(State())
@@ -105,8 +107,11 @@ actor MediaEngine {
     }
 
     func resolve(_ ask: MediaAsk, from sources: [any MediaSource]) async throws -> MediaAnswer {
-        defer { ask.log[\.cookieless]?.cancel() }   // a title nobody waited for
-        var failures: [SourceFailure] = [], accountFailure: String?
+        var failures: [SourceFailure] = [], accountFailure: String?, silent: [String] = []
+        defer {
+            ask.log[\.cookieless]?.cancel()   // a title nobody waited for
+            if ask.log[\.heard] { for name in silent { count(SourceFailure(.timedOut), against: name) } }
+        }
         for source in sources where source.wanted(ask, after: failures) {
             if !source.asksAccount, let why = accountFailure { accountHealth(why); accountFailure = nil }
             if let why = offReason(source.name) { ask.log.time("\(source.name)_off_\(why)", 1); continue }
@@ -117,17 +122,20 @@ actor MediaEngine {
             do {
                 let answer = try await source.answer(ask, self)
                 health.withLock { $0[source.name, default: .init()].answered() }
+                ask.log[\.heard] = true
                 ask.log.time(source.name, 1)
                 NativePremium.note("net.\(source.name).served")
                 if source.asksAccount { accountHealth(nil) }
                 return answer
             } catch let failure as SourceFailure {
-                health.withLock { $0[source.name, default: .init()].failed(failure, now: Date(), networkSince: networkSince()) }
+                if failure.reason == .timedOut { silent.append(source.name) } else { count(failure, against: source.name) }
                 ask.log.time(source.name, 0)
                 ask.log.time("\(source.name)_miss_\(failure.label)", 1)
                 NativePremium.note("net.\(source.name).miss.\(failure.label)")
                 // The next one would only take a while to find the same.
                 if failure.reason == .offline { throw URLError(.notConnectedToInternet) }
+                // Nothing came back over two connections (`retire`): the network's doing, not theirs.
+                if silent.count > 1, !ask.log[\.heard] { throw URLError(.timedOut) }
                 if failure.reason == .live { ask.log[\.live] = true }
                 if source.asksAccount, failure.blamesSource { accountFailure = accountFailure ?? failure.label }
                 failures.append(failure)
@@ -144,6 +152,9 @@ actor MediaEngine {
     // MARK: Which sources are worth asking
 
     nonisolated func offReason(_ source: String) -> String? { health.withLock { $0[source]?.offReason(now: Date(), networkSince: networkSince()) } }
+    private nonisolated func count(_ failure: SourceFailure, against source: String) {
+        health.withLock { $0[source, default: .init()].failed(failure, now: Date(), networkSince: networkSince()) }
+    }
 
     /// A 403 partway through one of a source's files, at the end-of-file read or in playback.
     /// `answered`: when it gave the address. One from before the network changed is refused whoever gave it.
@@ -151,7 +162,7 @@ actor MediaEngine {
         guard answered >= networkSince() else { return }
         if source == CookielessSource().name { return forgetVisitor() }   // the visitor ID's, not the client's
         let first = offReason(source) == nil
-        health.withLock { $0[source, default: .init()].failed(SourceFailure(.forbidden), now: Date()) }
+        count(SourceFailure(.forbidden), against: source)
         if first, fromAccount { Task { @MainActor in NativePremium.revokeHealth("forbidden") } }
     }
 
@@ -170,22 +181,42 @@ actor MediaEngine {
 
     /// No cookie storage: an account's request carries the session's cookies in its header. (Its answers carry no `Set-Cookie`,
     /// measured; the session's rotation is `Resolver.keepSessionFresh`'s.) No redirects: those cookies go where they were sent.
-    static let session: URLSession = {
+    private static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 10
         return URLSession(configuration: config, delegate: NoRedirects.shared, delegateQueue: nil)
-    }()
+    }
+    private static let current = Mutex(makeSession())
+    static var session: URLSession { current.withLock { $0 } }
 
     static let send: Transport = { request in
-        let (data, response) = try await session.data(for: request)
-        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        let session = session
+        do {
+            let (data, response) = try await session.data(for: request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        } catch let error as URLError where error.code == .timedOut && request.url?.host?.hasSuffix(".googlevideo.com") != true {
+            retire(session)
+            throw error
+        }
     }
 
-    /// A request to YouTube's API, paced.
-    nonisolated func youTube(_ request: URLRequest) async throws -> Data {
+    /// A connection can go dead without a word (a router forgot it). Over HTTP/2 a session holds on to one like that, whatever times
+    /// out on it (measured), so what's asked next goes out on another's.
+    private static func retire(_ silent: URLSession) {
+        guard current.withLock({ session in
+            guard session === silent else { return false }
+            session = makeSession()
+            return true
+        }) else { return }
+        // Whoever holds it can still ask.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60) { silent.finishTasksAndInvalidate() }
+    }
+
+    /// A request to YouTube's API, paced. `log`: the resolve's it's for.
+    nonisolated func youTube(_ request: URLRequest, for log: ResolveLog? = nil) async throws -> Data {
         guard let url = request.url, url.scheme == "https", ["www.youtube.com", "music.youtube.com"].contains(url.host) else { throw URLError(.badURL) }
         return try await RequestPacer.youTube.run {
             let (data, status): (Data, Int)
@@ -193,6 +224,7 @@ actor MediaEngine {
                 // An idle connection the server had closed, after sleep say. URLSession repeats a GET by itself, but never a POST.
                 (data, status) = try await transport(request)
             }
+            log?[\.heard] = true
             if RequestPacer.isThrottle(status: status) { await RequestPacer.youTube.throttled() }
             guard (200..<300).contains(status), data.count < 8_000_000 else { throw URLError(.badServerResponse) }
             return data
@@ -237,7 +269,7 @@ actor MediaEngine {
         ask.log.cookieless {
             // Kept in the task's demand (look-ahead's background, or a click), but not cancelled with whoever asked.
             Task {
-                do { return try await self.visionOS(videoID) } catch {
+                do { return try await self.visionOS(videoID, ask.log) } catch {
                     // A failed one isn't the next source's answer: it asks again.
                     ask.log[\.cookieless] = nil
                     throw error
@@ -246,10 +278,10 @@ actor MediaEngine {
         }
     }
 
-    private nonisolated func visionOS(_ videoID: String) async throws -> Data {
+    private nonisolated func visionOS(_ videoID: String, _ log: ResolveLog) async throws -> Data {
         func ask(_ visitor: String?) async throws -> Data {
             NativePremium.note("net.native.player")
-            return try await youTube(Self.post(InnerTubePlayer.body(videoID: videoID), InnerTubePlayer.headers(visitorData: visitor)))
+            return try await youTube(Self.post(InnerTubePlayer.body(videoID: videoID), InnerTubePlayer.headers(visitorData: visitor)), for: log)
         }
         let known = visitor
         let first = try await ask(known)
@@ -285,6 +317,7 @@ actor MediaEngine {
         connectedAt = Date()
         var request = URLRequest(url: URL(string: "https://www.youtube.com/generate_204")!)
         request.httpMethod = "HEAD"
+        request.timeoutInterval = 4   // one gone dead since is found before the click (`retire`)
         _ = try? await transport(request)
     }
 

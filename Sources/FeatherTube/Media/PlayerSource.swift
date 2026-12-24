@@ -65,10 +65,9 @@ struct PlayerSource: MediaSource {
         let loading = Task { try? await engine.challenges.load(script) }
         NativePremium.note("net.\(name).player")
         let answer: Data
-        do { answer = try await engine.youTube(request) } catch {
+        do { answer = try await engine.youTube(request, for: log) } catch {
             loading.cancel()
-            // No network says nothing about this source.
-            throw SourceFailure(FailureMessage.saysOffline(error) ? .offline : .broken("error"))
+            throw SourceFailure(request: error)
         }
         log.time(prefix + "_player_seconds", elapsed())
         if asksAccount, PlayerChallenge.loggedIn(answer) == false { throw SourceFailure(.signedOut) }
@@ -140,7 +139,7 @@ struct PlayerSource: MediaSource {
             throw SourceFailure(.notReady)
         }
         do { return try await Self.value(until: ask.urgency) { try await engine.challenges.prepared(file) } } catch is WaitedOn { throw SourceFailure(.notReady) } catch {
-            throw SourceFailure(FailureMessage.saysOffline(error) ? .offline : .broken("script"))
+            throw SourceFailure(request: error, "script")
         }
     }
 

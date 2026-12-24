@@ -68,6 +68,16 @@ import Testing
         #expect(health.offReason(now: after(11)) == nil, "counted afresh")
     }
 
+    @Test func aRequestThatFailedSaysWhoseTroubleItIs() {
+        #expect(SourceFailure(request: URLError(.notConnectedToInternet)).reason == .offline)
+        #expect(SourceFailure(request: URLError(.timedOut)).reason == .timedOut)
+        #expect(SourceFailure(request: URLError(.badServerResponse)).reason == .broken("error"))
+        #expect(SourceFailure(request: URLError(.cannotParseResponse), "script").reason == .broken("script"))
+        var silent = SourceHealth()
+        for _ in 0..<3 { silent.failed(SourceFailure(.timedOut), now: start) }
+        #expect(silent.offReason(now: start) == "errors")
+    }
+
     /// A bad network's errors aren't the source's: they don't outlive it.
     @Test func errorsAreForgottenWithTheNetworkTheyWereOn() {
         var health = SourceHealth()

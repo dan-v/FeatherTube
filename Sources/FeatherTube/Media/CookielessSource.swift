@@ -44,9 +44,7 @@ struct CookielessSource: MediaSource {
 
     private func attempt(_ videoID: String, _ ask: MediaAsk, _ engine: MediaEngine) async throws -> MediaAnswer {
         let answer: Data
-        do { answer = try await engine.cookieless(ask, videoID: videoID).value } catch {
-            throw SourceFailure(FailureMessage.saysOffline(error) ? .offline : .broken("error"))
-        }
+        do { answer = try await engine.cookieless(ask, videoID: videoID).value } catch { throw SourceFailure(request: error) }
         if let refusal = InnerTubePlayer.refusal(answer, whoeverAsks: ask.signedIn) { throw Unplayable(message: refusal) }
         switch InnerTubePlayer.parse(answer, videoID: videoID) {
         case .video(let video):

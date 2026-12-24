@@ -302,6 +302,16 @@ private struct Refusing: MediaSource {
         await finish()
     }
 
+    /// A click has one deadline: the full read isn't asked after a lean one that ran out of time.
+    @Test func aHelperThatTakesTooLongIsTheLast() async {
+        Resolver.limit = 0.2
+        defer { Resolver.limit = 60 }
+        helper.holds = true
+        let error = await #expect(throws: AppFailure.self) { try await Resolver().resolvePlayback(self.url(10), height: 720, av1: false) }
+        #expect(error?.message == Resolver.tookTooLong && helper.runs == 1)
+        await finish()
+    }
+
     /// Signed in, Premium's answer plays and is kept. On a miss the cookieless one plays, and is asked again before long.
     @Test func premiumIsKeptAndItsStandInIsnt() async throws {
         let server = indexes()

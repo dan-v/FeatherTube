@@ -1,4 +1,5 @@
 import Foundation
+import MediaFixtures
 import Synchronization
 import Testing
 import TubeCore
@@ -7,9 +8,9 @@ import TubeCore
 
 /// YouTube, as `MediaEngine` asks it: an answer a client, and the end of a media file.
 private final class FakeMedia: Sendable {
-    enum Reply { case json([String: Any]), status(Int), offline }
+    enum Reply { case json([String: Any]), status(Int), offline, silence }
     private let replies = Mutex<[String: Data]>([:]), statuses = Mutex<[String: Int]>([:]), log = Mutex<[URLRequest]>([])
-    private let gone = Mutex<Set<String>>([])
+    private let gone = Mutex<Set<String>>([]), silent = Mutex<Set<String>>([])
     let ends = Mutex<Int>(206)
     /// The end reads that answer 403 before the rest say `ends`.
     let refusals = Mutex<Int>(0)
@@ -21,6 +22,7 @@ private final class FakeMedia: Sendable {
         case .json(let object): let data = try! JSONSerialization.data(withJSONObject: object); replies.withLock { $0[client] = data }
         case .status(let status): statuses.withLock { $0[client] = status }
         case .offline: gone.withLock { _ = $0.insert(client) }
+        case .silence: silent.withLock { _ = $0.insert(client) }
         }
     }
 
@@ -41,6 +43,7 @@ private final class FakeMedia: Sendable {
             if client == "media" { return (Data(), refusals.withLock { left in defer { left = max(0, left - 1) }; return left > 0 } ? 403 : ends.withLock { $0 }) }
             if drops.withLock({ left in defer { left = max(0, left - 1) }; return left > 0 }) { throw URLError(.networkConnectionLost) }
             if gone.withLock({ $0.contains(client) }) { throw URLError(.notConnectedToInternet) }
+            if silent.withLock({ $0.contains(client) }) { throw URLError(.timedOut) }
             if let status = statuses.withLock({ $0[client] }) { return (Data(), status) }
             guard let data = replies.withLock({ $0[client] }) else { return (Data(), 500) }
             return (data, 200)
@@ -232,6 +235,38 @@ private final class FakeMedia: Sendable {
         media.give("tv_samsung", .offline); media.give("VISIONOS", .offline)
         await #expect(throws: URLError(.notConnectedToInternet)) { try await resolve(ask(signedIn: true, waiting: true), engine()) }
         #expect(!media.asked.contains("tv_downgraded"))
+    }
+
+    /// A connection that takes every request and brings nothing back. The rest, and the helper, would only wait as long each.
+    @Test func whenNobodyAnswersItEndsAfterTwoAndBlamesNeither() async {
+        for client in ["tv_samsung", "tv_downgraded", "WEB_REMIX", "VISIONOS"] { media.give(client, .silence) }
+        let engine = engine()
+        for _ in 0..<3 { await #expect(throws: URLError(.timedOut)) { try await resolve(ask(signedIn: true, waiting: true), engine) } }
+        #expect(!media.asked.contains("WEB_REMIX") && engine.offReason("native_premium") == nil && engine.offReason("tv_downgraded") == nil)
+        #expect(log.failures.withLock { $0 }.isEmpty, "says nothing of the path")
+    }
+
+    /// The others answer, so it's this one's trouble: after three it isn't waited for.
+    @Test func aSourceThatStaysSilentIsLeftAlone() async throws {
+        media.give("tv_samsung", .silence)
+        media.give("tv_downgraded", .json(playable("TVHTML5", loggedIn: true))); media.give("VISIONOS", .json(playable("VISIONOS", n: false, title: "A title")))
+        let engine = engine()
+        for _ in 0..<3 {
+            #expect(engine.offReason("native_premium") == nil)
+            #expect(try await resolve(ask(signedIn: true), engine).stream.source == "tv_downgraded")
+        }
+        #expect(engine.offReason("native_premium") == "errors")
+    }
+
+    @Test func whatsAskedAfterASilenceGoesOverAnotherConnection() async throws {
+        let server = DistantServer(["page": Data("Hello".utf8)]), before = MediaEngine.session
+        var request = URLRequest(url: server.url("page"))
+        #expect(try await MediaEngine.send(request).1 == 200 && MediaEngine.session === before)
+        server.next("page", .silence)
+        request.timeoutInterval = 0.2
+        let error = await #expect(throws: URLError.self) { try await MediaEngine.send(request) }
+        #expect(error?.code == .timedOut && MediaEngine.session !== before)
+        #expect(try await MediaEngine.send(URLRequest(url: server.url("page"))).1 == 200)
     }
 
     /// A connection kept from before sleep, which the server has closed since.

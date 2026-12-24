@@ -10,7 +10,9 @@ public struct SourceFailure: Error, Equatable, Sendable {
         /// Someone is waiting, and the player script isn't ready yet.
         case notReady
         case offline
-        /// No answer, or one that can't be read.
+        /// No answer in time: its own trouble, or the connection's (`MediaEngine.resolve` tells which).
+        case timedOut
+        /// An answer that can't be read, or that isn't one.
         case broken(String)
         /// Read as signed out: the session, not the client.
         case signedOut
@@ -23,6 +25,10 @@ public struct SourceFailure: Error, Equatable, Sendable {
     }
     public let reason: Reason
     public init(_ reason: Reason) { self.reason = reason }
+    /// One of its requests failed: `what` was wrong if it wasn't the network's doing.
+    public init(request error: any Error, _ what: String = "error") {
+        self.init(FailureMessage.saysOffline(error) ? .offline : (error as? URLError)?.code == .timedOut ? .timedOut : .broken(what))
+    }
 
     /// A short name for the startup log.
     public var label: String {
@@ -31,6 +37,7 @@ public struct SourceFailure: Error, Equatable, Sendable {
         case .live: "live"
         case .notReady: "not_ready"
         case .offline: "offline"
+        case .timedOut: "timed_out"
         case .signedOut: "logged_out"
         case .sabr: "sabr"
         case .drm: "drm"
@@ -42,7 +49,7 @@ public struct SourceFailure: Error, Equatable, Sendable {
     public var blamesSource: Bool {
         switch reason {
         case .video, .live, .notReady, .offline: false
-        case .broken, .signedOut, .sabr, .drm, .forbidden: true
+        case .timedOut, .broken, .signedOut, .sabr, .drm, .forbidden: true
         }
     }
 }
@@ -71,7 +78,7 @@ public struct SourceHealth: Sendable {
         switch failure.reason {
         case .video, .live: errors = 0
         case .notReady, .offline: break
-        case .broken:
+        case .timedOut, .broken:
             if !errorsCount(now, networkSince) { errors = 0 }
             errors += 1; erroredAt = now
         case .signedOut: turnOff(failure.label, for: 10 * 60, now: now)

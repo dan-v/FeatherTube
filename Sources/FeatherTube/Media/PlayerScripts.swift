@@ -76,7 +76,7 @@ actor PlayerScripts {
 
     private func load() async throws -> Current {
         NativePremium.note("net.native_premium.iframe_api")
-        let (page, _) = try await MediaEngine.session.data(from: URL(string: "https://www.youtube.com/iframe_api")!)
+        let (page, _) = try await MediaEngine.send(URLRequest(url: URL(string: "https://www.youtube.com/iframe_api")!))
         guard let version = PlayerChallenge.playerVersion(inIframeAPI: String(decoding: page, as: UTF8.self)),
               let url = PlayerChallenge.playerURL(version: version, file: file) else { throw URLError(.cannotParseResponse) }
         if let found = known?.current, found.version == version, FileManager.default.fileExists(atPath: found.preprocessed.path) {
@@ -88,8 +88,8 @@ actor PlayerScripts {
             text = existing
         } else {
             NativePremium.note("net.native_premium.player_script")
-            let (data, response) = try await MediaEngine.session.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200, data.count > 100_000, data.count < 20_000_000 else { throw URLError(.badServerResponse) }
+            let (data, status) = try await MediaEngine.send(URLRequest(url: url))
+            guard status == 200, data.count > 100_000, data.count < 20_000_000 else { throw URLError(.badServerResponse) }
             try FileManager.default.createDirectory(at: script.folder, withIntermediateDirectories: true)
             try AppFolders.writePrivate(data, to: script.script)
             text = String(decoding: data, as: UTF8.self)

@@ -105,6 +105,9 @@ final class Resolver {
         if leanFailures >= 3, Date().timeIntervalSince(leanFailedAt) > 10 * 60 { leanFailures = 0 }
         return leanFailures < 3
     }
+    /// What one helper process may take, once its turn at the pacer has come.
+    static var limit: TimeInterval = 60
+    static let tookTooLong = "YouTube took too long to answer. Try again."
     private var process: Process?
     private(set) var playbackTimings: [String: Double] = [:]
     /// This run's direct read was told the session no longer signs in, so an empty helper listing isn't an empty feed.
@@ -199,7 +202,7 @@ final class Resolver {
             } catch let unavailable as WarmResolver.WarmUnavailable {
                 try Task.checkCancellation()
                 // One deadline for the click: a resolve that just timed out shouldn't wait a minute more one-shot.
-                if unavailable.timedOut { throw AppFailure(message: "YouTube took too long to answer. Try again.") }
+                if unavailable.timedOut { throw AppFailure(message: Self.tookTooLong) }
             }
         }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(PrivateScratch.name("resolver"))
@@ -256,7 +259,7 @@ final class Resolver {
         let timeout = DispatchWorkItem { [weak child] in
             if let child { Self.terminate(child) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: timeout)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.limit, execute: timeout)
         defer { timeout.cancel() }
         return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
@@ -301,7 +304,8 @@ final class Resolver {
         if status != 0, RequestPacer.isThrottle(message: detail) { await RequestPacer.youTube.throttled() }
         if authenticated && Self.sessionRejected(detail) { throw AppFailure(message: FailureMessage.Kind.sessionRejected.message) }
         guard status == 0 else {
-            throw AppFailure(message: String(detail.suffix(1800)).isEmpty ? "YouTube didn’t answer. Try again." : String(detail.suffix(1800)),
+            let late = ProcessInfo.processInfo.systemUptime - helperStart >= Self.limit
+            throw AppFailure(message: late ? Self.tookTooLong : detail.isEmpty ? "YouTube didn’t answer. Try again." : String(detail.suffix(1800)),
                              causes: Self.causes(status: status, said: detail))
         }
         if authenticated { Self.noteAuthenticatedRun() }
@@ -504,6 +508,8 @@ final class Resolver {
             default: break
             }
             Self.leanFailures += 1
+            // The full read would take as long again.
+            if error.localizedDescription == Self.tookTooLong { throw error }
             throw error as? SourceFailure ?? SourceFailure(.video("helper"))
         }
     }
