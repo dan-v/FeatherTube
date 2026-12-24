@@ -79,13 +79,13 @@ import TubeCore
     }
 
     @Test func signedInOrNotIsReadFromNamesAlone() throws {
-        #expect(!BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .chrome), "nothing there")
+        #expect(BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .chrome) == false, "nothing there")
         let db = try Database(chromeFile)
         db.run("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT); CREATE TABLE cookies(host_key TEXT, name TEXT, encrypted_value BLOB)")
         db.run("INSERT INTO cookies VALUES ('.youtube.com', 'PREF', X'00'), ('.google.com', 'SAPISID', X'00'), ('.youtube.com.evil.invalid', 'SAPISID', X'00')")
-        #expect(!BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .chrome), "signed out, or signed in somewhere else")
+        #expect(BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .chrome) == false, "signed out, or signed in somewhere else")
         db.run("INSERT INTO cookies VALUES ('.youtube.com', '__Secure-3PAPISID', X'00')")
-        #expect(BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .arc))
+        #expect(BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .arc) == true)
     }
 
     @Test func firefoxsDatabaseIsItsOwn() throws {
@@ -95,7 +95,7 @@ import TubeCore
             db.run("INSERT INTO moz_cookies(host, name, value, path, expiry, isSecure) VALUES ('.youtube.com', 'SAPISID', 'firefox-value', '/', 2000000000, 1), ('.example.com', 'SID', 'other-site-marker', '/', 2000000000, 1)")
             db.run("CREATE TABLE moz_perms(origin TEXT); INSERT INTO moz_perms VALUES ('unrelated-permission-marker')")
         }
-        #expect(BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .firefox))
+        #expect(BrowserCookieSnapshot.hasYouTubeSession(profile, browser: .firefox) == true)
         let snapshot = try copy(.firefox)
         let file = snapshot.appending(path: "cookies.sqlite"), copied = try Database(file)
         #expect(try copied.rows("SELECT name FROM sqlite_master WHERE type='table'") == ["moz_cookies"])

@@ -30,12 +30,14 @@ struct SignInReport {
     /// One reader's go at it.
     @MainActor final class Reading {
         let reader: BrowserCookieReader.Way
+        /// The steps of Google's page it went through.
+        let places: [GooglePage.Place]
         private(set) var times: [(step: Step, seconds: Double)] = []
         private(set) var cookies: Cookies?
         private(set) var fault: String?
         var failedStep: Step? { fault == nil ? nil : times.last?.step }
 
-        init(_ reader: BrowserCookieReader.Way) { self.reader = reader }
+        init(_ reader: BrowserCookieReader.Way, places: [GooglePage.Place] = []) { self.reader = reader; self.places = places }
 
         func timed<Value>(_ step: Step, _ body: () async throws -> Value) async throws -> Value {
             let start = ContinuousClock.now
@@ -46,17 +48,19 @@ struct SignInReport {
         func failed(_ error: any Error) { fault = SignInReport.describe(error) }
 
         fileprivate var lines: [String] {
-            var lines = ["\(reader.rawValue): " + (failedStep.map { "failed at “\($0.rawValue)”" } ?? (fault == nil ? "worked" : "failed"))]
+            var lines = ["\(reader.rawValue): " + (failedStep.map { "failed at “\($0.rawValue)”" } ?? (fault != nil ? "failed" : cookies == nil && times.isEmpty ? "not finished" : "worked"))]
+            if !places.isEmpty { lines.append("  Google’s page: " + places.map(\.rawValue).joined(separator: ", ")) }
             if let fault { lines.append("  Error: \(fault)") }
             if let cookies {
                 lines.append("  YouTube cookies: \(cookies.found) found, \(cookies.usable) usable, " + (cookies.missing.isEmpty ? "none missing" : "missing \(cookies.missing.joined(separator: ", "))"))
             }
-            lines.append("  Times: " + times.map { "\($0.step.rawValue) \(String(format: "%.1f", $0.seconds)) s" }.joined(separator: ", "))
+            if !times.isEmpty { lines.append("  Times: " + times.map { "\($0.step.rawValue) \(String(format: "%.1f", $0.seconds)) s" }.joined(separator: ", ")) }
             return lines
         }
     }
 
-    let browser: BrowserKind, browserVersion: String?
+    /// Nil for a sign-in on Google's page in the app.
+    var browser: BrowserKind?, browserVersion: String?
     var readings: [Reading] = []
 
     @MainActor var text: String {
@@ -65,9 +69,8 @@ struct SignInReport {
         return ([
             "\(AppFolders.name) sign-in",
             "App: \(version.isEmpty ? "development" : version)\(Self.signedAdHoc ? ", signed ad hoc" : "")",
-            "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)",
-            "Browser: \(browser.name) \(browserVersion ?? "(version unknown)")"
-        ] + readings.flatMap(\.lines)).joined(separator: "\n") + "\n"
+            "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        ] + (browser.map { ["Browser: \($0.name) \(browserVersion ?? "(version unknown)")"] } ?? []) + readings.flatMap(\.lines)).joined(separator: "\n") + "\n"
     }
 
     @MainActor func copy() {
@@ -123,7 +126,7 @@ struct SessionReading {
             let copy = try await notes.timed(.copy) { try await Task.detached(priority: .userInitiated) { try BrowserCookieSnapshot.make(from: folder, browser: browser) }.value }
             defer { try? FileManager.default.removeItem(at: copy) }
             switch notes.reader {
-            case .app:
+            case .app, .window:
                 let password = password
                 let key = browser.isChromium ? try await notes.timed(.key) { try await Task.detached(priority: .userInitiated) { try password(browser) }.value } : ""
                 cookies = try await notes.timed(.decode) { try await Task.detached(priority: .userInitiated) { try BrowserCookieReader.jar(inCopy: copy, browser: browser, password: key) }.value }

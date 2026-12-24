@@ -5,12 +5,12 @@ import TubeCore
 /// A browser profile's YouTube cookies read by the app itself, with no helper: the files and the Keychain here, what's in them in
 /// `TubeCore.BrowserCookies`.
 enum BrowserCookieReader {
-    /// Who reads the cookies: the app here, or yt-dlp's `--cookies-from-browser`. A sign-in tries them in this order, and the session is
-    /// refreshed by the one that worked (`PremiumSession.reader`), whose question at the Keychain has been answered.
-    enum Way: String, CaseIterable { case app = "The app’s own reader", helper = "The helper" }
+    /// Where the cookies come from: Google's page in the app's own window, or a browser's files, read by the app here or by yt-dlp's
+    /// `--cookies-from-browser`. A browser's are tried in that order, and the session is refreshed by the one that worked
+    /// (`PremiumSession.reader`), whose question at the Keychain has been answered.
+    enum Way: String { case window = "The sign-in window", app = "The app’s own reader", helper = "The helper" }
+    static func ways(_ browser: BrowserKind) -> [Way] { BrowserKind.helperReads.contains(browser) ? [.app, .helper] : [.app] }
 
-    /// The browsers a sign-in looks in. Safari is left out: it needs Full Disk Access, and has only been read from made-up files.
-    static let browsers = BrowserKind.helperReads
 
     /// The profile's YouTube cookies, as the session file's text. Waits on the browser's commits, and on a person at the
     /// Keychain's question: off the main actor.
@@ -28,9 +28,9 @@ enum BrowserCookieReader {
         return BrowserCookies.jar(browser.isChromium ? try BrowserCookies.chromium(database, password: password) : try BrowserCookies.firefox(database))
     }
 
-    /// Whether Safari is signed in to YouTube, by its cookies' names. Without Full Disk Access it can't be read, and isn't offered.
-    static func hasSafariSession(_ profile: URL) -> Bool {
-        guard let file = try? safariFile(profile), let cookies = try? BrowserCookies.safari(file) else { return false }
+    /// Whether Safari is signed in to YouTube, by its cookies' names. Nil without Full Disk Access.
+    static func hasSafariSession(_ profile: URL) -> Bool? {
+        guard let file = try? safariFile(profile), let cookies = try? BrowserCookies.safari(file) else { return nil }
         return cookies.contains { ["SAPISID", "__Secure-3PAPISID"].contains($0.name) }
     }
 

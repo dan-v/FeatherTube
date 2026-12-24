@@ -8,7 +8,7 @@ import TubeCore
 enum BrowserCookieSnapshot {
     static func make(from profile: URL, browser: BrowserKind = .chrome, in folder: URL = FileManager.default.temporaryDirectory) throws -> URL {
         let candidates = browser.cookieFiles.map { profile.appendingPathComponent($0) }
-        guard let sourceURL = candidates.first(where: { FileManager.default.isReadableFile(atPath: $0.path) }) else {
+        guard let sourceURL = browser.cookieFile(in: profile), FileManager.default.isReadableFile(atPath: sourceURL.path) else {
             let reason = candidates.map { access($0.path, R_OK) == 0 ? 0 : errno }.first { $0 != ENOENT } ?? ENOENT
             throw AppFailure(message: "The \(browser.name) profile is not readable. Reconnect it in Settings.", causes: [.init(what: "no readable cookie file, errno", code: Int(reason))])
         }
@@ -78,19 +78,18 @@ enum BrowserCookieSnapshot {
     }
 
     /// Whether a profile is signed in to YouTube: a YouTube row named as the account cookies are. Only names and hosts are read,
-    /// never a value, and nothing is copied, so this needs no Keychain and asks the browser for nothing.
-    static func hasYouTubeSession(_ profile: URL, browser: BrowserKind) -> Bool {
-        guard let database = browser.cookieFiles.map({ profile.appendingPathComponent($0) }).first(where: { FileManager.default.isReadableFile(atPath: $0.path) })
-        else { return false }
+    /// never a value, and nothing is copied, so this needs no Keychain and asks the browser for nothing. Nil when it can't be told.
+    static func hasYouTubeSession(_ profile: URL, browser: BrowserKind) -> Bool? {
+        guard let database = browser.cookieFile(in: profile) else { return false }
         var db: OpaquePointer?
-        guard sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { if let db { sqlite3_close(db) }; return false }
+        guard sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { if let db { sqlite3_close(db) }; return nil }
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 1_000)
         let table = browser.cookieTable
         var statement: OpaquePointer?
         let sql = "SELECT 1 FROM \(table.table) WHERE (\(youTubeHosts(table.host))) AND \(table.name) IN ('SAPISID','__Secure-3PAPISID') LIMIT 1"
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return false }
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(statement) }
-        return sqlite3_step(statement) == SQLITE_ROW
+        return switch sqlite3_step(statement) { case SQLITE_ROW: true; case SQLITE_DONE: false; default: nil }
     }
 }

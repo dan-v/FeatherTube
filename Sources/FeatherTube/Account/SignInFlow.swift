@@ -3,20 +3,34 @@ import Observation
 import os
 import TubeCore
 
-/// Signing in, one step at a time: the browser profiles on this Mac that are signed in to YouTube, then the one that's picked.
-/// Finding them reads cookie names only. A profile's cookies are read once it's picked, and kept only when YouTube has said whose
-/// they are.
+/// A browser profile to sign in from, and whether it's signed in to YouTube; nil when its files wouldn't tell.
+struct SignInChoice: Hashable {
+    let profile: BrowserProfile, signedIn: Bool?
+}
+
+/// Signing in, one step at a time: on Google's page in the app's own window, or with a browser that's already signed in.
+/// Browsers are only looked at when asked for, since macOS keeps their files from other apps and says so each time one tries.
+/// Looking reads cookie names only. A profile's cookies are read once it's picked, and kept only when YouTube has said whose they are.
 @MainActor @Observable
 final class SignInFlow {
     enum Step: Equatable {
-        case idle, looking
+        case idle, start
+        /// Google's page is showing (`google`).
+        case onGoogle
+        /// It's done there: YouTube is asked whose session it is.
+        case checking
+        case looking
         /// Never empty; the one Return takes is `chosen`.
-        case choose([BrowserProfile])
+        case choose([SignInChoice])
+        /// YouTube was opened in this profile to sign in there, and it's read as soon as that's done.
+        case waiting(BrowserProfile)
         /// `again`: the app's own reader couldn't, and the helper is trying, which may bring a second question from macOS.
         case reading(BrowserProfile, again: Bool)
-        /// No browser here is signed in to YouTube. The one to do it in, or nil with none installed that can be read.
-        case noneFound(open: BrowserKind?)
-        case failed(Failure, BrowserProfile)
+        /// There are browsers here, and macOS keeps all of them from the app.
+        case blocked([BrowserKind])
+        case noBrowser
+        /// Nil: on Google's page.
+        case failed(Failure, BrowserProfile?)
     }
     enum Failure: Equatable {
         /// macOS wasn't let to hand over the key to the browser's cookies.
@@ -29,29 +43,33 @@ final class SignInFlow {
         case unreadable, notSaved(String)
     }
     struct Session { let cookies: Data, identity: AccountIdentity, reader: BrowserCookieReader.Way }
+    struct Browsers { var choices: [SignInChoice], blocked: [BrowserKind] = [] }
 
     /// What the steps ask of the Mac, of YouTube and of the app.
     struct Ways {
-        /// The signed-in profiles, best first; this folder's ahead of the rest.
-        var find: @MainActor (_ first: URL?) async -> [BrowserProfile]
+        var google: @MainActor () -> GooglePage = { GooglePage() }
+        var identity: @MainActor (Data) async throws -> AccountIdentity
+        /// Every profile, the signed-in ones first; this folder's ahead of the rest.
+        var find: @MainActor (_ first: URL?) async -> Browsers
         var remembered: @MainActor () -> URL? = { nil }
         var read: @MainActor (BrowserProfile, SignInReport.Reading) async throws -> Session
-        var save: @MainActor (Session, BrowserProfile) throws -> Void
-        var browserToOpen: @MainActor () -> BrowserKind? = { nil }
-        var openYouTube: @MainActor (BrowserKind) -> Void = { _ in }
+        /// The profile it's from; nil from Google's page.
+        var save: @MainActor (Session, BrowserProfile?) throws -> Void
+        var openYouTube: @MainActor (BrowserProfile) -> Void = { _ in }
         var browserVersion: @MainActor (BrowserKind) -> String? = { _ in nil }
         /// Between two looks for a sign-in that's just been made.
         var pause: @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
     }
 
     private(set) var step = Step.idle
-    /// The session YouTube stopped taking: the sheet says so, and its browser profile comes first.
+    /// The session YouTube stopped taking: the first step says so, and its browser profile comes first.
     private(set) var expired = false
     private(set) var chosen = 0
-    /// Looking again behind `noneFound`, after coming back from a browser.
-    private(set) var lookingAgain = false
-    /// The last list, to go back to from a failure.
-    private(set) var found: [BrowserProfile] = []
+    /// Google's page, only while it shows.
+    private(set) var google: GooglePage?
+    /// The last list, to go back to from a failure, and the browsers missing from it because macOS keeps them.
+    private(set) var found: [SignInChoice] = []
+    private(set) var blocked: [BrowserKind] = []
     /// How the last one went, for Copy Details. Kept until the app quits.
     private(set) var report: SignInReport?
     @ObservationIgnored private let ways: Ways
@@ -60,25 +78,108 @@ final class SignInFlow {
 
     init(_ ways: Ways) { self.ways = ways }
 
-    var isBusy: Bool { switch step { case .looking, .reading: true; default: false } }
-    var isReading: Bool { if case .reading = step { true } else { false } }
-    var others: [BrowserProfile] { if case .failed(_, let profile) = step { found.filter { $0 != profile } } else { [] } }
+    var isBusy: Bool { switch step { case .onGoogle, .checking, .looking, .waiting, .reading: true; default: false } }
+    var others: [SignInChoice] { if case .failed(_, let profile?) = step { found.filter { $0.profile != profile } } else { [] } }
 
     func begin(expired: Bool = false) {
         guard !isBusy else { return }
         self.expired = expired
-        found = []; lookingAgain = false
+        back()
+    }
+
+    /// To the first step, from any other.
+    func back() { stop(); step = .start }
+    func dismiss() { stop(); step = .idle; expired = false; found = []; blocked = [] }
+    private func stop() {
+        work?.cancel(); work = nil
+        google?.close(); google = nil
+    }
+
+    // MARK: On Google's page
+
+    func signInWithGoogle() {
+        stop()
+        report = nil
+        let page = ways.google()
+        page.ended = { [weak self] in self?.googleEnded($0, page.places) }
+        google = page
+        step = .onGoogle
+        page.open()
+    }
+
+    private func googleEnded(_ end: GooglePage.End, _ places: [GooglePage.Place]) {
+        stop()
+        let notes = SignInReport.Reading(.window, places: places)
+        func failed(_ error: any Error, _ failure: Failure) {
+            notes.failed(error)
+            Self.log.error("Window: \(SignInReport.describe(error), privacy: .public)")
+            step = .failed(failure, nil)
+        }
+        report = SignInReport(readings: [notes])
+        switch end {
+        case .failed(let error): failed(error, FailureMessage.isConnectionFailure(error) ? .offline : .unanswered)
+        case .notSignedIn: failed(SessionRejected(), .signedOut)
+        case .signedIn(let cookies):
+            step = .checking
+            notes.read(cookies)
+            start { [self] in
+                let identity: AccountIdentity
+                do { identity = try await notes.timed(.check) { try await ways.identity(cookies) } } catch {
+                    if !Task.isCancelled { failed(error, Self.failure(error, notes)) }
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                do { try await finish(.init(cookies: cookies, identity: identity, reader: .window), nil, notes) } catch { failed(error, .notSaved(error.localizedDescription)) }
+            }
+        }
+    }
+
+    /// What Copy Details has while Google's page is still showing: how far it got.
+    func reportOnGoogle() -> SignInReport? { google.map { SignInReport(readings: [.init(.window, places: $0.places)]) } }
+
+    private func finish(_ session: Session, _ profile: BrowserProfile?, _ notes: SignInReport.Reading) async throws {
+        try await notes.timed(.save) { try ways.save(session, profile) }
+        step = .idle; expired = false; found = []; blocked = []
+    }
+
+    // MARK: With a browser
+
+    func useBrowser() {
+        stop()
         step = .looking
         start { [self] in
-            let profiles = await ways.find(expired ? ways.remembered() : nil)
-            guard !Task.isCancelled else { return }
-            if profiles.isEmpty { step = .noneFound(open: ways.browserToOpen()) } else { show(profiles) }
+            let browsers = await ways.find(expired ? ways.remembered() : nil)
+            if !Task.isCancelled { show(browsers) }
+        }
+    }
+
+    private func show(_ browsers: Browsers) {
+        found = browsers.choices; blocked = browsers.blocked; chosen = 0
+        step = !found.isEmpty ? .choose(found) : blocked.isEmpty ? .noBrowser : .blocked(blocked)
+    }
+
+    /// One that's signed in is read; one that isn't has YouTube opened in it first.
+    func pick(_ choice: SignInChoice) {
+        if choice.signedIn == false { signIn(in: choice.profile) } else { read(choice.profile) }
+    }
+
+    func signIn(in profile: BrowserProfile) {
+        ways.openYouTube(profile)
+        step = .waiting(profile)
+        start { [self] in
+            // A browser can take half a minute to write down that you signed in.
+            while true {
+                do { try await ways.pause() } catch { return }
+                let browsers = await ways.find(nil)
+                guard !Task.isCancelled else { return }
+                if browsers.choices.contains(where: { $0.profile.directory == profile.directory && $0.signedIn == true }) { read(profile); return }
+            }
         }
     }
 
     /// Reads this profile, and it's signed in: picking it was the answer. What the app's own reader can't read, the helper tries once.
-    func pick(_ profile: BrowserProfile) {
-        let readers = BrowserCookieReader.Way.allCases.filter { $0 == .app || BrowserKind.helperReads.contains(profile.browser) }
+    func read(_ profile: BrowserProfile) {
+        let readers = BrowserCookieReader.ways(profile.browser)
         step = .reading(profile, again: false)
         report = nil
         start { [self] in
@@ -98,10 +199,7 @@ final class SignInFlow {
                     if [.refused, .offline].contains(failures.last) { break } else { continue }
                 }
                 guard !Task.isCancelled else { return }
-                do {
-                    try await notes.timed(.save) { try ways.save(session, profile) }
-                    step = .idle; expired = false; found = []
-                } catch {
+                do { try await finish(session, profile, notes) } catch {
                     notes.failed(error)
                     step = .failed(.notSaved(error.localizedDescription), profile)
                 }
@@ -117,53 +215,39 @@ final class SignInFlow {
         return failures.first { [.signedOut, .rejected, .unanswered].contains($0) } ?? failures.last ?? .unreadable
     }
 
-    func pickChosen() { if case .choose(let profiles) = step, profiles.indices.contains(chosen) { pick(profiles[chosen]) } }
+    func pickChosen() { if case .choose(let choices) = step, choices.indices.contains(chosen) { pick(choices[chosen]) } }
 
     /// The arrows and Tab. False at either end.
     @discardableResult
     func move(by offset: Int) -> Bool {
-        guard case .choose(let profiles) = step, profiles.indices.contains(chosen + offset) else { return false }
+        guard case .choose(let choices) = step, choices.indices.contains(chosen + offset) else { return false }
         chosen += offset
         return true
     }
 
-    func chooseAnother() { if !others.isEmpty { show(found) } }
+    func chooseAnother() { if !others.isEmpty { show(Browsers(choices: found, blocked: blocked)) } }
 
-    func openYouTube() { if case .noneFound(let browser?) = step { ways.openYouTube(browser) } }
+    /// The same way again: Google's page, or the profile, which is signed in to first if it no longer is.
+    func tryAgain() {
+        guard case .failed(let failure, let profile) = step else { return }
+        guard let profile else { signInWithGoogle(); return }
+        if failure == .signedOut { signIn(in: profile) } else { read(profile) }
+    }
 
-    /// Back in the app, perhaps from signing in somewhere: the list is looked up again, staying on the same row.
-    /// With nothing found before, a browser can take half a minute to write down that you signed in, so it looks for longer than that.
+    /// Back in the app, perhaps from signing in somewhere or from System Settings: the browsers are looked at again, staying on the same row.
     func cameBack() {
-        if case .choose(let before) = step {
-            start { [self] in
-                let profiles = await ways.find(expired ? ways.remembered() : nil)
-                guard !Task.isCancelled, case .choose = step, !profiles.isEmpty, Set(profiles) != Set(before) else { return }
-                let row = before[chosen]
-                show(profiles); chosen = profiles.firstIndex(of: row) ?? 0
-            }
+        var row: SignInChoice?
+        switch step {
+        case .choose(let before): row = before[chosen]
+        case .blocked: break
+        default: return
         }
-        guard case .noneFound = step else { return }
-        lookingAgain = true
         start { [self] in
-            for _ in 0..<20 {
-                let profiles = await ways.find(expired ? ways.remembered() : nil)
-                guard !Task.isCancelled else { return }
-                if !profiles.isEmpty { show(profiles); return }
-                step = .noneFound(open: ways.browserToOpen())
-                do { try await ways.pause() } catch { return }
-            }
-            lookingAgain = false
+            let browsers = await ways.find(expired ? ways.remembered() : nil), before = step
+            guard !Task.isCancelled, browsers.choices != found || browsers.blocked != blocked else { return }
+            switch before { case .choose, .blocked: show(browsers); default: return }
+            chosen = found.firstIndex { $0.profile.directory == row?.profile.directory } ?? 0
         }
-    }
-
-    func dismiss() {
-        work?.cancel(); work = nil
-        step = .idle; expired = false; lookingAgain = false; found = []
-    }
-
-    private func show(_ profiles: [BrowserProfile]) {
-        found = profiles; chosen = 0; lookingAgain = false
-        step = .choose(profiles)
     }
 
     private func start(_ body: @escaping @MainActor () async -> Void) {
@@ -182,33 +266,41 @@ final class SignInFlow {
 
 /// The browsers on this Mac, as signing in needs them.
 enum SignInBrowsers {
-    /// The profiles signed in to YouTube, by cookie names alone (no values, no Keychain): `first`'s, then the most recently used.
-    nonisolated static func profiles(in applicationSupport: URL = BrowserProfiles.applicationSupport, browsers: [BrowserKind] = BrowserCookieReader.browsers,
-                                     first: URL? = nil) -> [BrowserProfile] {
-        func used(_ profile: BrowserProfile) -> Date {
-            let file = profile.cookieDatabase().flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
-            return file ?? .distantPast
-        }
+    /// Every profile, and whether it's signed in to YouTube by its cookies' names alone (no values, no Keychain): `first`'s, then the
+    /// signed-in ones, the ones that can't be told and the rest, each most recently used first.
+    nonisolated static func look(in applicationSupport: URL = BrowserProfiles.applicationSupport, browsers: [BrowserKind] = BrowserKind.helperReads,
+                                 first: URL? = nil) -> SignInFlow.Browsers {
         let first = first?.standardizedFileURL
-        return BrowserProfiles.discover(in: applicationSupport, browsers: browsers).filter {
-            $0.browser == .safari ? BrowserCookieReader.hasSafariSession($0.directory) : BrowserCookieSnapshot.hasYouTubeSession($0.directory, browser: $0.browser)
-        }.map { ($0, used($0)) }.sorted { a, b in
-            let (aFirst, bFirst) = (a.0.directory.standardizedFileURL == first, b.0.directory.standardizedFileURL == first)
-            return aFirst != bFirst ? aFirst : a.1 > b.1
-        }.map(\.0)
+        let rows = BrowserProfiles.discover(in: applicationSupport, browsers: browsers).map { profile in
+            let signedIn = profile.browser == .safari ? BrowserCookieReader.hasSafariSession(profile.directory) : BrowserCookieSnapshot.hasYouTubeSession(profile.directory, browser: profile.browser)
+            let used = profile.cookieDatabase().flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date } ?? .distantPast
+            let rank = profile.directory.standardizedFileURL == first ? 0 : signedIn == true ? 1 : signedIn == nil ? 2 : 3
+            return (choice: SignInChoice(profile: profile, signedIn: signedIn), rank: rank, used: used)
+        }
+        return .init(choices: rows.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : $0.used > $1.used }.map(\.choice),
+                     blocked: BrowserProfiles.blocked(in: applicationSupport, browsers: browsers))
     }
 
-    /// Where to sign in to YouTube: the default browser if its sign-in can be read, or one that's installed and can.
-    static func toOpen(default bundleID: String?, isInstalled: (BrowserKind) -> Bool) -> BrowserKind? {
-        BrowserKind.helperReads.first { $0.bundleID == bundleID } ?? BrowserKind.helperReads.first(where: isInstalled)
+    /// Opens YouTube in this very profile. Handed to the browser by a second copy of it, which passes it on to the one that's running.
+    @MainActor static func openYouTube(in profile: BrowserProfile) {
+        guard let application = application(profile.browser), let url = URL(string: "https://www.youtube.com") else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        guard let arguments = arguments(profile, opening: url) else { NSWorkspace.shared.open([url], withApplicationAt: application, configuration: configuration); return }
+        configuration.createsNewApplicationInstance = true
+        configuration.arguments = arguments
+        NSWorkspace.shared.openApplication(at: application, configuration: configuration)
     }
-    @MainActor static func toOpen() -> BrowserKind? {
-        let standard = URL(string: "https://www.youtube.com").flatMap(NSWorkspace.shared.urlForApplication(toOpen:)).flatMap(Bundle.init(url:))
-        return toOpen(default: standard?.bundleIdentifier) { application($0) != nil }
+    /// Nil for a browser that can't be told which profile to use.
+    static func arguments(_ profile: BrowserProfile, opening url: URL) -> [String]? {
+        switch profile.browser {
+        case .arc, .safari: nil
+        case .firefox: ["--profile", profile.directory.path, url.absoluteString]
+        default: ["--profile-directory=\(profile.directory.lastPathComponent)", url.absoluteString]
+        }
     }
-    @MainActor static func openYouTube(in browser: BrowserKind) {
-        guard let application = application(browser), let url = URL(string: "https://www.youtube.com") else { return }
-        NSWorkspace.shared.open([url], withApplicationAt: application, configuration: NSWorkspace.OpenConfiguration())
+    /// Where macOS lists what it kept from the app, with a switch for each browser.
+    @MainActor static func openPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") { NSWorkspace.shared.open(url) }
     }
     @MainActor static func icon(_ browser: BrowserKind) -> NSImage? { application(browser).map { NSWorkspace.shared.icon(forFile: $0.path) } }
     @MainActor static func version(_ browser: BrowserKind) -> String? {

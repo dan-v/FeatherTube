@@ -55,6 +55,13 @@ public enum BrowserKind: String, Codable, CaseIterable, Sendable {
     /// The cookie database inside a profile folder, newest layout first.
     public var cookieFiles: [String] { isChromium ? ["Network/Cookies", "Cookies"] : self == .safari ? ["Cookies.binarycookies"] : ["cookies.sqlite"] }
 
+    /// The cookie database a profile uses. A browser that moved it can leave the old one behind: the last written is the live one.
+    public func cookieFile(in profile: URL, fileManager: FileManager = .default) -> URL? {
+        func written(_ file: URL) -> Date? { try? fileManager.attributesOfItem(atPath: file.path)[.modificationDate] as? Date }
+        return cookieFiles.map { profile.appendingPathComponent($0) }.compactMap { file in written(file).map { (file, $0) } }
+            .reduce(nil as (URL, Date)?) { best, next in best.map { $0.1 >= next.1 } == true ? best : next }?.0
+    }
+
     /// What the helper calls it in `--cookies-from-browser`. Arc isn't one of the helper's browsers: it reads Arc's profile as
     /// Chrome's and takes the decryption key from Arc's own Keychain item (`helperKeyring`, through the app's helper plugin).
     public var helperBrowser: String {
@@ -80,17 +87,17 @@ public struct BrowserProfile: Hashable, Sendable {
     public let directory: URL
     /// The account the browser itself says the profile has, to tell two apart by. Only ever shown.
     public let address: String?
+    /// The account's picture, where the browser keeps one.
+    public let picture: URL?
 
-    public init(browser: BrowserKind, name: String, directory: URL, address: String? = nil) {
-        self.browser = browser; self.name = name; self.directory = directory; self.address = address
+    public init(browser: BrowserKind, name: String, directory: URL, address: String? = nil, picture: URL? = nil) {
+        self.browser = browser; self.name = name; self.directory = directory; self.address = address; self.picture = picture
     }
 
     /// "Chrome · Personal", or "Firefox" for the profile it made by itself and nobody named.
     public var label: String { ["Default", "default-release"].contains(name) ? browser.name : "\(browser.name) · \(name)" }
 
-    public func cookieDatabase(fileManager: FileManager = .default) -> URL? {
-        browser.cookieFiles.map { directory.appendingPathComponent($0) }.first { fileManager.fileExists(atPath: $0.path) }
-    }
+    public func cookieDatabase(fileManager: FileManager = .default) -> URL? { browser.cookieFile(in: directory, fileManager: fileManager) }
 }
 
 public enum BrowserProfiles {
@@ -114,6 +121,16 @@ public enum BrowserProfiles {
         }
     }
 
+    /// The browsers whose data macOS keeps from the app. Since macOS 27 that's every one until it's allowed in System Settings: their
+    /// folders can be seen to exist, and not opened. Without this they'd look like browsers with no profiles.
+    public static func blocked(in applicationSupport: URL = applicationSupport, browsers: [BrowserKind] = BrowserKind.helperReads) -> [BrowserKind] {
+        browsers.filter { kind in
+            let descriptor = open(applicationSupport.appendingPathComponent(kind.dataFolder, isDirectory: true).path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard descriptor < 0 else { close(descriptor); return false }
+            return errno == EPERM || errno == EACCES
+        }
+    }
+
     /// The browser a profile folder belongs to, for a folder chosen by hand: the nearest data folder above it that we know.
     public static func browser(for directory: URL, in applicationSupport: URL = applicationSupport) -> BrowserKind? {
         let path = directory.standardizedFileURL.path
@@ -130,19 +147,21 @@ public enum BrowserProfiles {
             let key = folder.lastPathComponent
             guard key == "Default" || key.range(of: #"^Profile [0-9]+$"#, options: .regularExpression) != nil || names[key] != nil,
                   (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
-            return BrowserProfile(browser: kind, name: names[key]?.name ?? key, directory: folder, address: names[key]?.address)
+            return BrowserProfile(browser: kind, name: names[key]?.name ?? key, directory: folder, address: names[key]?.address,
+                                  picture: names[key]?.picture.map { folder.appendingPathComponent($0) }.flatMap { fileManager.fileExists(atPath: $0.path) ? $0 : nil })
         }
     }
 
-    /// Each profile folder's display name and account, from `Local State`'s `profile.info_cache`.
-    static func localState(_ data: Data) -> [String: (name: String, address: String?)] {
+    /// Each profile folder's display name, account and picture file, from `Local State`'s `profile.info_cache`.
+    static func localState(_ data: Data) -> [String: (name: String, address: String?, picture: String?)] {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let profile = object["profile"] as? [String: Any], let cache = profile["info_cache"] as? [String: Any] else { return [:] }
-        var names: [String: (name: String, address: String?)] = [:]
+        var names: [String: (name: String, address: String?, picture: String?)] = [:]
         for (key, value) in cache {
-            guard let name = ((value as? [String: Any])?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { continue }
-            let address = (value as? [String: Any])?["user_name"] as? String
-            names[key] = (name, address.flatMap { $0.contains("@") ? $0 : nil })
+            let value = value as? [String: Any]
+            guard let name = (value?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { continue }
+            let address = value?["user_name"] as? String, picture = value?["gaia_picture_file_name"] as? String
+            names[key] = (name, address.flatMap { $0.contains("@") ? $0 : nil }, picture.flatMap { $0.isEmpty || $0.contains("/") ? nil : $0 })
         }
         return names
     }

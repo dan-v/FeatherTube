@@ -133,7 +133,7 @@ final class PremiumSession {
         }
     }
 
-    // MARK: One-click sign-in
+    // MARK: Signing in
 
     /// The remembered browser profile, from its bookmark and which browser it belongs to (Chrome before other browsers were read).
     var rememberedProfile: BrowserProfile? {
@@ -162,10 +162,11 @@ final class PremiumSession {
 
     /// The steps of signing in, as the sheet shows them.
     @ObservationIgnored private(set) lazy var signIn = SignInFlow(.init(
-        find: { first in await Task.detached(priority: .userInitiated) { SignInBrowsers.profiles(first: first) }.value },
+        identity: { try await YouTubeAccount.identity(cookies: $0) },
+        find: { first in await Task.detached(priority: .userInitiated) { SignInBrowsers.look(first: first) }.value },
         remembered: { [weak self] in self?.rememberedProfile?.directory },
         read: { try await SessionReading.current($0, $1) }, save: { [weak self] in try self?.finishSignIn($0, from: $1) },
-        browserToOpen: { SignInBrowsers.toOpen() }, openYouTube: { SignInBrowsers.openYouTube(in: $0) },
+        openYouTube: { SignInBrowsers.openYouTube(in: $0) },
         browserVersion: { SignInBrowsers.version($0) }))
 
     func beginSignIn(expired: Bool = false) { error = nil; signIn.begin(expired: expired) }
@@ -183,9 +184,15 @@ final class PremiumSession {
         return BrowserProfile(browser: browser, name: folder.lastPathComponent, directory: folder)
     }
 
-    /// The session goes to Keychain (or the development file), and the profile is remembered for refreshing it.
-    private func finishSignIn(_ session: SignInFlow.Session, from profile: BrowserProfile) throws {
+    /// The session goes to Keychain (or the development file), and the profile is remembered for refreshing it. One from Google's page
+    /// is the app's own: no browser has it to refresh it from, or to change it behind the app's back.
+    private func finishSignIn(_ session: SignInFlow.Session, from profile: BrowserProfile?) throws {
         try save(session.cookies, of: session.identity)
+        guard let profile else {
+            for key in [PreferenceKey.browserProfileBookmark, PreferenceKey.browserProfileKind, PreferenceKey.browserReadByApp] { Self.preferences.removeObject(forKey: key) }
+            Self.preferences.set(Date(), forKey: PreferenceKey.browserSessionRefreshedAt)
+            return
+        }
         Self.preferences.set(Self.bookmark(profile), forKey: PreferenceKey.browserProfileBookmark)
         Self.preferences.set(profile.browser.rawValue, forKey: PreferenceKey.browserProfileKind)
         Self.preferences.set(session.reader == .app, forKey: PreferenceKey.browserReadByApp)

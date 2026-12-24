@@ -219,7 +219,7 @@ private struct AccountSettings: View {
         guard let profile = app.session.chooseProfileFolder() else { return }
         bringForward()
         app.session.error = nil
-        app.session.signIn.pick(profile)
+        app.session.signIn.read(profile)
     }
     @AppStorage(SearchSuggester.settingKey) private var searchSuggestions = true
     @Environment(AppModel.self) private var app

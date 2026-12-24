@@ -7,6 +7,11 @@ public struct BrowserCookie: Equatable, Sendable {
     public let host: String, path: String, name: String, value: String
     public let expires: Int
     public let secure: Bool, httpOnly: Bool
+
+    public init(host: String, path: String, name: String, value: String, expires: Int, secure: Bool, httpOnly: Bool) {
+        self.host = host; self.path = path; self.name = name; self.value = value
+        self.expires = expires; self.secure = secure; self.httpOnly = httpOnly
+    }
 }
 
 /// Browsers' cookie files, read from their bytes: only YouTube's rows, and nothing opened, copied or asked for here

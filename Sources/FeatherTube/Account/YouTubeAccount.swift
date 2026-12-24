@@ -3,7 +3,7 @@ import Foundation
 import TubeCore
 
 /// The signed-in YouTube account. What it reads is in `AccountFeeds`, what it changes in `AccountEdits`, and what watching asks of
-/// it in `AccountWatching`; every request goes through its session's `YouTubeClient`. No browser is embedded.
+/// it in `AccountWatching`; every request goes through its session's `YouTubeClient`.
 @MainActor
 enum YouTubeAccount {
     /// Everything read for one sign-in. Signing out or changing account replaces it whole, so nothing of the last one is left.
