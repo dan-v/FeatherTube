@@ -1,0 +1,5 @@
+# The layout this code already has, held there. Only rules every file passes are on, so nothing here rewrites the lines that were
+# laid out by hand. `scripts/lint --fix` puts right what it finds.
+--swift-version 6.4
+--rules blankLineAfterImports,blankLinesAtStartOfScope,blankLinesBetweenImports,docCommentsBeforeModifiers,duplicateImports,emptyBraces,leadingDelimiters,linebreakAtEndOfFile,linebreaks,modifiersOnSameLine,semicolons,spaceAroundBrackets,spaceAroundComments,spaceAroundGenerics,spaceAroundParens,spaceInsideBraces,spaceInsideBrackets,spaceInsideComments,spaceInsideGenerics,spaceInsideParens,typeSugar,void,yodaConditions
+--rules anyObjectProtocol,redundantBackticks,redundantBreak,redundantClosure,redundantEnumerated,redundantEquatable,redundantExtensionACL,redundantGet,redundantInit,redundantInternal,redundantLet,redundantLetError,redundantObjc,redundantPattern,redundantRawValues,redundantTypedThrows,redundantVoidReturnType,strongifiedSelf

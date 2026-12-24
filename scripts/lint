@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Static checks that need no Mac and no build; seconds. CI runs the same script, so what passes here passes there.
+#   scripts/lint          Swift (SwiftLint, SwiftFormat), Python (Ruff), the shell scripts' syntax, the workflows (actionlint)
+#   scripts/lint --fix    puts right what SwiftFormat and Ruff can, then checks
+# The tools are pinned, checked against the sums below and kept in .tools/lint, so every machine reads the code alike.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64)
+    swiftlint=(portable_swiftlint.zip c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0 swiftlint)
+    swiftformat=(swiftformat.zip 0e72c4bbd35c795723fcb1d9baf672eecac1a9569fed1bd8afc2f79f0c0ce67b swiftformat)
+    ruff=(ruff-aarch64-apple-darwin.tar.gz 4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b ruff-aarch64-apple-darwin/ruff)
+    actionlint=(actionlint_1.7.12_darwin_arm64.tar.gz aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f actionlint) ;;
+  Linux-x86_64)
+    swiftlint=(swiftlint_linux_amd64.zip caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d swiftlint-static)
+    swiftformat=(swiftformat_linux.zip 948ceac1e546861725c884027d67af936ceeea0e28ef52d269893e625559ce32 swiftformat_linux)
+    ruff=(ruff-x86_64-unknown-linux-gnu.tar.gz eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5 ruff-x86_64-unknown-linux-gnu/ruff)
+    actionlint=(actionlint_1.7.12_linux_amd64.tar.gz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 actionlint) ;;
+  *) echo "No lint tools listed for $(uname -s) $(uname -m)." >&2; exit 2 ;;
+esac
+
+# tool NAME URL ARCHIVE SHA256 BINARY: .tools/lint/NAME-SUM, downloaded once for each version.
+tool() {
+  local path=".tools/lint/$1-${4:0:12}" work
+  if [[ ! -x $path ]]; then
+    work=$(mktemp -d)
+    curl -fsSL --retry 3 -o "$work/$3" "$2/$3"
+    [[ $(shasum -a 256 "$work/$3" | cut -d' ' -f1) == "$4" ]] || { echo "$3 isn't the file this script expects." >&2; exit 1; }
+    case $3 in
+      *.zip) unzip -qo "$work/$3" "$5" -d "$work" ;;
+      *) tar -xzf "$work/$3" -C "$work" "$5" ;;
+    esac
+    mkdir -p .tools/lint
+    mv "$work/$5" "$path"
+    chmod +x "$path"
+    rm -rf "$work"
+  fi
+  printf -v "$1" %s "$path"
+}
+github=https://github.com
+tool swiftlint $github/realm/SwiftLint/releases/download/0.65.1 "${swiftlint[@]}"
+tool swiftformat $github/nicklockwood/SwiftFormat/releases/download/0.64.8 "${swiftformat[@]}"
+tool ruff $github/astral-sh/ruff/releases/download/0.17.8 "${ruff[@]}"
+tool actionlint $github/rhysd/actionlint/releases/download/v1.7.12 "${actionlint[@]}"
+
+swift=(Sources Tests Package.swift)
+if [[ ${1:-} == --fix ]]; then
+  "$swiftformat" "${swift[@]}" --quiet
+  "$ruff" check --quiet --fix scripts Resources || true
+fi
+
+failed=0
+# part NAME COMMAND...
+part() {
+  local name=$1 said; shift
+  if said=$("$@" 2>&1); then echo "ok    $name"; else failed=1; printf 'FAIL  %s\n%s\n' "$name" "$said"; fi
+}
+shell_syntax() {
+  local file bad=0
+  for file in scripts/yt scripts/*.sh; do zsh -n "$file" || bad=1; done
+  bash -n scripts/lint || bad=1
+  return $bad
+}
+part SwiftLint "$swiftlint" lint --quiet --strict "${swift[@]}"
+part SwiftFormat "$swiftformat" "${swift[@]}" --lint
+part Ruff "$ruff" check --quiet scripts Resources
+if command -v zsh >/dev/null; then part "Shell syntax" shell_syntax; else echo "skip  Shell syntax (no zsh here)"; fi
+part Workflows "$actionlint"
+exit $failed

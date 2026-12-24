@@ -1,0 +1,47 @@
+# Rules that catch mistakes, not taste: the layout is .swiftformat's, and the compiler already has Swift 6 mode and no warnings.
+# Every rule here passes everywhere, so a finding is always news. An exception goes beside the code, with its reason:
+#   // swiftlint:disable:next RULE - why
+only_rules:
+  # Likely bugs
+  - class_delegate_protocol
+  - compiler_protocol_init
+  - discouraged_direct_init
+  - discouraged_object_literal
+  - duplicate_conditions
+  - duplicate_enum_cases
+  - duplicated_key_in_dictionary_literal
+  - dynamic_inline
+  - identical_operands
+  - invalid_swiftlint_command
+  - legacy_random
+  - nsobject_prefer_isequal
+  - overridden_super_call
+  - private_swiftui_state
+  - prohibited_super_call
+  - quick_discouraged_call
+  - self_binding
+  - superfluous_disable_command
+  - unneeded_synthesized_initializer
+  - unused_enumerated
+  - unused_setter_value
+  - weak_delegate
+  - yoda_condition
+  # Work done for nothing
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - contains_over_first_not_nil
+  - first_where
+  - flatmap_over_map_reduce
+  - reduce_boolean
+  - reduce_into
+  - sorted_first_last
+  # The old way of something Swift has now
+  - legacy_cggeometry_functions
+  - legacy_constant
+  - legacy_constructor
+  - legacy_hashing
+  - legacy_nsgeometry_functions
+  - private_over_fileprivate
+  - toggle_bool
+  - unneeded_break_in_switch
+  - void_return

@@ -1,0 +1,10 @@
+# Mistakes in the Python scripts, not their layout. The scripts run on whatever python3 the Mac has, from 3.9.
+target-version = "py39"
+line-length = 160
+
+[lint]
+select = ["E9", "F", "B", "PLE", "W605"]
+ignore = [
+    "B023",  # a lambda using its loop's variable: the ones here run before the loop moves on
+    "B904",  # raise ... from: these are messages for a person at a shell
+]
