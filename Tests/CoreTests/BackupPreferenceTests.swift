@@ -60,4 +60,18 @@ import TubeCore
         merged.merge(other); merged.merge(other)
         #expect(merged.hiddenChannels.map(\.title) == ["mine", "x"])
     }
+
+    @Test func dailyBackups() {
+        let day = Date(timeIntervalSince1970: 1_800_000_000)   // 2027-01-15 UTC
+        #expect(DailyBackups.name(for: day) == "2027-01-15")
+        #expect(DailyBackups.isDue(existing: ["2027-01-14"], now: day) && !DailyBackups.isDue(existing: ["2027-01-15"], now: day))
+        let names = (1...9).map { String(format: "2027-01-%02d", $0) } + ["notes.txt"]
+        #expect(DailyBackups.expired(names) == ["2027-01-01", "2027-01-02"], "\(DailyBackups.expired(names))")
+        #expect(DailyBackups.expired(["2027-01-01"]).isEmpty)
+        func stopped(_ existing: [String], began: Double = -100) -> String? {
+            DailyBackups.stoppedSince(existing: existing, began: day + began * 86_400, now: day).map(DailyBackups.name)
+        }
+        #expect(stopped(["2027-01-12", "2027-01-11"]) == nil && stopped(["2027-01-11", "2027-01-10", "Notes"]) == "2027-01-11")
+        #expect(stopped([], began: -3) == nil && stopped([], began: -5) == "2027-01-10")
+    }
 }

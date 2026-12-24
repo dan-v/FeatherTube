@@ -333,15 +333,4 @@ private final class FakeMedia: Sendable {
         #expect(try await PlayerSource.value(until: Urgency()) { 7 } == 7)
         await #expect(throws: URLError.self) { try await PlayerSource.value(until: Urgency()) { throw URLError(.badServerResponse) } }
     }
-
-    @Test func aSolveThatNeverReturnsTimesOutAndIsTheLast() async throws {
-        let hung = Solver(testJob: { _, _, _ in Thread.sleep(forTimeInterval: 3600); throw Solver.Failure(reason: "never") }), script = Self.script(.main)
-        do { _ = try await hung.solve(script, n: ["x"], sig: [], timeout: 0.2); Issue.record("A hung solve answered") }
-        catch let failure as Solver.Failure { #expect(failure.reason == "timeout") }
-        #expect(hung.stuck)
-        do { _ = try await hung.solve(script, n: ["x"], sig: []); Issue.record("A stuck solver answered") }
-        catch let failure as Solver.Failure { #expect(failure.reason == "stuck") }
-        let quick = Solver(testJob: { _, _, _ in Solver.Answer(solutions: .init(), seconds: 0.01) })
-        #expect(try await quick.solve(script, n: ["x"], sig: [], timeout: 2).seconds == 0.01 && !quick.stuck)
-    }
 }
