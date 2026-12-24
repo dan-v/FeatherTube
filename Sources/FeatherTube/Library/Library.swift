@@ -675,7 +675,8 @@ final class Library {
 
     private func loadAccountVideos(watchLater: Bool, force: Bool) {
         let page = watchLater ? "watchLater" : "history", state = self.page(page)
-        guard force || stale(state.read) || watchLater && !state.paginationInitialized else { return }
+        // One kept from the last launch ends at what was saved, with no next page, however fresh.
+        guard force || stale(state.read) || !state.paginationInitialized else { return }
         let revision = self.watchLater.revision
         request(page: page, message: watchLater ? "Loading Watch Later…" : "Loading YouTube history…",
                 load: { [account] resolver, _ in

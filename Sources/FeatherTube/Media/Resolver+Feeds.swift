@@ -118,7 +118,7 @@ extension Resolver: FeedResolving {
     }
 
     func watchLaterPage() async throws -> FeedPage {
-        if let first = try await direct("watch_later", { try await YouTubeAccount.accountList(watchLater: true, limit: 2000, pages: 1) }) {
+        if let first = try await direct("watch_later", { try await YouTubeAccount.accountList(watchLater: true) }) {
             return Self.feedPage(first, path: "browse", search: false, account: true)
         }
         return try await helperWatchLaterPage()
@@ -139,9 +139,8 @@ extension Resolver: FeedResolving {
     }
 
     func accountHistory() async throws -> FeedPage {
-        // An empty list is real; only a form the reader doesn't know goes to the helper. Up to four pages at first (none cut
-        // short, so the continuation follows on from the last video), then more as History is scrolled.
-        if let page = try await direct("history", { try await YouTubeAccount.accountList(watchLater: false, limit: 2000, pages: 4) }) {
+        // An empty list is real; only a form the reader doesn't know goes to the helper.
+        if let page = try await direct("history", { try await YouTubeAccount.accountList(watchLater: false) }) {
             return Self.feedPage(page, path: "browse", search: false, account: true)
         }
         FeedDiagnostics.record("helper.history")

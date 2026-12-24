@@ -25,9 +25,9 @@ extension YouTubeAccount {
         try await paged("search", first: ["query": query, "params": filter.params], limit: limit, pages: pages, progress: progress) { SearchResults.parse($0) }
     }
 
-    /// Watch Later or the account's history.
-    static func accountList(watchLater: Bool, limit: Int, pages: Int = 6) async throws -> Paged {
-        try await paged(first: ["browseId": watchLater ? "VLWL" : "FEhistory"], limit: limit, pages: pages) { AccountList.parse($0) }
+    /// The first page of Watch Later or of the account's history that has videos; later pages come from `nextPage`.
+    static func accountList(watchLater: Bool) async throws -> Paged {
+        try await paged(first: ["browseId": watchLater ? "VLWL" : "FEhistory"], limit: 2000, pages: 4, stopAfterVideos: true) { AccountList.parse($0) }
     }
 
     /// One playlist's videos; later pages come from `nextPage`.

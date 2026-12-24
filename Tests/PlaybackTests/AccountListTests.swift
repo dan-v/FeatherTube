@@ -64,9 +64,27 @@ extension SharedStateTests {
     }
 
     @Test func aRepeatedPageEndsTheList() async throws {
-        let youTube = youTube { _, body in Self.page([Self.row(body["continuation"] == nil ? 1 : 2)], next: "again") }
-        let found = try await YouTubeAccount.accountList(watchLater: true, limit: 100)
+        let youTube = youTube { _, body in Self.page([Self.card(body["continuation"] == nil ? 1 : 2)], next: "again") }
+        let found = try await YouTubeAccount.browseFeed("FEsubscriptions", limit: 100)
         #expect(found.videos.count == 2 && found.continuation == nil && youTube.calls.count == 2)
+        leaveYouTube()
+    }
+
+    /// The first page is enough to open History with. It waited for four, and one that failed took the rest with it.
+    @Test func historyOpensWithItsFirstPageOfVideos() async throws {
+        let youTube = youTube { _, body in
+            switch body["continuation"] as? String {
+            case nil: Self.page([], next: "first")
+            case "first": Self.page([Self.row(1)], next: "second")
+            default: throw Self.http(500)
+            }
+        }
+        let list = Page()
+        list.replace(with: try await Resolver().accountHistory(), read: Date())
+        #expect(list.videos.map(\.id) == [FeedVideo.sample(1).id] && youTube.calls.count == 2)
+        list.loadMore()
+        await until({ !list.loadingMore })
+        #expect(list.videos.count == 1 && list.moreError != nil && helper.runs == 0)
         leaveYouTube()
     }
 

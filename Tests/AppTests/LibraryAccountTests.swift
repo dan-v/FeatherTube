@@ -124,6 +124,27 @@ extension LibraryTests {
         #expect(account.writes.isEmpty)
     }
 
+    /// What was saved ends at its hundredth video, so a fresh list is read again too: it would end there until it's stale.
+    @Test(arguments: [Route.history, .watchLater]) func aKeptListGoesOnAtTheNextLaunch(_ route: Route) async throws {
+        let library = library(), answer = route == .history ? feeds.history : feeds.watchLater
+        library.selection = route
+        library.selectHistorySource(.youtube)
+        library.loadSelectedPageIfNeeded()
+        await give((1...150).map { upload($0) }, to: answer, for: library)
+        library.flush()
+        clock.now += 600
+        let relaunched = self.library()
+        relaunched.selection = route
+        relaunched.selectHistorySource(.youtube)
+        relaunched.loadSelectedPageIfNeeded()
+        #expect(relaunched.page(route.pageKey).videos.count == 100)
+        await until({ answer.isWaiting })
+        answer.give([upload(1)])
+        await until({ !relaunched.refreshing })
+        relaunched.loadSelectedPageIfNeeded()
+        #expect(!relaunched.refreshing, "and once is enough")
+    }
+
     // MARK: Subscriptions
 
     @Test func aSyncFromBeforeASubscriptionDoesNotUndoIt() async throws {
