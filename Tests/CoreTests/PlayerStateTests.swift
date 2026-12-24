@@ -90,6 +90,22 @@ import Testing
         #expect(!state.wantsToPlay)
     }
 
+    /// Over a paused video that stays up meanwhile: what was clicked plays, on the first try or the second. A recovery of what's playing
+    /// goes on as it was.
+    @Test func anOpenTriedAgainAnswersToTheSameCommand() {
+        var state = playing()
+        _ = state.toggle(atEnd: false)
+        state.take(switching: false, newVideo: true)
+        let asked = state.request(.selection(keepingCurrentPlayback: true))
+        state.opening(); state.openFailed()
+        let recovery = state.request(.unchanged)
+        #expect(!state.wantsToPlay && recovery == nil)
+        state.accept(requestedAt: recovery)
+        #expect(!state.wantsToPlay)
+        state.accept(requestedAt: asked)
+        #expect(state.wantsToPlay)
+    }
+
     @Test func anotherVideoDropsTheLastOnesChoicesButNotAudioOnly() {
         var state = playing()
         state.choose(quality: 2160); state.choose(audio: "en"); state.choose(listening: true); state.leave()
@@ -144,7 +160,7 @@ import Testing
 
     /// Every event there is, in made-up orders: what views and AVPlayer rely on holds after each.
     @Test(arguments: 0..<40) func theseAlwaysHold(_ seed: Int) {
-        var random = Repeatable(seed: UInt64(seed) + 1), state = PlayerState(), tickets: [SeekState.Ticket] = [], asked: UInt64 = 0
+        var random = Repeatable(seed: UInt64(seed) + 1), state = PlayerState(), tickets: [SeekState.Ticket] = [], asked: UInt64?
         func flip() -> Bool { random.next() & 1 == 0 }
         for step in 0..<500 {
             let event = Int(random.next() % 27)

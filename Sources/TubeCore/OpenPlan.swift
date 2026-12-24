@@ -28,8 +28,11 @@ public enum OpenPlan: Equatable, Sendable {
         /// Carries on the installed item (a quality, audio or Audio Only switch, a recovery of it): the
         /// position, play or pause and the frame stay, and the stream already resolved can be reused.
         public var switching: Bool
-        /// Another video: the per-video choices (quality, audio track, the loop, recoveries) start afresh.
+        /// Another video: the per-video choices (quality, audio track, the loop) start afresh.
         public var newVideo: Bool
+        /// Another video was asked for, so its recoveries are all to come. Trying one again over the Floating Player's isn't asking:
+        /// forgotten each time, a video that can't play would be tried for ever.
+        public var forgetsRecoveries: Bool
         /// The playing item goes at once, rather than its frame and details staying up while the next one resolves.
         public var releasesItem: Bool
         /// The Floating Player plays on while another video resolves: what it has is kept, for if that click fails.
@@ -39,7 +42,8 @@ public enum OpenPlan: Equatable, Sendable {
     }
 
     public enum Revision: Equatable, Sendable {
-        /// A recovery continues the intent as it was: a pause since the failure still holds.
+        /// A recovery continues the intent as it was, a pause since the failure included. An open tried again answers to what it did
+        /// the first time.
         case unchanged
         /// A new selection: it autoplays once ready, the old item's controls staying truthful while it plays on (`requestSelection`).
         case selection(keepingCurrentPlayback: Bool)
@@ -59,15 +63,16 @@ public enum OpenPlan: Equatable, Sendable {
         return .resolve(Resolve(
             switching: (continuing || switchUnderway) && !newVideo,
             newVideo: newVideo,
+            forgetsRecoveries: newVideo && !trigger.isRecovery,
             releasesItem: releasesItem,
             keepsFloatingSelection: newVideo && floatingOpen && hasItem && currentURL != nil,
             revision: trigger.isRecovery ? .unchanged : .selection(keepingCurrentPlayback: hasItem && !releasesItem)))
     }
 
-    /// Where a reopen starts. Nothing has played yet (a fallback or recovery before the first item): the start the open asked
-    /// for still holds (a link's time, a scrubbed preview's). Once an item is in, the switch carries on from where it is instead.
-    public static func reopenStart(_ url: URL, hasItem: Bool, openingStart: (url: URL, seconds: Double)?) -> Double? {
-        guard !hasItem, let openingStart, openingStart.url == url else { return nil }
+    /// Where a reopen starts. Nothing of this video has played yet (a recovery before its first item): the start the open asked for
+    /// still holds (a link's time, a scrubbed preview's). Once its item is in, the switch carries on from where that is instead.
+    public static func reopenStart(_ url: URL, currentURL: URL?, hasItem: Bool, openingStart: (url: URL, seconds: Double)?) -> Double? {
+        guard !hasItem || url != currentURL, let openingStart, openingStart.url == url else { return nil }
         return openingStart.seconds
     }
 }

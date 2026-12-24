@@ -97,10 +97,10 @@ public struct PlayerState: Equatable, Sendable {
         source.newVideo()
     }
 
-    /// The play or pause command an open answers to (`accept`).
-    public mutating func request(_ revision: OpenPlan.Revision) -> UInt64 {
+    /// The play or pause command an open answers to (`accept`); a recovery has none of its own.
+    public mutating func request(_ revision: OpenPlan.Revision) -> UInt64? {
         switch revision {
-        case .unchanged: intent.revision
+        case .unchanged: nil
         case .selection(let keeping): intent.requestSelection(keepingCurrentPlayback: keeping)
         }
     }
@@ -112,7 +112,7 @@ public struct PlayerState: Equatable, Sendable {
     public mutating func openEnded() { loading = false }
 
     /// The stream is ready. A later play or pause wins over an open's own start.
-    public mutating func accept(requestedAt revision: UInt64) { intent.acceptSelection(requestedAt: revision) }
+    public mutating func accept(requestedAt revision: UInt64?) { if let revision { intent.acceptSelection(requestedAt: revision) } }
     public mutating func adopt(switching: Bool) { source.adopt(switching: switching) }
     public mutating func cover(_ captured: Bool) { source.cover(captured) }
     public mutating func install(listening: Bool) { source.install(listening: listening) }

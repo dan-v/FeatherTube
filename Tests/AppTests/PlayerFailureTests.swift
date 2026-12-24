@@ -18,6 +18,13 @@ import TubeCore
             && model.player.currentItem?.status == .readyToPlay }, "it plays")
     }
     func fail(_ item: AVPlayerItem?) { NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item) }
+    /// An answer nothing can be made of: two sounds and no picture.
+    var unusable: FeatherTube.Stream {
+        var stream = FeatherTube.Stream.minute()
+        stream.vcodec = "avc1.64001e"
+        stream.requested_formats = stream.requested_formats.map { $0 + $0 }
+        return stream
+    }
 
     @Test func tryAgainCarriesOnFromWhereItFailedNearTheEnd() async throws {
         let library = PlaybackLibrary.empty(), answers = Answer<FeatherTube.Stream>(), start = ContinuousClock.now
@@ -103,6 +110,51 @@ import TubeCore
         #expect(asked == [first.id, second.id], "nothing asks for the old one again")
         next.give(.minute())
         await playing(second, in: model)
+        model.stop()
+    }
+
+    /// Paused in the Floating Player, with another video clicked: whatever went wrong on the way, what was clicked plays from where it
+    /// was asked to.
+    @Test func aRetryUnderTheFloatingPlayerIsStillTheOpenYouAskedFor() async {
+        let answers = Answer<FeatherTube.Stream>(), start = ContinuousClock.now
+        let model = PlayerModel.quiet { _ in try await answers() }
+        model.openVideo(first)
+        await until({ answers.isWaiting }); answers.give(.minute())
+        await playing(first, in: model)
+        model.floatingPlayerChanged(open: true)
+        model.togglePlayback()
+        model.openVideo(second, startAt: 20)
+        await until({ answers.isWaiting }); answers.give(unusable)
+        await until({ answers.asked == 3 && answers.isWaiting }, "it's asked for once more")
+        #expect(model.currentVideo?.id == first.id && !model.wantsToPlay && model.error == nil, "nothing is said, and the first stays as it was")
+        answers.give(.minute())
+        await playing(second, in: model)
+        #expect(model.isOn(from: 20, since: start))
+        // Unless you pause while it's on its way.
+        model.openVideo(first)
+        await until({ answers.isWaiting }); answers.give(unusable)
+        await until({ answers.asked == 5 && answers.isWaiting })
+        model.togglePlayback()
+        answers.give(.minute())
+        await until({ model.currentVideo?.id == first.id && !model.loading })
+        #expect(!model.wantsToPlay && model.player.rate == 0)
+        model.stop()
+    }
+
+    /// Asked for without end, it would be requests in the account's name for as long as the app is open.
+    @Test func aVideoThatCantBePreparedIsAskedForTwiceUnderTheFloatingPlayer() async {
+        var asked = 0
+        let model = PlayerModel.quiet { [second, unusable] url in
+            guard url == second.url else { return .minute() }
+            asked += 1
+            if asked > 5 { throw AppFailure(message: "It never stops.") }
+            return unusable
+        }
+        await open(first, in: model)
+        model.floatingPlayerChanged(open: true)
+        model.openVideo(second)
+        await until({ model.error != nil && !model.loading })
+        #expect(asked == 2 && model.currentVideo?.id == first.id && model.wantsToPlay && model.playbackFailure == nil, "it says so, and the first plays on")
         model.stop()
     }
 

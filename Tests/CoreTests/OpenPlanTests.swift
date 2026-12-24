@@ -58,6 +58,12 @@ private extension OpenPlan {
         // A recovery before any item went in isn't a switch: there's nothing to carry on from.
         let early = resolve(plan(.networkRecovery, continuing: false, item: false))
         #expect(!early.switching && !early.releasesItem && early.revision == .unchanged)
+        // Another video starts with its recoveries to come. Tried again over the Floating Player's, it has had one: given it back each
+        // time, one that can't play is asked for without end.
+        let again = resolve(plan(.networkRecovery, url: b, floating: true))
+        #expect(other.forgetsRecoveries && floating.forgetsRecoveries && first.forgetsRecoveries)
+        #expect(again.newVideo && !again.forgetsRecoveries && !again.releasesItem && again.revision == .unchanged)
+        #expect(!quality.forgetsRecoveries && !recovery.forgetsRecoveries && !resolve(plan(.codecFallback, url: b, floating: true)).forgetsRecoveries)
 
         // A person's open of the video whose switch is preparing stays that switch; another video's doesn't (a language
         // picked while the next video resolves switches nothing).
@@ -65,9 +71,13 @@ private extension OpenPlan {
         #expect(!resolve(plan(.user, underway: true, url: b)).switching && !resolve(plan(.audio, continuing: true, url: b)).switching)
         #expect(!resolve(plan(.user)).switching, "A person's open of the same video, nothing under way, is a fresh start of it")
 
-        // A recovery before any item keeps the start its open asked for (a link's time); once an item is in, the switch carries on from it.
-        #expect(OpenPlan.reopenStart(a, hasItem: false, openingStart: (a, 95)) == 95)
-        #expect(OpenPlan.reopenStart(a, hasItem: true, openingStart: (a, 95)) == nil)
-        #expect(OpenPlan.reopenStart(a, hasItem: false, openingStart: (b, 95)) == nil && OpenPlan.reopenStart(a, hasItem: false, openingStart: nil) == nil)
+        // A recovery before the video's first item keeps the start its open asked for (a link's time), whatever else is still in; once its
+        // own is, the switch carries on from it.
+        func start(of url: URL, current: URL, item: Bool, asked: (url: URL, seconds: Double)?) -> Double? {
+            OpenPlan.reopenStart(url, currentURL: current, hasItem: item, openingStart: asked)
+        }
+        #expect(start(of: a, current: a, item: false, asked: (a, 95)) == 95 && start(of: b, current: a, item: true, asked: (b, 95)) == 95)
+        #expect(start(of: a, current: a, item: true, asked: (a, 95)) == nil)
+        #expect(start(of: a, current: a, item: false, asked: (b, 95)) == nil && start(of: a, current: a, item: false, asked: nil) == nil)
     }
 }
