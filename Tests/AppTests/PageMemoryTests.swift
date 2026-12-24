@@ -154,6 +154,22 @@ import TubeCore
 
     // MARK: Pages that aren't cards
 
+    /// SwiftUI can have laid out all of a page by the time it puts it in the window, at its top.
+    @Test func aListGoesBackOnceItIsInTheWindow() {
+        let page = PageMemory(), list = GridStage.Page(frame: CGRect(x: 0, y: 0, width: 400, height: 2_000)), keeper = ListPlace.Keeper(page: page)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        page.offset = 500
+        keeper.frame = list.bounds; list.addSubview(keeper)
+        let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        scroll.documentView = list
+        scroll.layoutSubtreeIfNeeded()
+        #expect(scroll.pageOffset == 0 && page.offset == 500)
+        window.contentView = scroll
+        scroll.layoutSubtreeIfNeeded()
+        #expect(scroll.pageOffset == 500)
+    }
+
     /// Channels, following 300, four to a row of 56 pt.
     func channels() async -> PageStage {
         let app = AppModel.quiet(feeds: feeds)

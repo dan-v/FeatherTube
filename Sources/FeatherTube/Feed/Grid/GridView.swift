@@ -111,6 +111,7 @@ final class GridView: NSView {
         if let scrollWatch { NotificationCenter.default.removeObserver(scrollWatch) }
         scrollWatch = nil
         guard window != nil else { return }
+        needsLayout = true   // it can have been laid out already, when it couldn't go to its place yet
         repaint()
         guard let clip = enclosingScrollView?.contentView else { return }
         pull.watch(enclosingScrollView!, offset: { [weak self] in self?.pageOffset ?? 0 }, pulled: { [weak self] in self?.pointer?.hooks.refresh?() })

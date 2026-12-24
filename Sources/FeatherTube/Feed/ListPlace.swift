@@ -31,6 +31,7 @@ struct ListPlace: NSViewRepresentable {
             super.viewDidMoveToWindow()
             watches.forEach(NotificationCenter.default.removeObserver); watches = []
             guard window != nil, let scroll = enclosingScrollView, let list = scroll.documentView else { return }
+            needsLayout = true
             func watch(_ name: Notification.Name, _ view: NSView, _ then: @escaping @MainActor (Keeper) -> Void) {
                 watches.append(NotificationCenter.default.addObserver(forName: name, object: view, queue: nil) { [weak self] _ in
                     MainActor.assumeIsolated { if let self { then(self) } }
@@ -46,8 +47,8 @@ struct ListPlace: NSViewRepresentable {
             }
         }
 
-        /// Not sooner: SwiftUI puts a new page at its top once it has made it.
-        override func layout() { super.layout(); goBack() }
+        /// Not sooner: SwiftUI puts a new page at its top once it has made it. It can lay it out before that, outside the window.
+        override func layout() { super.layout(); if window != nil { goBack() } }
 
         private func goBack(asFarAsItGoes: Bool = false) {
             guard returning, let scroll = enclosingScrollView, asFarAsItGoes || scroll.lastOffset >= page.offset else { return }

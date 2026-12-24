@@ -440,6 +440,19 @@ import TubeCore
         #expect(!arrived, "a video that has gone still counts as settled")
     }
 
+    /// SwiftUI can have laid out all of a page by the time it puts it in the window.
+    @Test func aPageLaidOutBeforeItIsInTheWindowStillGoesToItsPlace() {
+        let stage = stage([300]), place = ScrollPlace(video: stage.grid.videos[60].id, past: 33)
+        stage.window.contentView = NSView()
+        var arrived = false
+        stage.grid.go(to: place) { arrived = true }
+        stage.scroll.layoutSubtreeIfNeeded()
+        #expect(!arrived)
+        stage.window.contentView = stage.scroll
+        stage.scroll.layoutSubtreeIfNeeded()
+        #expect(arrived && stage.grid.place == place)
+    }
+
     @Test func aReflowKeepsYourPlaceAndComesBackToIt() {
         let stage = stage([300]), page = stage.grid.superview!
         func columns(_ count: Int) {
