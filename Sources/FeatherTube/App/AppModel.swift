@@ -234,6 +234,12 @@ final class AppModel {
         DispatchQueue.main.async { [self] in if !playback.showingPlayer { searchFocusRequest &+= 1 } }
     }
 
+    /// One you follow or have open, or, by its last video's word, one you've watched.
+    func channel(forID id: String) -> Channel? {
+        library.channel(forID: id) ?? playbackLibrary.history.lazy.map(\.video).first { $0.channelID == id && !$0.channelTitle.isEmpty }
+            .map { Channel(id: id, title: $0.channelTitle, avatarURL: $0.avatarURL) }
+    }
+
     func channelAction(for video: FeedVideo) -> (() -> Void)? {
         guard Channel.isValidID(video.channelID) else { return nil }
         return { [self] in navigator.browseChannel(library.channel(forID: video.channelID) ?? Channel(id: video.channelID, title: video.channelTitle)) }

@@ -87,6 +87,14 @@ extension NavigationTests {
         app.playback.stop()
     }
 
+    /// Settings lists every channel with a speed of its own, and you needn't follow one to give it that.
+    @Test func aChannelYouOnlyWatchedHasItsName() {
+        let app = app(), video = FeedVideo.sample(1, channel: .sample(7))
+        #expect(app.channel(forID: video.channelID) == nil)
+        app.playbackLibrary.recordWatch(video, seconds: 60)
+        #expect(app.channel(forID: video.channelID)?.title == Channel.sample(7).title)
+    }
+
     /// With made-up trackpad events in a window that's never shown.
     @Test(.enabled(if: NSEvent.isSwipeTrackingFromScrollEventsEnabled)) func twoFingersSidewaysGoBackAndForward() throws {
         let app = app()

@@ -104,7 +104,7 @@ private struct ChannelSettings: View {
 
     private var listed: [Channel] {
         let ids = Set(app.playback.channelsWithRates.filter(Channel.isValidID))
-        let known = ids.map { id in app.library.channel(forID: id) ?? Channel(id: id, title: id) }
+        let known = ids.map { id in app.channel(forID: id) ?? Channel(id: id, title: id) }
         return (known + added.filter { !ids.contains($0.id) }).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
