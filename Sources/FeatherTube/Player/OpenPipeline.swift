@@ -64,7 +64,7 @@ struct OpenSelection {
 
 /// One open, fixed when it starts and handed to each step of its load.
 struct OpenRequest {
-    let selection: OpenSelection, trigger: OpenTrigger, revealPlayer: Bool, height: Int, resolver: Resolver
+    let selection: OpenSelection, trigger: OpenTrigger, height: Int, resolver: Resolver
     /// Gives back the prefetched stream claimed for this open once its load ends, however it ends.
     let releasePrefetch: (@MainActor () -> Void)?
     var url: URL { selection.url }

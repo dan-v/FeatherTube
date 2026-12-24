@@ -185,6 +185,22 @@ import TubeCore
         model.stop()
     }
 
+    @Test func aRetryDoesntBringBackThePageYouLeft() async {
+        let answers = Answer<FeatherTube.Stream>(), model = PlayerModel.quiet { _ in try await answers() }
+        model.openVideo(first)
+        await until({ answers.isWaiting })
+        model.showingPlayer = false
+        #expect(!model.wantsToPlay)
+        answers.give(unusable)
+        await until({ answers.asked == 2 && answers.isWaiting }, "it's asked for once more")
+        answers.give(.minute())
+        await until({ model.currentVideo?.id == first.id && !model.loading })
+        #expect(!model.showingPlayer && !model.wantsToPlay && model.player.rate == 0)
+        model.showingPlayer = true
+        await playing(first, in: model)   // as with any video leaving had paused
+        model.stop()
+    }
+
     /// Asked for without end, it would be requests in the account's name for as long as the app is open.
     @Test func aVideoThatCantBePreparedIsAskedForTwiceUnderTheFloatingPlayer() async {
         var asked = 0

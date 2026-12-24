@@ -627,9 +627,10 @@ final class PlayerModel {
         OpenPlan.reopenStart(url, currentURL: currentURL, hasItem: player.currentItem != nil, openingStart: pipeline.openingStart)
     }
 
-    /// The same open again, after it failed: what it asked for still holds, its start and the play or pause it answers to.
+    /// The same open again, after it failed: what it asked for still holds, its start and the play or pause it answers to. The page was
+    /// shown the first time, and may have been left since.
     private func openAgain(_ request: OpenRequest, trigger: OpenTrigger, recoveryReason: String? = nil) {
-        startOpen(request.url.absoluteString, video: request.video, revealPlayer: request.revealPlayer, trigger: trigger,
+        startOpen(request.url.absoluteString, video: request.video, revealPlayer: false, trigger: trigger,
                   startAt: request.linkStart, continuing: request.switching, recoveryReason: recoveryReason, answering: request.revision)
     }
 
@@ -658,8 +659,7 @@ final class PlayerModel {
         if let preview { carry(preview, video) }
         beginStartup(origin, trigger: trigger, recoveryReason: recoveryReason)
         showOpening(url, video: video, revealPlayer: revealPlayer)
-        let request = makeOpenRequest(url, text: text, video: video, revealPlayer: revealPlayer, trigger: trigger,
-                                      startAt: startAt, switching: switching, revision: revision)
+        let request = makeOpenRequest(url, text: text, video: video, trigger: trigger, startAt: startAt, switching: switching, revision: revision)
         pipeline.start { await self.load(request) }   // up to its first suspension now, before the watch page renders
     }
 
@@ -714,16 +714,15 @@ final class PlayerModel {
 
     /// Fixes what this open asked for, under the current ticket. The new resolver is the pipeline's, so cancelling stops it, and
     /// a stream prefetched for this video is claimed for it.
-    private func makeOpenRequest(_ url: URL, text: String, video: FeedVideo?, revealPlayer: Bool, trigger: OpenTrigger,
-                                 startAt: Double?, switching: Bool, revision: UInt64?) -> OpenRequest {
+    private func makeOpenRequest(_ url: URL, text: String, video: FeedVideo?, trigger: OpenTrigger, startAt: Double?,
+                                 switching: Bool, revision: UInt64?) -> OpenRequest {
         let height = qualityOverride ?? maxHeight, resolver = pipeline.makeResolver(), av1 = allowsAV1(url)
         let linkStart = startAt ?? VideoLink.startTime(text)   // a shared link's timestamp wins over the saved position
         let selection = OpenSelection(url: url, video: video, av1: av1, linkStart: linkStart, switching: switching, revision: revision, ticket: pipeline.ticket)
         let releasePrefetch = switching ? nil : PlaybackPrefetch.claimForPlayback(
             Resolver.playbackCacheKey(url, height: height, av1: av1)
         )
-        return OpenRequest(selection: selection, trigger: trigger, revealPlayer: revealPlayer, height: height,
-                           resolver: resolver, releasePrefetch: releasePrefetch)
+        return OpenRequest(selection: selection, trigger: trigger, height: height, resolver: resolver, releasePrefetch: releasePrefetch)
     }
 
     /// The open's work from its task: resolve, prepare and install, or recover from the failure. Only the open still
