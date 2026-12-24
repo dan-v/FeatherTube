@@ -102,6 +102,38 @@ private final class Checkout {
         #expect(status == 0, "\(checkout.said)")
     }
 
+    // MARK: check
+
+    /// A checkout where every part of the check goes well, but for what BROKEN says instead.
+    private func checker(_ broken: [String: String] = [:]) throws -> Checkout {
+        try Checkout(programs: [
+            "swift": """
+            if [[ $1 == build ]]; then mkdir -p .build/bench/release; ln -sf /usr/bin/true .build/bench/release/bench; exit; fi
+            print '✔ Test run with 3 tests in 1 suite passed after 1 seconds.\n✔ Suite RealPlaybackTests passed after 1 seconds.'
+            [[ $* == *--filter* ]] || print '➜ Test onlyNowAndThen() skipped.'
+            """,
+            "nm": "print AppModel", "otool": "", "swiftc": "", "xcode-select": "", "xcrun": "[[ $1 == vtool ]] && print 'sdk 27.0' || print 27.0",
+        ].merging(broken) { $1 }, files: ["Tests/OneTests/a.swift": "", "Sources/TubeCore/b.swift": "", "Sources/FeatherTube/c.swift": ""])
+    }
+
+    @Test func aCheckIsAsGoodAsItsWorstPart() throws {
+        let good = try checker()
+        #expect(try good.yt("check") == 0 && good.said.contains("off          onlyNowAndThen\nAll checks passed."), "\(good.said)")
+
+        let flag = "print 'mov w8, #0x2d2d\nmovk w8, #0x6564, lsl #16\nmovk x8, #0x2d76, lsl #32'"
+        for (part, problem, broken) in [
+            ("Tests", "ran anything", ["swift": "[[ $1 == build || $* == *--filter* ]] && print 'Suite RealPlaybackTests passed' || print nothing"]),
+            ("Warnings", "warning: never used", ["swiftc": "print \"${@[-1]}:1:2: warning: never used\""]),
+            ("Shipping binary", "Harness symbols", ["nm": "print 'AppModel\nDevHarness'"]),
+            ("Shipping binary", "No symbols to read", ["nm": "print stripped"]),
+            ("Shipping binary", "A --dev- flag", ["otool": flag]),
+            ("Shipping binary", "built with the macOS 14 SDK, not 27", ["xcrun": "[[ $1 == vtool ]] && print 'sdk 14.0' || print 27.0"]),
+        ] {
+            let bad = try checker(broken)
+            #expect(try bad.yt("check") == 1 && bad.said.contains("s  \(part) (exit 1)\n") && bad.said.contains(problem), "\(bad.said)")
+        }
+    }
+
     // MARK: fixtures
 
     /// Records without the network: a new search and nothing else, though the parsers' tests need every recording there was. PARSERS is what

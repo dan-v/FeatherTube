@@ -33,7 +33,7 @@ part() {
     # Without its colours, and errors before the warnings that can bury them.
     local said=$(sed $'s/\e\\[[0-9;]*m//g' "$log")
     local why=$(print -r -- "$said" | grep -E "✘|^↳  |error:|Fatal error|Over budget" | grep -v "^error: SwiftCompile" | head -20)
-    [[ -n $why ]] || why=$(print -r -- "$said" | grep "warning:" | head -20)
+    [[ -n $why ]] || why=$(print -r -- "$said" | grep "warning:" | head -20) || true
     print -r -- "$(printf "FAIL  %4ds  %s (exit %d)" $(( SECONDS - began )) "$name" $rc)
 $(print -r -- "${why:-$(tail -15 "$log")}" | sed 's/^/      /')
       All of it: $log"
