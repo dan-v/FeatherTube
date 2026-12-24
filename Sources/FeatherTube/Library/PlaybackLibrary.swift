@@ -162,9 +162,11 @@ final class PlaybackLibrary {
         guard isWatched(id) else { return }
         state.markUnwatched(id: id); recordChanged(id, reordered: false)
     }
-    /// Back to what it was before a mark; a video with no record then leaves History again.
+    /// Back to what it was before a mark or a removal; a video with no record then leaves History again.
     func restoreWatch(_ record: WatchRecord?, id: String) {
         guard let record else { removeWatchRecord(id: id); return }
+        // Playing still: its place is kept from here on again.
+        if activeWatchID == id { suppressActiveWatch = false }
         state.restoreWatchRecord(record); recordChanged(id, reordered: true)
     }
 

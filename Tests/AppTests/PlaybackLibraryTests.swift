@@ -48,6 +48,20 @@ import TubeCore
         #expect(library.isWatched(first.id), "marking it watched puts it back")
     }
 
+    @Test func aRemovalTakenBackWhileItPlaysGoesOnSaving() throws {
+        let library = open()
+        library.beginWatchSession(videoID: first.id)
+        library.recordWatch(first, seconds: 40)
+        let before = try #require(library.state.record(for: first.id))
+        library.removeWatchRecord(id: first.id)
+        library.restoreWatch(before, id: first.id)
+        library.recordWatch(first, seconds: 45)
+        #expect(reopened(library).resumePosition(for: first.id) == 45)
+        library.restoreWatch(nil, id: first.id)
+        library.recordWatch(first, seconds: 50)
+        #expect(library.history.isEmpty, "removed again by a redo")
+    }
+
     @Test func whatWasRefusedIsPassedOverForAnHour() {
         let library = open()
         library.enqueue(first); library.enqueue(second)
