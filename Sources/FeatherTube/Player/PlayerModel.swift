@@ -1140,12 +1140,12 @@ final class PlayerModel {
     private func finishVideo(_ item: AVPlayerItem, _ finish: PlaybackEnd.Finish) {
         if finish.consumesStops { queueAhead.ended(currentVideo?.id) }
         saveProgress(completed: true)
+        watchReports.ended(position: item.currentTime().seconds)   // ahead of the pause, which would be reported as one
         change { $0.finished(pausing: finish.pauses) }
         captions.endRewindCaptions()
         captions.videoEnded()
         if finish.pauses { player.pause() }   // after a stall on the last frame the player still has a rate
         publish()
-        watchReports.ended(position: item.currentTime().seconds)
         if currentURL?.isFileURL != true, let currentVideo { onWatchFinished?(currentVideo, true, item.currentTime().seconds) }
         guard finish.continues, currentVideo != nil, let next = library?.nextVideo else { return }
         openVideo(next, revealPlayer: false, trigger: .queue)
