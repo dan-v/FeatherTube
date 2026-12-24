@@ -98,19 +98,23 @@ public enum FailureRoute: Equatable, Sendable {
         /// The open was the queue's next video (`OpenTrigger.queue`).
         public var queue = false
         public init() {}
+
+        /// The queue was moving on from a video that's over.
+        private var movingOn: Bool { queue && ended }
+        /// Should it not connect, the network is asked about and it's tried again: playback was wanted (or the queue was moving on), with
+        /// nothing else playing. Otherwise this is its only try.
+        public var waitsForNetwork: Bool { (wantsToPlay || movingOn) && (!hasItem || itemIsFailed || movingOn) }
     }
 
     /// In this order: AV1's fallback; a resolved stream that failed for any reason but the connection, resolved
-    /// afresh if the window allows (`claimable`, read only then); a wait for the network when it couldn't connect and playback was
-    /// wanted (or the queue was moving on) with nothing else playing; otherwise shown.
+    /// afresh if the window allows (`claimable`, read only then); a wait for the network when it couldn't connect
+    /// (`OpenFailure.waitsForNetwork`); otherwise shown.
     public static func open(_ f: OpenFailure, claimable: @autoclosure () -> Bool) -> FailureRoute {
         if f.decoding && f.av1Retryable { return .retryWithoutAV1 }
         let unreachable = !f.decoding && f.connectionFailure
         if !f.decoding && !unreachable && f.resolved && claimable() { return .reresolve }
-        let queueAdvance = f.queue && f.ended
-        let waits = unreachable && (f.wantsToPlay || queueAdvance) && (!f.hasItem || f.itemIsFailed || queueAdvance)
         let shown = Shown(rollsBack: f.switching, restoresKept: f.keptSelectionPlaysOn, stopsFailedItem: f.hasItem && f.itemIsFailed)
-        return waits ? .waitForNetwork(shown) : .show(shown)
+        return unreachable && f.waitsForNetwork ? .waitForNetwork(shown) : .show(shown)
     }
 
     /// The playing item failed (a stream, not a file). In this order: AV1's fallback; a lost connection while playback was wanted

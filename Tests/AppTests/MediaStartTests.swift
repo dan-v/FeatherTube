@@ -184,6 +184,29 @@ import TubeCore
         model.stop()
     }
 
+    /// Over a picture that plays on nothing asks again, so the one try has as long as a read may take: a switch, and another video under
+    /// the Floating Player.
+    @Test func aSlowServerHasTimeWhileThePicturePlaysOn() async throws {
+        let quick = try await serve(), slow = try await serve(), first = try stream(quick), second = try stream(slow), network = FakeNetwork()
+        let model = PlayerModel.quiet(recovery: PlaybackRecovery(network: network.source)) { url in url == FeedVideo.sample(1).url ? first : second }
+        model.openVideo(.sample(1))
+        await until({ model.phase == .playing }, "it plays")
+        IndexStore.shared.clear()   // the smaller sizes are read ahead
+        quick.every("low", .delay(3))
+        var before = model.player.currentItem
+        model.setQuality(180)
+        await until({ !model.loading })
+        #expect(model.player.currentItem !== before && model.qualityOverride == 180 && model.error == nil)
+
+        model.floatingPlayerChanged(open: true)
+        for name in ["high", "middle", "low", "sound"] { slow.every(name, .delay(3)) }
+        before = model.player.currentItem
+        model.openVideo(.sample(2))
+        await until({ !model.loading })
+        #expect(model.player.currentItem !== before && model.currentVideo?.id == FeedVideo.sample(2).id && model.error == nil)
+        model.stop()
+    }
+
     @Test func aPictureAndSoundOfDifferentLengthsSaySo() async throws {
         let server = try await serve(), stream = try stream(server)
         server.add("sound", try await FragmentedMedia.audio(seconds: 10).data)

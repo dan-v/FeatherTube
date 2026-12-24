@@ -772,8 +772,9 @@ final class PlayerModel {
     private func prepareItem(_ stream: inout Stream, source: Resolver.PlaybackSource,
                              _ request: OpenRequest, _ progress: inout OpenProgress) async throws -> PreparedMedia? {
         let url = request.url, height = request.height, av1 = request.av1, resolver = request.resolver
-        // Slow servers are given up on early while there's another try to come. The last one waits as long as a read may take.
-        let patience = recovery.canClaim(url.absoluteString) ? IndexedMedia.startLimit : IndexedMedia.readLimit
+        // Slow servers are given up on early while there's another try to come. The last one, or the only one, as over a picture that
+        // plays on, waits as long as a read may take.
+        let patience = recovery.canClaim(url.absoluteString) && failureFacts(request).waitsForNetwork ? IndexedMedia.startLimit : IndexedMedia.readLimit
         do { return try await prepareMedia(stream, patience: patience) }
         catch where source.reusesStream
             && !(error is CancellationError) && !FailureMessage.isConnectionFailure(error) {
@@ -795,6 +796,17 @@ final class PlayerModel {
         }
     }
 
+    /// What a failure of this open would find the player doing (`FailureRoute.open`).
+    private func failureFacts(_ request: OpenRequest) -> FailureRoute.OpenFailure {
+        var facts = FailureRoute.OpenFailure()
+        facts.switching = request.switching
+        facts.keptSelectionPlaysOn = pipeline.keptSelection.map { $0.url == currentURL && $0.url != request.url } == true && player.currentItem != nil
+        facts.hasItem = player.currentItem != nil
+        facts.itemIsFailed = player.currentItem != nil && player.currentItem === recovery.failedItem
+        facts.ended = state.ended; facts.wantsToPlay = wantsToPlay; facts.queue = request.trigger == .queue
+        return facts
+    }
+
     /// A failed open retries with H.264, resolves once more, or waits for the network, and otherwise says why.
     /// False when the open doesn't end here: a newer one took over, a retry replaced it, or the network is asked first.
     private func handleOpenFailure(_ error: Error, _ request: OpenRequest, _ progress: OpenProgress) -> Bool {
@@ -804,16 +816,11 @@ final class PlayerModel {
         if case .lengths(let picture, let sound)? = error as? IndexedPlaylists.Failure {
             startup.details["mismatched_lengths"] = ["picture": picture, "sound": sound]
         }
-        var failure = FailureRoute.OpenFailure()
+        var failure = failureFacts(request)
         failure.decoding = PlaybackRecovery.isDecodeFailure(error)
         failure.av1Retryable = recovery.canRetryWithoutAV1(codec: resolvedCodec, url: url)
         failure.connectionFailure = FailureMessage.isConnectionFailure(error)
         failure.resolved = !resolvedCodec.isEmpty
-        failure.switching = request.switching
-        failure.keptSelectionPlaysOn = pipeline.keptSelection.map { $0.url == currentURL && $0.url != url } == true && player.currentItem != nil
-        failure.hasItem = player.currentItem != nil
-        failure.itemIsFailed = player.currentItem != nil && player.currentItem === recovery.failedItem
-        failure.ended = state.ended; failure.wantsToPlay = wantsToPlay; failure.queue = request.trigger == .queue
         let route = FailureRoute.open(failure, claimable: recovery.canClaim(url.absoluteString))
         if !request.resolver.playbackTimings.isEmpty { startup.details["resolver_timing"] = request.resolver.playbackTimings }
         switch route {

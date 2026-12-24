@@ -77,6 +77,7 @@ import TubeCore
         var cold = FailureRoute.OpenFailure(); cold.connectionFailure = true; cold.wantsToPlay = true
         #expect(FailureRoute.open(cold, claimable: true) == .waitForNetwork(.init()),
                      "Couldn't connect: one more try if the path is up, or once it is")
+        #expect(cold.waitsForNetwork && next.waitsForNetwork && !floating.waitsForNetwork, "A slow server has less time only where it's asked again")
         var decodedAgain = FailureRoute.OpenFailure(); decodedAgain.decoding = true; decodedAgain.resolved = true
         #expect(FailureRoute.open(decodedAgain, claimable: true) == .show(.init()), "H.264 failing too isn't resolved again")
 
