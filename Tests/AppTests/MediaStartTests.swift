@@ -239,4 +239,20 @@ import TubeCore
         _ = try await NativeMedia.item(for: stream)
         #expect(server.count("middle") == 1 && server.count("high") == 0)
     }
+
+    // MARK: A card's preview
+
+    /// VoiceOver pressed one card while the pointer rested on another: it opened from where the other's preview was, with its picture.
+    @Test(arguments: [3, 4]) func aPreviewGoesOnlyWithItsOwnCard(pressed: Int) async throws {
+        let server = try await serve(), app = AppModel.quiet(), preview = app.hoverPreview
+        let stage = GridStage(GridStage.content([30]), app: app), videos = stage.grid.videos, pointer = try #require(stage.grid.pointer)
+        pointer.intent.enter(videos[3], plays: false)
+        preview.start(owner: pointer.intent.owner, cachedStream: try stream(server), cacheKey: "")
+        await until({ preview.revealed && preview.player?.currentTime().seconds ?? 0 > 0.3 }, "it plays")
+        #expect(GridCardElement(id: videos[pressed].id, grid: stage.grid).accessibilityPerformPress())
+        #expect(app.playback.currentVideo == videos[pressed])
+        #expect((app.playback.startup.details["hover_preview_position"] != nil) == (pressed == 3))
+        #expect(preview.owner == nil, "over either way")
+        app.playback.stop()
+    }
 }
