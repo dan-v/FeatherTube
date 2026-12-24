@@ -123,6 +123,9 @@ import Testing
         details.firstFrame()
         await until({ boards.isWaiting }); boards.give(sharp)
         await until({ details.info?.storyboard == sharp })
+        details.firstFrame()   // back from the Floating Player
+        await settle()
+        #expect(boards.asked == 2, "it has them")
     }
 
     @Test func lettingGoLeavesNothingToAsk() async {
