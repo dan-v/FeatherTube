@@ -187,6 +187,19 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// The helper's word for it is as good as YouTube's: a page offers to sign in again, and a video isn't taken out another way.
+    @Test func aSessionTheHelperFindsOverIsOver() async throws {
+        let youTube = youTube { _, _ in throw Self.http(401) }
+        helper.signedOut = true
+        await #expect(throws: SessionRejected.self) { _ = try await Resolver().watchLaterPage() }
+        #expect(youTube.calls.map(\.apiPath) == ["browse", "browse"] && helper.runs == 1)
+        await #expect(throws: SessionRejected.self) { try await YouTubeAccount.setWatchLater(videoID: FeedVideo.sample(1).id, saved: false) }
+        #expect(youTube.calls.dropFirst(2).map(\.apiPath) == ["browse/edit_playlist"] && helper.runs == 2)
+        helper.signedOut = false
+        leaveYouTube()
+        await finish()
+    }
+
     /// Any other error status asks for the context again next time; a lost connection says nothing about it, nor does "slow down".
     @Test func otherFailuresAreNotTriedAgain() async throws {
         let youTube = youTube { _, _ in throw URLError(.networkConnectionLost) }

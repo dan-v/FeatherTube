@@ -405,7 +405,7 @@ private struct FeedPageView: View {
             InlineProgress(text: "Loading more videos…")
                 .frame(maxWidth: .infinity, minHeight: 40)
         } else if let message = more.list.moreError {
-            InlineBanner(text: message) { Button("Try Again") { more.load(true) } }
+            InlineBanner(text: message) { if library.pageNeedsAccount { reconnectButton } else { Button("Try Again") { more.load(true) } } }
         } else {
             Button("Load More Videos") { more.load(true) }.pageButtons()
                 .frame(maxWidth: .infinity, minHeight: 40)

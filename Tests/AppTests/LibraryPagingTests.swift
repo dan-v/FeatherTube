@@ -74,6 +74,17 @@ extension LibraryTests {
         #expect(library.homeVideos == [.sample(1), .sample(3)] && library.loadMoreError("home") == nil)
     }
 
+    /// Trying again won't do once YouTube no longer takes the session: signing in again will.
+    @Test func aNextPageRefusedToTheSessionAsksToSignInAgain() async {
+        let library = await home { throw SessionRejected() }
+        library.loadMore("home")
+        await until({ !library.loadingMore })
+        #expect(library.pageNeedsAccount && library.loadMoreError("home") == library.pageError && library.homeVideos == [.sample(1)])
+        library.refreshAfterConnecting()
+        await give([.sample(2)], to: feeds.home, for: library)
+        #expect(!library.pageNeedsAccount && library.loadMoreError("home") == nil && library.homeVideos == [.sample(2)])
+    }
+
     /// Everything on it filtered out: the one after waits for Load More.
     @Test func aNextPageWithNothingOnItWaitsForAClick() async {
         let later = Answer<FeedPage>(), library = await home { FeedPage(videos: [], more: { try await later() }) }

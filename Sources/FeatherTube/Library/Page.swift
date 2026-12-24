@@ -75,7 +75,9 @@ final class Page {
                 append(next, admits: admits)
             } catch {
                 guard !Task.isCancelled else { return }
-                moreError = "Couldn’t load more videos."
+                // With the session at its end, trying again won't do: the page asks to sign in again, as when its first page is refused.
+                if error is SessionRejected { self.error = error }
+                moreError = error is SessionRejected ? error.localizedDescription : "Couldn’t load more videos."
                 FailureLog.note("A next page", error)
             }
             loadingNext = nil

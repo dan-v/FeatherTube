@@ -191,7 +191,7 @@ final class Resolver {
                 try PremiumSession.check(epoch)
                 if authenticated, Self.sessionRejected(reply.err) {
                     WarmResolver.shared.stop()
-                    throw AppFailure(message: FailureMessage.Kind.sessionRejected.message)
+                    throw SessionRejected()
                 }
                 guard reply.status == 0 else {
                     let detail = String(reply.err.suffix(1800))
@@ -302,7 +302,7 @@ final class Resolver {
             }.joined(separator: "\n")
         }
         if status != 0, RequestPacer.isThrottle(message: detail) { await RequestPacer.youTube.throttled() }
-        if authenticated && Self.sessionRejected(detail) { throw AppFailure(message: FailureMessage.Kind.sessionRejected.message) }
+        if authenticated && Self.sessionRejected(detail) { throw SessionRejected() }
         guard status == 0 else {
             let late = ProcessInfo.processInfo.systemUptime - helperStart >= Self.limit
             throw AppFailure(message: late ? Self.tookTooLong : detail.isEmpty ? "YouTube didn’t answer. Try again." : String(detail.suffix(1800)),

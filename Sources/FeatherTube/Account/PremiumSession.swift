@@ -61,7 +61,7 @@ final class PremiumSession {
         if !connected, let status = Self.unreadable { error = Self.unreadableMessage(status) }
         attentionObserver = NotificationCenter.default.addObserver(forName: .sessionAttention, object: nil, queue: .main) { [weak self] note in
             let message = note.userInfo?["message"] as? String
-            MainActor.assumeIsolated { self?.error = message ?? "Playback can continue, but the updated session could not be saved. Reconnect YouTube in Settings." }
+            MainActor.assumeIsolated { self?.error = message ?? "Playback can continue, but the updated session could not be saved. Sign in again in Settings." }
         }
     }
     static func read() -> Data? {

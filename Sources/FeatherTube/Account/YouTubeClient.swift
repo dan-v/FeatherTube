@@ -16,10 +16,10 @@ final class YouTubeClient {
 
     /// Who asks, and what's done when YouTube refuses.
     enum Purpose {
-        /// The account, or nobody when signed out. Tried once more with a fresh context; the helper, which callers fall back to,
-        /// refreshes the session itself.
+        /// The account, or nobody when signed out. Tried once more with a fresh context.
         case read
-        /// The account only. The session is refreshed before the second try.
+        /// The account only. A helper run comes before the second try, since it keeps the cookies YouTube has changed; a read that
+        /// fails falls back to one anyway (`Resolver.direct`).
         case change
         /// Nobody, signed in or not: the answer describes the video rather than the viewer.
         case anonymous

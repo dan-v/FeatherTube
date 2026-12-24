@@ -48,6 +48,6 @@ enum YouTubeAccount {
     /// This sign-in's fingerprint; nil signed out.
     static var sessionFingerprint: String? { PremiumSession.read().flatMap { SessionCookies($0)?.fingerprint } }
 
-    /// Whose session a browser's copied cookies are, before anything is saved.
+    /// Whose session these cookies are, before anything is saved.
     static func identity(cookies: Data) async throws -> AccountIdentity { try await client.identity(cookies: cookies) }
 }
