@@ -1,11 +1,11 @@
 import Foundation
-import TubeCore
+@testable import TestSupport
 @testable import FeatherTube
 
 /// Stands where the playback helper (yt-dlp) does: a script that answers what the test left for it.
 @MainActor final class StandInHelper {
     static let shared = StandInHelper()
-    private let folder = AppFolders.support.appending(path: "Helper", directoryHint: .isDirectory)
+    private let folder = TestMedia.folder.appending(path: "Helper", directoryHint: .isDirectory)
     private func file(_ name: String) -> URL { folder.appending(path: name) }
 
     private init() {
