@@ -100,7 +100,7 @@ enum PlaybackFailureAction: Hashable {
             #if !DEV_HARNESS
             if activating { NSApp.activate(ignoringOtherApps: true) }
             #endif
-            model.signIn(self == .signInAgain)
+            model.signIn()
         }
     }
 }

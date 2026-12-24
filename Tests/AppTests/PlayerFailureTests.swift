@@ -181,25 +181,25 @@ import TubeCore
     @Test(arguments: [false, true]) func aBotCheckOffersSigningInOnlySignedOut(_ signedIn: Bool) async throws {
         let model = PlayerModel.quiet { _ in throw AppFailure(message: "ERROR: [youtube] abcdefghijk: Sign in to confirm you’re not a bot. Use --cookies-from-browser") }
         model.signedIn = { signedIn }
-        var asked: [Bool] = []
-        model.signIn = { asked.append($0) }
+        var asked = 0
+        model.signIn = { asked += 1 }
         model.openVideo(first)
         await until({ model.playbackFailure != nil })
         let kind = FailureMessage.Kind(message: try #require(model.playbackFailure)), actions = PlaybackFailureAction.available(for: kind, url: nil)
         #expect(kind == (signedIn ? .botCheck : .signInNeeded) && actions == (signedIn ? [.tryAgain] : [.signIn, .tryAgain]))
         actions.first?.perform(model: model)
-        #expect(asked == (signedIn ? [] : [false]))
+        #expect(asked == (signedIn ? 0 : 1))
         model.stop()
     }
 
     /// A session YouTube no longer takes: signing in again is the button, not the way to a setting.
     @Test func aRejectedSessionOffersSigningInAgain() {
         let model = PlayerModel.quiet()
-        var asked: [Bool] = []
-        model.signIn = { asked.append($0) }
+        var asked = 0
+        model.signIn = { asked += 1 }
         let actions = PlaybackFailureAction.available(for: .sessionRejected, url: nil)
         #expect(actions.map(\.title) == ["Sign In Again…", "Try Again"])
         actions.first?.perform(model: model)
-        #expect(asked == [true])
+        #expect(asked == 1)
     }
 }

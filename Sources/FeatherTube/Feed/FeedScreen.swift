@@ -457,7 +457,7 @@ private struct FeedPageView: View {
     }
 
     private var reconnectButton: some View {
-        Button(app.session.connecting ? "Signing In…" : "Sign In Again…") { app.session.beginSignIn(expired: true) }
+        Button(app.session.connecting ? "Signing In…" : "Sign In Again…") { app.session.openSignIn() }
             .disabled(app.session.connecting)
     }
 

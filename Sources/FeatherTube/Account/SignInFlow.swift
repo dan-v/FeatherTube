@@ -25,8 +25,8 @@ final class SignInFlow {
     }
 
     private(set) var step = Step.idle
-    /// The session is one YouTube stopped taking, which the first step says.
-    private(set) var expired = false
+    /// Signing in over a session there is, or was: straight to Google's page, and leaving it changes nothing.
+    private(set) var again = false
     /// Google's page, only while it shows.
     private(set) var google: GooglePage?
     /// How the last one went, for Copy Details. Kept until the app quits.
@@ -44,15 +44,20 @@ final class SignInFlow {
 
     var isBusy: Bool { step == .onGoogle || step == .checking }
 
-    func begin(expired: Bool = false) {
+    func begin() {
         guard !isBusy else { return }
-        self.expired = expired
+        again = false
         back()
     }
+    func beginAgain() {
+        guard !isBusy else { return }
+        again = true
+        signInWithGoogle()
+    }
 
-    /// To the first step, from any other.
-    func back() { stop(); step = .start }
-    func dismiss() { stop(); step = .idle; expired = false }
+    /// To the first step from any other, or out of signing in again, which has none.
+    func back() { if again { dismiss() } else { stop(); step = .start } }
+    func dismiss() { stop(); step = .idle; again = false }
     private func stop() {
         check?.cancel(); check = nil
         google?.close(); google = nil
@@ -91,7 +96,7 @@ final class SignInFlow {
                 }
                 guard !Task.isCancelled else { return }
                 do { try await report.timed(.save) { try save(cookies, account) } } catch { failed(error, .notSaved(error.localizedDescription)); return }
-                step = .idle; expired = false
+                step = .idle; again = false
             }
         }
     }

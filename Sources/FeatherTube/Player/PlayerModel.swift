@@ -255,7 +255,7 @@ final class PlayerModel {
     @ObservationIgnored var toggleUpNext: () -> Void = {}
     @ObservationIgnored var focusSearch: () -> Void = {}
     /// A failure only signing in gets past; true for a session that YouTube no longer takes.
-    @ObservationIgnored var signIn: (_ expired: Bool) -> Void = { _ in }
+    @ObservationIgnored var signIn: () -> Void = {}
     @ObservationIgnored var signedIn: () -> Bool = { PremiumSession.read() != nil }
     /// Pointer movement, clicks and keys on the video surface (reveals the controls).
     @ObservationIgnored var videoInteraction: (() -> Void)?

@@ -8,7 +8,7 @@ struct SignInSheet: View {
     var body: some View {
         Group {
             if let google = app.session.signIn.google { GooglePanel(page: google).frame(width: 480, height: 560) }
-            else { SignInSteps(leaves: true).padding(Space.s24).frame(width: 420) }
+            else { SignInSteps().padding(Space.s24).frame(width: 420) }
         }.background(TubeStyle.canvas)
     }
 }
@@ -32,7 +32,7 @@ struct SignInWindow: View {
                         Text("Your YouTube subscriptions, Home and Watch Later in a Mac app.").tubeFont(.body).foregroundStyle(.secondary)
                     }
                     // As tall as the tallest step, so the name above stays where it is.
-                    SignInSteps(leaves: false).frame(width: 372).frame(minHeight: 200, alignment: .top)
+                    SignInSteps().frame(width: 372).frame(minHeight: 200, alignment: .top)
                 }
             }
         }
@@ -52,7 +52,7 @@ private struct GooglePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: Space.s8) {
-                Button("Back", action: app.session.signIn.back).pageButtons().keyboardShortcut(.cancelAction)
+                Button(app.session.signIn.again ? "Cancel" : "Back", action: app.session.signIn.back).pageButtons().keyboardShortcut(.cancelAction)
                 Spacer(minLength: 0)
                 Label(page.host, systemImage: "lock.fill").font(TubeStyle.meta).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .accessibilityLabel("Secure page at \(page.host)")
@@ -86,8 +86,6 @@ private struct WebPage: NSViewRepresentable {
 
 /// The way in, and what went wrong with the way on (`SignInFlow`).
 private struct SignInSteps: View {
-    /// Whether it can be put away without signing in.
-    let leaves: Bool
     @Environment(AppModel.self) private var app
     @State private var copied = false
     /// A message glyph's box: its own height and a little air, so the title sits a step under it rather than a gap away.
@@ -104,11 +102,8 @@ private struct SignInSteps: View {
         case .idle, .onGoogle:
             EmptyView()
         case .start:
-            message(flow.expired ? "Sign in again" : "Sign in to YouTube", flow.expired ? "YouTube ended your last session. Your history and Up Next are still here." : nil)
-            HStack(spacing: Space.s8) {
-                if leaves { Button("Not Now", action: flow.dismiss).pageButtons().keyboardShortcut(.cancelAction) }
-                Button("Sign In with Google", action: flow.signInWithGoogle).primaryButton().keyboardShortcut(.defaultAction)
-            }
+            message("Sign in to YouTube", "Have your password and two-step code ready.\nPasskeys don’t work here.")
+            Button("Sign In with Google", action: flow.signInWithGoogle).primaryButton().keyboardShortcut(.defaultAction)
             Text(SignInText.promise).tubeFont(.meta).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         case .checking:
             ProgressView().controlSize(.regular).frame(height: Self.glyphHeight)
@@ -118,7 +113,7 @@ private struct SignInSteps: View {
             Image(systemName: "exclamationmark.triangle").font(Icon.message).foregroundStyle(.secondary).frame(height: Self.glyphHeight).accessibilityHidden(true)
             message(text.title, text.detail)
             HStack(spacing: Space.s8) {
-                Button("Back", action: flow.back).pageButtons().keyboardShortcut(.cancelAction)
+                Button(flow.again ? "Cancel" : "Back", action: flow.back).pageButtons().keyboardShortcut(.cancelAction)
                 Button("Try Again", action: flow.signInWithGoogle).primaryButton().keyboardShortcut(.defaultAction)
             }
             if let report = flow.report {
