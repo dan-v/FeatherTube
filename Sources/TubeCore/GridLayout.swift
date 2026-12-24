@@ -1,8 +1,8 @@
 import CoreGraphics
 
 /// Where everything on a feed page sits. Cells and section headers have fixed sizes, so the cells in a strip of the page, the
-/// one under the pointer, the pinned header, the arrow keys' next cell and the place to come back to are arithmetic over one
-/// table of section tops: nothing is measured, and nothing is searched but that table.
+/// one under the pointer, the pinned header and the arrow keys' next cell are arithmetic over one table of section tops: nothing is
+/// measured, and nothing is searched but that table.
 public struct GridLayout: Equatable, Sendable {
     public struct Metrics: Equatable, Sendable {
         public var columns: Int
@@ -106,7 +106,7 @@ public struct GridLayout: Equatable, Sendable {
         return (section, min(offset, tops[section + 1] - metrics.header))
     }
 
-    // MARK: Moving and coming back
+    // MARK: Moving
 
     /// Left and right run on through row ends and sections, as reading does. Up and down keep the column, clamped to a shorter
     /// row, and stop at the edges. With nothing selected, or a selection that has gone, any key starts at the first item.
@@ -131,21 +131,25 @@ public struct GridLayout: Equatable, Sendable {
         }
     }
 
-    /// The first item of the topmost row not yet scrolled past, to come back to later. Nil at the top of the page. An item, not
-    /// an offset: it survives another number of columns, and new videos arriving above it.
-    public func anchor(at offset: CGFloat) -> Int? {
-        guard count > 0, offset > metrics.top else { return nil }
-        let shown = items(from: offset, to: height)
-        guard let start = shown.first else { return lastRowStart }
-        // Partly scrolled past: the row under it, so nothing already left behind comes back.
-        return frame(start).minY < offset ? move(.down, from: start) : start
+    /// The same on a page you may have scrolled since: an item that's out of view isn't where you are, so any key starts from what is.
+    public func move(_ direction: Direction, from item: Int?, in view: ClosedRange<CGFloat>) -> Int? {
+        guard let item, shows(item, in: view) else { return start(at: view.lowerBound) }
+        return move(direction, from: item)
     }
-    private var lastRowStart: Int { sections.last.map { $0.lowerBound + ($0.count - 1) / metrics.columns * metrics.columns } ?? 0 }
 
-    /// The offset that puts an item's row at the top of the view, clear of a pinned header.
-    public func offset(showing item: Int) -> CGFloat {
-        guard item >= 0, item < count else { return 0 }
-        return max(0, frame(item).minY - metrics.header)
+    /// Whether any of an item is in this part of the page, clear of the pinned header.
+    public func shows(_ item: Int, in view: ClosedRange<CGFloat>) -> Bool {
+        guard item >= 0, item < count else { return false }
+        let frame = frame(item)
+        return frame.maxY > view.lowerBound + metrics.header && frame.minY < view.upperBound
+    }
+
+    /// The first item of the first whole row: the page's first item at its top, and its last row's below that.
+    public func start(at top: CGFloat) -> Int? {
+        guard let last = sections.last else { return nil }
+        let top = top + metrics.header
+        guard let first = items(from: top, to: height).first else { return last.lowerBound + (last.count - 1) / metrics.columns * metrics.columns }
+        return frame(first).minY < top ? move(.down, from: first) : first
     }
 
     /// The least scroll that brings an item wholly into view (clear of the pinned header), or nil when it already is.

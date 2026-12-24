@@ -3,10 +3,6 @@ import Foundation
 /// The feed grid's single keys: letters act on a card because `/` is what searches. Pure, so the mapping is checked without a window;
 /// the grid's responder (`GridKeys` in FeedScreen) only reads the event and runs what this returns.
 public enum GridKey: Equatable, Sendable {
-    /// The card a single key acts on: the one with the ring while the keyboard drives, otherwise the one under the pointer, whose
-    /// buttons name the same keys. Nil when neither shows: a selection you can't see isn't acted on.
-    public static func target(selection: String?, active: Bool, hovered: String?) -> String? { active ? selection : hovered }
-
     public enum Direction: Sendable { case left, right, up, down }
     case move(Direction)
     case play

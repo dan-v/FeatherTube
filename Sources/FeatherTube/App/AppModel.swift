@@ -35,19 +35,17 @@ final class AppModel {
     let suggester = SearchSuggester()
     /// Dismissed videos come back for this session from ⌘K ("Show Dismissed Videos").
     var showDismissed = false
-    /// The card the arrow keys are on, and whether the keyboard is what's driving (draws its ring).
-    var keyboardSelection: String?
-    var keyboardActive = false
-    /// Where the ring was in the page's order when it last moved: when its card leaves (dismissed), the next arrow lands on the card that took its place rather than the page's first. Not observed.
-    @ObservationIgnored var ringIndex: Int?
+    /// The card with the arrow keys' ring, a video or a channel; nil while the pointer drives. Where the arrows go on from after that is
+    /// the page's to remember (`PageMemory.ring`).
+    var ringed: String?
     /// What a key just did where the card doesn't show it, said briefly at the foot of the window (`ConfirmationNotice`).
     private(set) var confirmation: (text: String, id: UUID)?
     func confirm(_ text: String) { confirmation = (text, UUID()) }
     func clearConfirmation(_ id: UUID) { if confirmation?.id == id { confirmation = nil } }
-    /// The card under the pointer, which the grid's keys act on when no card has the ring (`GridKey.target`).
+    /// The card under the pointer, which the grid's keys act on when no card has the ring.
     @ObservationIgnored var hoveredCard: String?
     var searchFocusRequest = 0
-    /// ↓ from the search field onto its results: the grid takes the keys and its ring starts on the first card.
+    /// ↓ from the search field onto its results: the grid takes the keys and its ring starts on the first card in view.
     var gridEntryRequest = 0
     /// Edit ▸ Select Videos: Latest starts (or stops) selecting.
     var selectVideosRequest = 0
@@ -69,6 +67,7 @@ final class AppModel {
         edits = UndoableEdits(playbackLibrary: playbackLibrary, personal: personal, library: library, undoManager: undoManager)
         navigator = Navigator(library: library)
         navigator.uncover = { [weak self] in self?.closePanels(); self?.hidePlayer() }
+        navigator.pageHolds = { [weak self] in self?.pageHolds($0) ?? false }
         gestures.ways = { [weak self] in
             guard let self, !self.playback.fullScreenMode, !self.showingPalette else { return nil }
             return (self.expandedPlayer || self.navigator.canGoBack, !self.expandedPlayer && self.navigator.canGoForward)
@@ -202,15 +201,16 @@ final class AppModel {
 
     /// The page isn't under a video or ⌘K.
     var pageInView: Bool { !expandedPlayer && !showingPalette }
-    /// Unless you've gone on to type somewhere (keys in the grid act on the selected video) or are arrowing through the sidebar.
+    /// Unless you've gone on to type somewhere (keys in the grid act on the selected video), or are arrowing through the sidebar or
+    /// between History's two lists.
     var canFocusGrid: Bool {
-        pageInView && !(mainWindowResponder is NSText) && !(mainWindowResponder is NSTableView)
+        pageInView && !(mainWindowResponder is NSText) && !(mainWindowResponder is NSTableView) && !(mainWindowResponder is NSSegmentedControl)
     }
-    /// History (this Mac's) and Channels, which the search field narrows as you type, with nothing requested.
-    var searchesPage: Bool { (library.selection == .history && library.historySource == .local) || library.selection == .channels }
+    var searchesPage: Bool { navigator.searchesPage }
     /// Whether a page narrowed to these words has anything left on it.
     func pageHolds(_ words: String) -> Bool {
-        library.selection == .channels ? !library.channels(named: words).isEmpty
+        let words = words.trimmingCharacters(in: .whitespaces)
+        return library.selection == .channels ? !library.channels(named: words).isEmpty
             : playbackLibrary.history.contains { FeedListing.matches($0.video, words) }
     }
 
@@ -296,10 +296,8 @@ final class AppModel {
 
     func play(_ video: FeedVideo, previewOwner: UUID? = nil, feedHoverEnteredAt: TimeInterval? = nil, pressPreparationAt: TimeInterval? = nil, fromFeedCard: Bool = false) {
         let inputTime = Self.playbackInputTime
-        // Another video than the ring's (from ⌘K, Up Next, the queue): the ring goes, or ⌘K's "Selected video" and the keys would
-        // act on this one with no card on the page showing it. Return on the ring's own card keeps it.
-        if keyboardSelection != video.id { keyboardActive = false }
-        keyboardSelection = video.id
+        // Return on the ring's own card keeps it, for coming back to. Any other way of playing puts the pointer in charge.
+        if ringed != video.id { ringed = nil }
         let sourceFrame = !expandedPlayer && !playback.floatingPlayerOpen ? hero.cardFrame?(video.id) : nil
         // A preview carries on where it is only for a video that starts from the beginning: not one with a position here or, signed in, on the account.
         let resumes = AccountResume.start(localResume: playbackLibrary.resumePosition(for: video.id), account: playback.accountStart(video.id),
@@ -424,7 +422,7 @@ final class AppModel {
         let index = videoID.flatMap { id in videos.firstIndex { $0.id == id } } ?? 0
         guard let order = PlaylistTotals.playOrder(videos, from: index, queued: playbackLibrary.queue, limit: limit) else { return }
         edits.arrangeQueue(order.queue, name: shuffle ? "Shuffle Playlist" : "Play Playlist")
-        keyboardActive = false
+        ringed = nil
         play(order.first)
     }
 
@@ -493,8 +491,8 @@ final class AppModel {
     /// Escape on a page: the notice over it goes first, then the ring.
     func clearNoticeOrRing() -> Bool {
         if dismissNotice() { return true }
-        defer { keyboardActive = false }
-        return keyboardActive
+        defer { ringed = nil }
+        return ringed != nil
     }
 
     // MARK: Card actions

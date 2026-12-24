@@ -29,14 +29,11 @@ final class GridCardElement: NSAccessibilityElement {
         with { grid, index in grid.window?.convertToScreen(grid.convert(grid.layoutMap.frame(index), to: nil)) ?? .zero } ?? .zero
     }
     override func isAccessibilitySelected() -> Bool { with { grid, index in grid.content.card(grid.videos[index]).picked == true } ?? false }
-    override func isAccessibilityFocused() -> Bool { with { [id] grid, _ in grid.ring != nil && grid.app?.keyboardActive == true && grid.app?.keyboardSelection == id } ?? false }
+    override func isAccessibilityFocused() -> Bool { with { [id] grid, _ in grid.ring != nil && grid.app?.ringed == id } ?? false }
     /// VoiceOver's cursor and the arrow keys' ring are the same place, and the page scrolls to it.
     override func setAccessibilityFocused(_ focused: Bool) {
         guard focused else { return }
-        _ = with { [id] grid, index in
-            if grid.ring != nil { grid.app?.keyboardSelection = id; grid.app?.keyboardActive = true }
-            grid.reveal(index)
-        }
+        _ = with { grid, index in if let ring = grid.ring { ring.put(on: index) } else { grid.reveal(index) } }
     }
     override func accessibilityPerformPress() -> Bool {
         with { grid, index in

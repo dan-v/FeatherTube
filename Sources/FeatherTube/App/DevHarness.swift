@@ -561,7 +561,7 @@ extension DevHarness {
             return "started"
         }
         // Open what a pointer or a keystroke would, without taking focus.
-        DevHarness.commands["select"] = { args in app.keyboardActive = args.first != nil; app.keyboardSelection = args.first; return "ok" }
+        DevHarness.commands["select"] = { args in app.ringed = args.first; return "ok" }
         DevHarness.commands["queue"] = { args in app.showingQueue = args.first != "off"; return "ok" }
         // `menus Playback`: a menu's items as macOS has them, with their keys, checkmarks and whether they're enabled.
         DevHarness.commands["menus"] = { args in
@@ -598,7 +598,7 @@ extension DevHarness {
         DevHarness.commands["fakeError"] = { args in library.devSetPageError(args.isEmpty ? nil : args.joined(separator: " ")); return "ok" }
         // Where the real card is, while hovered or selected: resting cards have no menu, only the one laid over them.
         DevHarness.commands["cardframe"] = { _ in
-            [app.hoveredCard, app.keyboardSelection].compactMap { $0 }.compactMap { id in
+            [app.hoveredCard, app.ringed].compactMap { $0 }.compactMap { id in
                 app.hero.cardFrame?(id).map { "\(id) \(Int($0.midX)) \(Int($0.midY))" }
             }.joined(separator: ", ")
         }

@@ -125,7 +125,7 @@ private struct PaletteLayer: View {
             PaletteCommand(command.title(app), command.symbol(app), { command.perform(app) }, id: "cmd:" + command.rawValue, keys: command.keys)
         }
         // The selected card's actions, by name and key, as the grid's keys and the card's menu have them.
-        if app.keyboardActive, let id = app.keyboardSelection, !app.expandedPlayer, let video = app.loadedVideos.first(where: { $0.id == id }) {
+        if let id = app.ringed, !app.expandedPlayer, let video = app.loadedVideos.first(where: { $0.id == id }) {
             let queued = app.playbackLibrary.isQueued(id)
             let detail = "Selected video"
             commands += [
@@ -379,7 +379,7 @@ private struct DetailColumn: View {
         .background(SearchDownArrow { window in
             let results = library.selection == .search() && !library.searchQuery.isEmpty && app.navigator.searchText == library.searchQuery
                 && !library.searchResults.isEmpty
-            guard results || app.searchesPage && app.pageHolds(app.navigator.searchText.trimmingCharacters(in: .whitespaces)), app.pageInView else { return false }
+            guard results || app.searchesPage && app.pageHolds(app.navigator.searchText), app.pageInView else { return false }
             window.makeFirstResponder(nil)   // the page takes them (`GridKeys`)
             app.gridEntryRequest &+= 1
             return true
@@ -388,12 +388,7 @@ private struct DetailColumn: View {
             searchFocused = true
         }
         .onSubmit(of: .search) { app.submitSearch() }
-        .onChange(of: library.selection) { old, _ in
-            // History's (or Channels') words narrowed that page; carried to the next page they'd read as its search. Not to a
-            // search, whose words Back, Forward or ⌘K have already put there.
-            if old == .history || old == .channels, library.selection != .search() { app.navigator.searchText = "" }
-            // A new page starts with the pointer in charge: a ring left on (on nothing) would leave every key dead.
-            app.keyboardSelection = nil; app.keyboardActive = false; app.ringIndex = nil
+        .onChange(of: library.selection) { _, _ in
             app.hidePlayer()
             library.loadSelectedPageIfNeeded()
         }

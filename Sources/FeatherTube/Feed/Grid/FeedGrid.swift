@@ -10,18 +10,23 @@ import TubeCore
     func video(_ id: String) -> FeedVideo? { view.flatMap { view in view.index(of: id).map { view.videos[$0] } } }
 }
 
+extension EnvironmentValues {
+    /// Where a page's cards get their pictures, in a test.
+    @Entry var gridPictures: GridPictures?
+}
+
 /// A page's cards. It reads what cards say about you (watched, how far, queued) here, so a change redraws the grid's few cards in view
 /// and not the page around them.
 struct FeedGrid: View {
     let content: GridContent
     let hooks: GridHooks
     let handle: GridHandle
-    /// What the page's place is remembered under: each tab, order and search has its own.
-    let placeKey: String
+    let page: PageMemory
     let scrolled: (GridView) -> Void
     /// Back where the page was left, or at its top.
     let settled: () -> Void
     @Environment(AppModel.self) private var app
+    @Environment(\.gridPictures) private var pictures
 
     var body: some View {
         #if DEBUG || DEV_HARNESS
@@ -29,9 +34,9 @@ struct FeedGrid: View {
         #endif
         let library = app.playbackLibrary
         let _ = (library.watchedIDs, library.progress, library.queuedIDs, app.library.channel(forID: ""))
-        Host(content: content, hooks: hooks, handle: handle, placeKey: placeKey, scrolled: scrolled, settled: settled, app: app)
+        Host(content: content, hooks: hooks, handle: handle, page: page, scrolled: scrolled, settled: settled, app: app, pictures: pictures ?? GridPictures())
             .frame(maxWidth: .infinity).frame(height: GridView.layout(content).height)
-            .id(placeKey)
+            .id(ObjectIdentifier(page))
             #if DEV_HARNESS
             // `hover ID` in the harness: rests the pointer on that card.
             .onReceive(NotificationCenter.default.publisher(for: DevHarness.hoverNotification)) { note in
@@ -42,22 +47,22 @@ struct FeedGrid: View {
     }
 
     private struct Host: NSViewRepresentable {
-        let content: GridContent, hooks: GridHooks, handle: GridHandle, placeKey: String
+        let content: GridContent, hooks: GridHooks, handle: GridHandle, page: PageMemory
         let scrolled: (GridView) -> Void, settled: () -> Void
-        let app: AppModel
+        let app: AppModel, pictures: GridPictures
 
         func makeNSView(context: Context) -> GridView {
-            let view = GridView(app: app), key = placeKey
+            let view = GridView(app: app, page: page, pictures: pictures)
             view.show(content)
             app.hero.cardFrame = { [weak view] in view?.pictureInWindow($0) }
-            let done = { [app, scrolled, settled, weak view] in
+            let done = { [page, scrolled, settled, weak view] in
                 view?.onScroll = { view in
-                    app.navigator.scrollAnchors[key] = view.place
+                    page.place = view.place
                     scrolled(view)
                 }
                 settled()
             }
-            if let place = app.navigator.scrollAnchors[key] { view.go(to: place, done: done) } else { Task { done() } }
+            if let place = page.place { view.go(to: place, done: done) } else { Task { done() } }
             return view
         }
         func updateNSView(_ view: GridView, context: Context) {

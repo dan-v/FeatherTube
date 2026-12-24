@@ -88,6 +88,8 @@ System text styles only, so weights and widths match the rest of the Mac. No let
 - Day headers stick to the top and hold no controls.
 - Hovering shows the ••• and, after 450 ms, a silent preview. Only the hovered card has anything extra, and hover never changes a card's size.
 - The keyboard ring is the accent, 2.5 pt wide and 4 pt out from the picture. (The system's focus colour is the accent at half strength, which is lost beside a picture.) It scrolls the page only as far as it must.
+- The arrows start where you are: on from the card they were last on, or at the first whole row in view when that card is out of sight.
+- A page comes back as it was left: where it was scrolled, the card the arrows were on, the stacks opened in it and, by Back or Forward, the words that narrowed it.
 - New videos never push the page while it's scrolled. A **New Videos** button offers them.
 - A playlist is a numbered list of rows, 128 × 72 pictures, with Play All, Shuffle, Continue and Add All to Up Next above it.
 - A channel page has its banner fading into the page, an 88 pt avatar over its edge, and the system's tabs: Videos, Live, Playlists, About.

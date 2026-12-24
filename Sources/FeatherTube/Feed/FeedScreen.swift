@@ -13,30 +13,30 @@ struct FeedScreen: View {
             ChannelsView()
         } else {
             // A page has its own scroll view, so a new page starts at its own place rather than the last page's offset.
-            // Each search is a page of its own too, with its own place to come back to.
-            let search = app.library.selection == .search() ? app.library.searchKey : nil
-            FeedPageView(route: app.library.selection, search: search)
-                .id(app.library.selectedPage + (search.map { "\($0.hashValue)" } ?? ""))
+            let page = app.navigator.page
+            FeedPageView(route: app.library.selection, key: page, isLocalHistory: app.library.selection == .history && app.library.historySource == .local)
+                .id(page)
                 .transition(.opacity)
         }
     }
 }
 
+/// What it shows is fixed when it's made: by the time it goes, the library already holds the next page.
 private struct FeedPageView: View {
     /// In page form, as the library holds it.
     let route: Route
+    /// What this page remembers is kept under it (`Navigator.page`).
+    let key: String
+    /// History as this Mac has it, not the account's.
+    let isLocalHistory: Bool
     /// The key the library keeps this page's videos, paging and errors under.
     private var page: String { route.pageKey }
-    /// The search this page shows, fixed when it was made: by the time it goes, the library already holds the next one.
-    var search: Library.SearchKey? = nil
     @Environment(AppModel.self) private var app
     @AppStorage(PreferenceKey.cardWidth) private var cardWidth = CardSize.standard
     /// The page's width. Starts at the last page's width, so a page opening at the same width lays its grid out in its first pass instead of
     /// drawing empty at 0 and again once measured.
     @State private var width = Self.lastWidth
     @MainActor private static var lastWidth: CGFloat = 0
-    /// Channel stacks opened in Latest, by day section; for this session only.
-    @State private var expandedStacks: [String: Set<String>] = [:]
     @State private var grid = GridHandle()
     @State private var selecting = false
     @State private var selectedIDs: Set<String> = []
@@ -49,14 +49,12 @@ private struct FeedPageView: View {
 
     private var library: Library { app.library }
     private var channel: Channel? { library.selectedChannel }
-    private var isLocalHistory: Bool { route == .history && library.historySource == .local }
     /// History's own toolbar search: what you type narrows it by title or channel as you type, here, with no request.
     /// Read only on History, so typing elsewhere doesn't redraw other pages.
     private var historyQuery: String { isLocalHistory ? app.navigator.searchText.trimmingCharacters(in: .whitespaces) : "" }
-    private var anchorKey: String {
-        page + (search.map { "\u{1F}\($0.query)\u{1F}\($0.channel ?? "")\u{1F}\($0.filter.hashValue)" } ?? "")
-            // A channel's tabs and sorts are different lists, and so are the two histories: each keeps its own place (Popular's isn't Latest's).
-            + (channel != nil ? "\u{1F}\(channelTab)\u{1F}\(channelSort)" : route == .history ? "\u{1F}\(library.historySource)" : "")
+    /// What this list remembers. A channel's tabs and orders are lists of their own: Popular's place isn't Latest's.
+    private var list: PageMemory {
+        app.navigator.memory(of: route.channelID == nil ? key : key + "\u{1F}\(channelTab)\u{1F}\(channelSort)")
     }
     private var metrics: GridMetrics {
         let content = width - 2 * TubeStyle.gutter
@@ -97,7 +95,7 @@ private struct FeedPageView: View {
         let known = app.playbackLibrary
         return FeedListing(route: route, source: source, columns: columns, showsDismissed: app.showDismissed, dismissed: known.dismissedIDs,
                            gone: UnavailableVideoStore.shared.goneIDs, isHidden: app.personal.isHidden, state: known.state, watched: isLocalHistory,
-                           resumable: known.resumableIDs, query: historyQuery, expanded: expandedStacks, fresh: library.showsFresh ? library.freshVideos : [])
+                           resumable: known.resumableIDs, query: historyQuery, opened: list.opened, fresh: library.showsFresh ? library.freshVideos : [])
     }
 
     var body: some View {
@@ -143,7 +141,9 @@ private struct FeedPageView: View {
             if selecting { endSelection() } else { beginSelection() }
         }
         .background(GridKeys(handle: handleKey))
-        .onChange(of: app.gridEntryRequest) { _, _ in app.keyboardSelection = nil; app.ringIndex = nil; moveFocus(.down) }
+        // Another list starts with the pointer in charge: a ring left on (on nothing) would leave every key dead.
+        .onChange(of: ObjectIdentifier(list), initial: true) { _, _ in app.ringed = nil }
+        .onChange(of: app.gridEntryRequest) { _, _ in list.ring = nil; moveFocus(.down) }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in day += 1 }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in day += 1 }
     }
@@ -166,7 +166,7 @@ private struct FeedPageView: View {
         // Space on a "+N" card shows the rest of that channel's day, as its badge does; anywhere else it's the page's.
         if !selecting, !app.expandedPlayer, event.keyCode == GridKey.Code.space, event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
            let video = keyTarget {
-            if grid.view?.content.card(video).more != nil { expand(video); return true }
+            if let view = grid.view, view.content.card(video).more != nil { view.pointer?.hooks.expand(video); return true }
         }
         if !app.expandedPlayer, let view = grid.view, let turn = PageTurn(event) { view.turn(turn); return true }
         guard !app.expandedPlayer,
@@ -202,12 +202,8 @@ private struct FeedPageView: View {
         return true
     }
 
-    /// The card a key acts on: never one that doesn't show it (the last one clicked is remembered for the arrows to start from).
-    /// The ringed card; with the ring on a card that's no longer shown, the one under the pointer, whose buttons name the keys.
-    private var keyTarget: FeedVideo? {
-        GridKey.target(selection: app.keyboardSelection, active: app.keyboardActive, hovered: app.hoveredCard).flatMap(grid.video)
-            ?? app.hoveredCard.flatMap(grid.video)
-    }
+    /// The card a key acts on: the ringed one or, with none in sight, the one under the pointer, whose buttons name the keys.
+    private var keyTarget: FeedVideo? { grid.view?.ring?.card ?? app.hoveredCard.flatMap(grid.video) }
 
     /// New videos arrived while you're scrolled down: they wait here rather than move what you're reading.
     private var updatesPill: some View {
@@ -238,7 +234,7 @@ private struct FeedPageView: View {
                 if channelTab == .videos, channelSort == .latest, let more, !library.refreshing, library.pageError == nil { continuationControl(more) }
             }
             else {
-                FeedGrid(content: gridContent(listing, metrics: metrics), hooks: hooks, handle: grid, placeKey: anchorKey, scrolled: scrolled, settled: settled)
+                FeedGrid(content: gridContent(listing, metrics: metrics), hooks: hooks(listing), handle: grid, page: list, scrolled: scrolled, settled: settled)
                 if let more { moreFooter(more).padding(.top, metrics.rowGap) }
             }
         }
@@ -303,15 +299,17 @@ private struct FeedPageView: View {
         return GridContent(sections: listing.sections.map { .init(title: $0.title, videos: $0.videos) }, card: { video in
             var card = GridCard(video, app: app, watched: watchDates ? app.playbackLibrary.state.record(for: video.id)?.updatedAt : nil,
                                 showsDate: showsDate, showsChannel: showsChannel, showsViews: showsViews, avatar: !table)
-            card.more = picked == nil ? stacks[video.id] : nil
+            card.more = picked == nil ? stacks[video.id]?.count : nil
             card.number = numbers[video.id]
             card.picked = picked.map { $0.contains(video.id) }
             return card
         }, shape: table ? GridShape(rowWidth: metrics.cardWidth) : GridShape(cardWidth: metrics.cardWidth), columns: metrics.columns, picks: selecting)
     }
 
-    private var hooks: GridHooks {
-        GridHooks(expand: expand, toggle: toggleSelection, beginPicking: canSelect ? { beginSelection(with: $0) } : nil,
+    private func hooks(_ listing: FeedListing) -> GridHooks {
+        // A stack is opened by all its videos, so it stays open when the first of them has gone.
+        GridHooks(expand: { [list] in list.opened.formUnion([$0.id] + (listing.stacks[$0.id] ?? [])) },
+                  toggle: toggleSelection, beginPicking: canSelect ? { beginSelection(with: $0) } : nil,
                   picked: { layoutVideos.filter { selectedIDs.contains($0.id) } },
                   refresh: { if library.canRefreshSelection, !library.refreshing { library.refreshCurrent() } },
                   resize: metrics.table ? nil : { cardWidth = CardSize.step(cardWidth, by: $0) })
@@ -330,12 +328,6 @@ private struct FeedPageView: View {
         // Said of the list before it, if there was one on this page.
         grid.away = nil
         library.scrollSettled(away: (grid.view?.pageOffset ?? 0) > 120)
-    }
-
-    /// Opens the stack a card stands for, in its own day.
-    private func expand(_ video: FeedVideo) {
-        guard let section = grid.view?.content.sections.first(where: { $0.videos.contains { $0.id == video.id } }) else { return }
-        expandedStacks[section.title, default: []].insert(video.channelID)
     }
 
     private var layoutVideos: [FeedVideo] { grid.videos }
@@ -424,7 +416,7 @@ private struct FeedPageView: View {
                      failure: library.pageError.map { .init(message: $0, needsAccount: library.pageNeedsAccount) },
                      unknownChannel: route.channelID != nil && library.selectedChannel == nil,
                      search: .init(query: library.searchQuery, inChannel: library.searchChannel != nil, filtered: library.searchFilter != SearchFilter()),
-                     historyQuery: historyQuery, localHistory: library.historySource == .local)
+                     historyQuery: historyQuery, localHistory: isLocalHistory)
     }
 
     @ViewBuilder private func empty(_ state: EmptyFeed, metrics: GridMetrics) -> some View {
@@ -482,7 +474,7 @@ private struct FeedPageView: View {
                     ForEach(playlists[start..<min(start + grid.columns, playlists.count)]) { PlaylistCard(playlist: $0, width: grid.cardWidth) }
                 }
                 .padding(.bottom, grid.rowGap)
-            } }
+            } }.background(ListPlace(page: list))
         } else {
             let tab = library.channelPages.playlists
             empty(.list(loading: tab.loading.contains(channel.id) || tab.values[channel.id] == nil, failure: tab.errors[channel.id],
@@ -538,15 +530,7 @@ private struct FeedPageView: View {
     @discardableResult
     private func moveFocus(_ direction: GridKey.Direction) -> Bool {
         guard let view = grid.view, !view.videos.isEmpty else { return false }
-        app.keyboardActive = true
-        let videos = view.videos, current = app.keyboardSelection.flatMap(view.index(of:))
-        let next: Int?
-        // The ring's card has gone (dismissed): the one that took its place.
-        if current == nil, app.keyboardSelection != nil, let index = app.ringIndex { next = min(index, videos.count - 1) }
-        else { next = view.layoutMap.move(direction, from: current) }
-        guard let next else { return true }
-        if videos[next].id != app.keyboardSelection { app.keyboardSelection = videos[next].id }
-        app.ringIndex = next
+        view.ring?.move(direction)
         return true
     }
 
@@ -562,9 +546,7 @@ private struct FeedPageView: View {
         case .dismiss: action = .dismiss
         default: return
         }
-        if action == .dismiss {
-            app.keyboardSelection = GridFocus.selection(after: video.id, in: layoutVideos.map(\.id), current: app.keyboardSelection)
-        }
+        if action == .dismiss { grid.view?.ring?.leave(video.id) }
         guard app.triage(video, action) else { return }
         // The card stays: the queue and watched chips say what happened, Watch Later and Play Next don't.
         switch action {

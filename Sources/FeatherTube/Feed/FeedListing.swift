@@ -13,7 +13,7 @@ struct FeedListing {
 
     private(set) var sections: [Section] = []
     /// Videos folded behind a channel's card in Latest, by the card's video.
-    private(set) var stacks: [String: Int] = [:]
+    private(set) var stacks: [String: [String]] = [:]
     var videos: [FeedVideo] { sections.flatMap(\.videos) }
     var isEmpty: Bool { sections.allSatisfy(\.videos.isEmpty) }
 
@@ -31,11 +31,11 @@ struct FeedListing {
     ///   - columns: how many cards a row holds: Continue watching and Fresh for you are one row each.
     ///   - watched: this Mac's history, when that's what the History page shows.
     ///   - query: what History is narrowed to, by title or channel.
-    ///   - expanded: the channels opened out in Latest, by day.
+    ///   - opened: the videos of the stacks opened in Latest.
     ///   - fresh: this Mac's own picks, for Home; `state` says which have been watched since.
     init(route: Route, source: [FeedVideo], columns: Int, showsDismissed: Bool = false, dismissed: Set<String> = [], gone: @autoclosure () -> Set<String> = [],
          isHidden: (String) -> Bool = { _ in false }, state: PlaybackState = PlaybackState(), watched: Bool = false, resumable: @autoclosure () -> [String] = [],
-         query: String = "", expanded: [String: Set<String>] = [:], fresh: @autoclosure () -> [FeedVideo] = [], now: Date = Date()) {
+         query: String = "", opened: Set<String> = [], fresh: @autoclosure () -> [FeedVideo] = [], now: Date = Date()) {
         // History, Watch Later and playlists are your own lists: they keep what was dismissed, and what's gone, with the missing-image
         // glyph. Search keeps what was dismissed too.
         let own = route == .history || route == .watchLater || route.playlistID != nil
@@ -70,7 +70,7 @@ struct FeedListing {
         case .latest:
             // In days, each channel's burst folded into its newest.
             sections = FeedSections.group(visible, now: now).map { day in
-                let folded = ChannelStacks.collapse(day.videos, expanded: expanded[day.title] ?? [])
+                let folded = ChannelStacks.collapse(day.videos, opened: opened)
                 stacks.merge(folded.hidden) { first, _ in first }
                 return Section(title: day.title, videos: folded.videos)
             }

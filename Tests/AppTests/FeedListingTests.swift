@@ -48,9 +48,9 @@ import TubeCore
         let burst = [video(1), video(2), video(3, channel: 2), video(4)], yesterday = [video(5, days: 1), video(6, days: 1), video(7, days: 1)]
         let folded = FeedListing(route: .latest, source: burst + yesterday, columns: 4, now: now)
         #expect(folded.sections.map(\.title) == ["Today", "Yesterday"] && shown(folded) == [[id(1), id(3)], [id(5)]])
-        #expect(folded.stacks == [id(1): 2, id(5): 2])
-        let open = FeedListing(route: .latest, source: burst + yesterday, columns: 4, expanded: ["Yesterday": [Channel.sample(1).id]], now: now)
-        #expect(shown(open) == [[id(1), id(3)], [id(5), id(6), id(7)]] && open.stacks == [id(1): 2], "one day's stack opens alone")
+        #expect(folded.stacks == [id(1): [id(2), id(4)], id(5): [id(6), id(7)]])
+        let open = FeedListing(route: .latest, source: burst + yesterday, columns: 4, opened: [id(5), id(6), id(7)], now: now)
+        #expect(shown(open) == [[id(1), id(3)], [id(5), id(6), id(7)]] && open.stacks.keys.sorted() == [id(1)], "one day's stack opens alone")
         let dismissed = FeedListing(route: .latest, source: burst, columns: 4, dismissed: [id(1)], now: now)
         #expect(shown(dismissed) == [[id(2), id(3), id(4)]] && dismissed.stacks.isEmpty, "two aren't a burst")
     }

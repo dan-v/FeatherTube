@@ -17,9 +17,9 @@ import TubeCore
         context.setFillColor(CGColor(red: 0.9, green: 0.7, blue: 0.2, alpha: 1)); context.fill(CGRect(x: 0, y: 6, width: 8, height: 3))   // top left
         return context.makeImage()!
     }()
-    init(_ content: GridContent, size: CGSize = CGSize(width: 1040, height: 800), above: CGFloat = 0, cached: Bool = false, app: AppModel? = nil, keys: Bool = true) {
+    init(_ content: GridContent, size: CGSize = CGSize(width: 1040, height: 800), above: CGFloat = 0, cached: Bool = false, app: AppModel? = nil, page: PageMemory? = nil) {
         let asked = asked
-        grid = GridView(app: app, keys: keys, drawings: drawings, pictures: GridPictures(cached: { _, _ in cached ? Self.flat : nil },
+        grid = GridView(app: app, page: page, drawings: drawings, pictures: GridPictures(cached: { _, _ in cached ? Self.flat : nil },
                                                                          load: { url, _, _ in asked.loads.append(url); return Self.flat },
                                                                          prefetch: { urls, _ in asked.ahead.append(urls) }))
         window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: true)
@@ -189,7 +189,7 @@ import TubeCore
     @Test func besideAVideoThePictureIsBesideItsWords() throws {
         let app = AppModel.quiet()
         let videos = (0..<30).map { FeedVideo.sample($0) }
-        let stage = GridStage(RelatedGrid.content(videos, shape: GridShape(besideWidth: 360), columns: 1, app: app), size: CGSize(width: 360, height: 800), cached: true, app: app, keys: false)
+        let stage = GridStage(RelatedGrid.content(videos, shape: GridShape(besideWidth: 360), columns: 1, app: app), size: CGSize(width: 360, height: 800), cached: true, app: app)
         #expect(stage.grid.layoutMap.frame(1) == CGRect(x: 0, y: 106, width: 360, height: 90))
         #expect(stage.grid.pictureFrame(1) == CGRect(x: 0, y: 106, width: 160, height: 90))
         let cell = try #require(stage.grid.cells[0])
@@ -239,10 +239,10 @@ import TubeCore
 
 /// Clicks, keys and hover, on a grid with an app behind it.
 @MainActor @Suite struct GridPointerTests {
-    let app = AppModel.quiet()
+    let app = AppModel.quiet(), page = PageMemory()
     func stage(_ counts: [Int] = [30], above: CGFloat = 0, change: (inout GridContent) -> Void = { _ in }) -> GridStage {
         var content = GridStage.content(counts); change(&content)
-        return GridStage(content, above: above, cached: true, app: app)
+        return GridStage(content, above: above, cached: true, app: app, page: page)
     }
     func middle(_ stage: GridStage, _ index: Int) -> CGPoint { let frame = stage.grid.pictureFrame(index); return CGPoint(x: frame.midX, y: frame.midY) }
 
@@ -311,13 +311,89 @@ import TubeCore
 
     @Test func theRingScrollsOnlyAsFarAsItMust() async throws {
         let stage = stage([300]), videos = stage.grid.videos
-        app.keyboardActive = true
-        app.keyboardSelection = videos[1].id
+        app.ringed = videos[1].id
         await until({ stage.grid.layer?.sublayers?.contains { $0.zPosition == 6 && !$0.isHidden } == true })
         #expect(stage.grid.pageOffset == 0)
-        app.keyboardSelection = videos[9].id   // the fourth row, below the fold: its bottom edge and 12 more
+        app.ringed = videos[9].id   // the fourth row, below the fold: its bottom edge and 12 more
         let target = stage.grid.layoutMap.frame(9).maxY + 12 - 800
         await until({ abs(stage.grid.pageOffset - target) < 1 }, "it goes to where the row just shows")
+    }
+
+    /// Rows are 276 high, after the 200 pt of the page's own header.
+    @Test func theArrowsStartWithWhatIsInView() throws {
+        let stage = stage([300], above: 200), ring = try #require(stage.grid.ring)
+        func ringed() -> Int? { app.ringed.flatMap(stage.grid.index(of:)) }
+        stage.scroll(to: 90)
+        ring.move(.right)
+        #expect(ringed() == 0 && stage.grid.pageOffset == 90, "its first card, while that's whole")
+
+        stage.scroll(to: 200 + 276 * 20 + 33)
+        ring.move(.up)
+        #expect(ringed() == 63 && stage.grid.pageOffset == 200 + 276 * 20 + 33, "the first whole row, and the page stays")
+        ring.move(.right); ring.move(.down)
+        #expect(ringed() == 67, "from there it's from card to card")
+        // The ring put away: on from where it was, or not if that has gone out of view.
+        app.ringed = nil
+        ring.move(.left)
+        #expect(ringed() == 66)
+        stage.scroll(to: 200 + 276 * 50)
+        ring.move(.down)
+        #expect(ringed() == 150)
+    }
+
+    @Test func aKeyActsOnlyOnACardYouCanSee() throws {
+        let stage = stage([300]), ring = try #require(stage.grid.ring)
+        ring.put(on: 1)
+        #expect(ring.card?.id == stage.grid.videos[1].id)
+        stage.scroll(to: 276 * 10)
+        #expect(ring.card == nil && app.ringed != nil)
+        stage.scroll(to: 0)
+        #expect(ring.card?.id == stage.grid.videos[1].id)
+    }
+
+    /// The page glides after the ring, and a key held down moves on before it's there.
+    @Test func whatCountsAsInViewIsWhereThePageIsGoing() throws {
+        let stage = stage([300]), ring = try #require(stage.grid.ring)
+        ring.put(on: 6)
+        stage.scroll(to: 0)
+        page.ring = .init(card: stage.grid.videos[15].id, index: 15)   // the sixth row, two below what shows
+        stage.grid.glides(to: 276 * 5 + 244 + 12 - 800)
+        ring.move(.down)
+        let there: CGFloat = 276 * 6 + 244 + 12 - 800
+        #expect(app.ringed == stage.grid.videos[18].id && stage.grid.pageOffset == there)
+    }
+
+    @Test func aDismissedCardHandsTheArrowsToTheNext() async throws {
+        let stage = stage([30]), ring = try #require(stage.grid.ring), videos = stage.grid.videos
+        func dismiss(_ index: Int) {
+            ring.leave(videos[index].id)
+            stage.grid.show({ var content = stage.grid.content; content.sections[0].videos.removeAll { $0.id == videos[index].id }; return content }())
+        }
+        ring.put(on: 4)
+        dismiss(4)
+        #expect(app.ringed == videos[5].id && page.ring == .init(card: videos[5].id, index: 4))
+        dismiss(2)
+        #expect(app.ringed == videos[5].id && page.ring?.index == 3, "another one leaves it be")
+        // Gone some other way, the one in its place is next, whichever arrow it is.
+        stage.grid.show({ var content = stage.grid.content; content.sections[0].videos.removeAll { $0.id == videos[5].id }; return content }())
+        ring.move(.right)
+        #expect(app.ringed == videos[6].id)
+        // From the pointer, with no ring anywhere: the arrows start there, unseen.
+        app.ringed = nil; page.ring = nil
+        dismiss(8)
+        #expect(app.ringed == nil && page.ring?.card == videos[9].id)
+    }
+
+    @Test func aClickedCardIsWhereTheArrowsGoOnFrom() throws {
+        let stage = stage([30]), pointer = try #require(stage.grid.pointer), ring = try #require(stage.grid.ring)
+        ring.put(on: 0)
+        pointer.down(at: middle(stage, 4), timestamp: 0); pointer.up(at: middle(stage, 4), command: false)
+        #expect(app.ringed == nil && page.ring?.index == 4)
+        // What Up Next plays after it isn't on this page, or where you were.
+        app.play(.sample(900))
+        ring.move(.right)
+        #expect(app.ringed == stage.grid.videos[5].id)
+        app.playback.stop()
     }
 
     @Test func aHeadingCoversCardsButNotTheRingOfTheRowUnderIt() async throws {
@@ -326,8 +402,7 @@ import TubeCore
             let wanted = try #require(color.components).prefix(3).map { Int(($0 * 255).rounded()) }
             return zip(try stage.color(at: point), wanted).allSatisfy { abs($0 - $1) <= 8 }
         }
-        app.keyboardActive = true
-        app.keyboardSelection = stage.grid.videos[1].id
+        app.ringed = stage.grid.videos[1].id
         await until({ stage.grid.layer?.sublayers?.contains { $0.zPosition == 6 && !$0.isHidden } == true })
         let ring = GridPaint.ringFrame(around: stage.grid.pictureFrame(1))
         #expect(try near(CGPoint(x: ring.midX, y: ring.maxY - 1), paint.ring) && near(CGPoint(x: ring.midX, y: ring.minY + 1), paint.ring), "whole, its top edge too")
@@ -414,7 +489,7 @@ import TubeCore
         #expect(cards[250].accessibilityFrame().size == CGSize(width: 320, height: 244))
         #expect(cards[7].accessibilityCustomActions()?.map(\.name).prefix(2) == ["Play Next", "Add to Up Next"])
         cards[250].setAccessibilityFocused(true)
-        #expect(app.keyboardSelection == stage.grid.videos[250].id && stage.shown.contains(250))
+        #expect(app.ringed == stage.grid.videos[250].id && stage.shown.contains(250) && cards[250].isAccessibilityFocused())
         #expect(cards[7].accessibilityPerformPress() && app.playback.currentVideo?.id == stage.grid.videos[7].id)
         app.playback.stop()
     }

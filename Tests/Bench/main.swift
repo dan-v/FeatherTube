@@ -163,7 +163,7 @@ let followed = Set((0..<40).map(channelID))
 let existing = (0..<300).map { video($0, age: 3000) }, fresh = (250..<350).map { video($0, age: 1000) }
 measure("feed_merge") { FeedMerge.merge(fresh, into: existing, followed: followed, now: now).count } right: { $0 == min(350, FeedMerge.limit) }
 measure("feed_sections") { FeedSections.group(existing, now: now) } right: { $0.count > 3 && $0.reduce(0) { $0 + $1.videos.count } == 300 }
-measure("channel_stacks") { ChannelStacks.collapse(existing) } right: { $0.videos.count == 40 && $0.hidden.values.reduce(0, +) == 260 }
+measure("channel_stacks") { ChannelStacks.collapse(existing) } right: { $0.videos.count == 40 && $0.hidden.values.map(\.count).reduce(0, +) == 260 }
 
 let history = (0..<2000).map { WatchRecord(video: video($0), seconds: 100, completed: false, updatedAt: now.addingTimeInterval(-Double($0))) }
 var playback = PlaybackState(queue: Array(existing.prefix(100)), history: history)

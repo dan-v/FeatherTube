@@ -36,7 +36,7 @@ import TubeCore
         defer { window.close() }
         await until({ window.firstResponder is GridKeys.KeyView })
         let keys = try #require(window.firstResponder as? GridKeys.KeyView)
-        func chosen() -> String? { app.keyboardActive ? app.library.channels.first { $0.id == app.keyboardSelection }?.title : nil }
+        func chosen() -> String? { app.library.channels.first { $0.id == app.ringed }?.title }
         // Every session hears what another suite's says of the account, and Escape would put that away first.
         while app.dismissNotice() {}
 
@@ -77,9 +77,9 @@ import TubeCore
         let app = AppModel.quiet()
         while app.dismissNotice() {}
         app.playbackLibrary.error = "Something"; app.library.error = "Something else"
-        app.keyboardActive = true
+        app.ringed = "a card"
         #expect(app.notice == "Something else" && app.clearNoticeOrRing())
-        #expect(app.notice == "Something" && app.clearNoticeOrRing() && app.notice == nil && app.keyboardActive)
-        #expect(app.clearNoticeOrRing() && !app.keyboardActive && !app.clearNoticeOrRing())
+        #expect(app.notice == "Something" && app.clearNoticeOrRing() && app.notice == nil && app.ringed != nil)
+        #expect(app.clearNoticeOrRing() && app.ringed == nil && !app.clearNoticeOrRing())
     }
 }

@@ -63,13 +63,6 @@ import TubeCore
         #expect(FrameFile.name(title: "..hidden", seconds: 3723) == "hidden at 1h02m03s" && FrameFile.name(title: " ", seconds: .nan) == "Frame at 0m00s")
         #expect(FrameFile.name(title: String(repeating: "x", count: 300), seconds: 5).count == 120 + " at 0m05s".count)
 
-        // Keys act on the card that shows it: the ring while the keyboard drives, else the one under the pointer; never a remembered one.
-        #expect(GridKey.target(selection: "a", active: true, hovered: "b") == "a")
-        #expect(GridKey.target(selection: "a", active: false, hovered: "b") == "b")
-        #expect(GridKey.target(selection: "a", active: false, hovered: nil) == nil)
-
-        // Latest's line.
-
         // A dismissed card (or one taken out of Up Next) hands the selection to the card that takes its place.
         let cards = ["1", "2", "3"]
         #expect(GridFocus.selection(after: "2", in: cards, current: "2") == "3")
