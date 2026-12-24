@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import Security
+import Synchronization
 import TubeCore
 
 extension Notification.Name {
@@ -16,12 +17,14 @@ final class PremiumSession {
     private(set) var connected: Bool
     var error: String?
     private(set) var revision = 0
-    static private(set) var generation = UUID()
-    static func check(_ expected: UUID) throws {
+    /// Read from any thread: a request looks again as it's sent, and the main one can be busy.
+    nonisolated static var generation: UUID { current.withLock { $0 } }
+    private nonisolated static let current = Mutex(UUID())
+    nonisolated static func check(_ expected: UUID) throws {
         guard expected == generation else { throw CancellationError() }
     }
     private static func invalidate() {
-        generation = UUID()
+        current.withLock { $0 = UUID() }
         Resolver.invalidateSession()
         YouTubeAccount.invalidateSession()
         NotificationCenter.default.post(name: .sessionChanged, object: nil)

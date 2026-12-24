@@ -122,7 +122,7 @@ actor MediaEngine {
             }
             if !failures.isEmpty {
                 try Task.checkCancellation()
-                try await PremiumSession.check(ask.session)
+                try PremiumSession.check(ask.session)
             }
             do {
                 let answer = try await source.answer(ask, self)
@@ -204,14 +204,19 @@ actor MediaEngine {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    /// A request to YouTube's API, paced. `log`: the resolve's it's for.
-    nonisolated func youTube(_ request: URLRequest, for log: ResolveLog? = nil) async throws -> Data {
+    /// A request to YouTube's API, paced. `log`: the resolve's it's for. `session`: the one whose cookies it carries. Its turn can come
+    /// minutes after it was made, and it isn't sent for an account that's gone by then.
+    nonisolated func youTube(_ request: URLRequest, for log: ResolveLog? = nil, session: UUID? = nil) async throws -> Data {
         guard let url = request.url, url.scheme == "https", ["www.youtube.com", "music.youtube.com"].contains(url.host) else { throw URLError(.badURL) }
+        func send() async throws -> (Data, Int) {
+            if let session { try PremiumSession.check(session) }
+            return try await transport(request)
+        }
         return try await RequestPacer.youTube.run {
             let (data, status): (Data, Int)
-            do { (data, status) = try await transport(request) } catch let error as URLError where error.code == .networkConnectionLost {
+            do { (data, status) = try await send() } catch let error as URLError where error.code == .networkConnectionLost {
                 // An idle connection the server had closed, after sleep say. URLSession repeats a GET by itself, but never a POST.
-                (data, status) = try await transport(request)
+                (data, status) = try await send()
             }
             log?[\.heard] = true
             if RequestPacer.isThrottle(status: status) { await RequestPacer.youTube.throttled() }

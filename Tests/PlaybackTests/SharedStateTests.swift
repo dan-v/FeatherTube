@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import MediaFixtures
+import Synchronization
 import Testing
 import TubeCore
 @testable import TestSupport
@@ -197,6 +198,34 @@ private struct Refusing: MediaSource {
         for holder in holders { try await holder.value }
         await #expect(throws: CancellationError.self) { try await queued.value }
         #expect(helper.runs == 0)
+        await finish()
+    }
+
+    /// Nor does a request of this process leave then, with the last account's cookies.
+    @Test func aRequestWaitingItsTurnDoesntLeaveForAnAccountThatsGone() async throws {
+        let turn = Answer<Void>(), sent = Mutex<[String]>([])
+        let script = PlayerScripts.Current(version: "test", signatureTimestamp: 1, folder: TestMedia.folder)
+        let challenges = Challenges(available: { true }, ready: { _ in script }, prepared: { _ in script }, renewed: { _ in nil }, load: { _ in },
+                                    solve: { _, _, _ in throw URLError(.unknown) }, stuck: { false })
+        let engine = MediaEngine(transport: { request in
+            if let cookies = request.value(forHTTPHeaderField: "Cookie") { sent.withLock { $0.append(cookies) } }
+            throw URLError(.badServerResponse)
+        }, challenges: challenges, defaults: FakePreferences())
+        let source = PlayerSource(.tvSamsung, account: true), cookies = PremiumSession.read().map { YouTubeCookie.parse($0) }
+        let ask = MediaAsk(videoID: FeedVideo.sample(1).id, cookies: cookies,
+                           choice: .init(height: 1080, av1: false, forceAV1: false, lowPower: false, audioLanguage: nil, evenVolume: false),
+                           urgency: Urgency(), session: PremiumSession.generation)
+        for _ in 0..<2 { await #expect(throws: AppFailure.self) { try await engine.resolve(ask, from: [source]) } }
+        #expect(sent.withLock { $0.count } == 2, "with its account there, it goes")
+        let holders = (0..<8).map { _ in Task { try await RequestPacer.youTube.run { try await turn() } } }
+        await until({ turn.asked == 8 })
+        let waiting = Task { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await engine.resolve(ask, from: [source]) } }
+        while await RequestPacer.youTube.snapshot.waiting == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        session.disconnect()
+        for _ in holders { turn.give(()) }
+        for holder in holders { try await holder.value }
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(sent.withLock { $0.count } == 2 && engine.offReason(source.name) == nil, "and its source isn't to blame, for the third time")
         await finish()
     }
 
