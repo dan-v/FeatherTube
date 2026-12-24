@@ -1,6 +1,6 @@
 name: CI
 
-# The Mac is only used when something it builds changed, and a newer push stops the run before it. Playback and benchmarks aren't here: they time a real Mac (`scripts/yt check`).
+# The Mac is only used when something it builds changed, and a newer push to a pull request stops the run before it. Playback and benchmarks aren't here: they time a real Mac (`scripts/yt check`).
 on:
   pull_request:
   push:
@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # On main each run goes to its end: stopped by the next merge, a commit would never have been tested.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -33,7 +34,7 @@ jobs:
         run: |
           mac=true
           if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-             git diff --quiet "$BEFORE" HEAD -- Sources Tests Resources Package.swift scripts/yt scripts/toolchain.sh .github/workflows/ci.yml; then
+             git diff --quiet "$BEFORE" HEAD -- Sources Tests Resources Package.swift scripts .github/workflows/ci.yml; then
             mac=false
           fi
           echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
