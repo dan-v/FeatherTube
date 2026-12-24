@@ -129,11 +129,7 @@ final class FloatingChromeView: CompactChromeView {
         if on { clock.start() } else { clock.stop() }
         super.setShown(on)
         liftCaptions()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Motion.reduced ? 0 : Motion.fadeSeconds
-            context.allowsImplicitAnimation = true
-            layoutNotices()
-        }
+        fade { layoutNotices() }
         layoutFailure()
     }
 }

@@ -157,6 +157,21 @@ import TubeCore
         stage.setHovered(false); window.contentView = nil; model.stop()
     }
 
+    /// They were meant to, and jumped.
+    @Test func theControlsFade() async throws {
+        func fading(_ view: NSView) -> Int { view.subviews.map(fading).reduce(view.layer?.animationKeys()?.contains("opacity") == true ? 1 : 0, +) }
+        let floating = await Floating(), app = AppModel.quiet(playback: floating.model), slot = MiniChromeSlot(app: app)
+        #expect(fading(floating.stage.chrome) == (Motion.reduced ? 0 : 1))
+        slot.setShown(true)
+        await until({ slot.chrome?.clock.isRunning == true })
+        let mini = try #require(slot.chrome)
+        #expect(fading(mini) == 0, "as it comes on screen everything is there already")
+        mini.setShown(true)
+        #expect(fading(mini) == (Motion.reduced ? 0 : 4), "the controls in; the line, the disc and the waveform's corner out")
+        slot.setShown(false)
+        floating.close()
+    }
+
     @Test func itsButtonsSayWhatTheyDo() async {
         let floating = await Floating(), chrome = floating.stage.chrome
         floating.stage.showPlaybackState()

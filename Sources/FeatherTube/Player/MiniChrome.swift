@@ -136,11 +136,10 @@ final class MiniChromeView: CompactChromeView {
 
     /// Fades as the controls come and go.
     private func updateRest(animated: Bool) {
-        CATransaction.begin()
-        if animated && !Motion.reduced { CATransaction.setAnimationDuration(Motion.fadeSeconds) } else { CATransaction.setDisableActions(true) }
-        rest.setAtRest(!shown, playing: playing)
-        hairline.layer?.opacity = shown ? 0 : 1
-        CATransaction.commit()
+        fade(animated) {
+            rest.setAtRest(!shown, playing: playing)
+            hairline.layer?.opacity = shown ? 0 : 1
+        }
     }
 
     /// At rest only the hairline hears of it.

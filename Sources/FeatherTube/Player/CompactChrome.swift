@@ -144,9 +144,17 @@ class CompactChromeView: NSView {
             scrubSession.reset()
         }
         bar.shown = on
-        CATransaction.begin(); CATransaction.setAnimationDuration(Motion.reduced ? 0 : Motion.fadeSeconds)
-        bar.layer?.opacity = on ? 1 : 0
-        CATransaction.commit()
+        fade { bar.layer?.opacity = on ? 1 : 0 }
+    }
+
+    /// What `change` does to a view's layer eases in, or is there at once under Reduce Motion. Such a layer animates only when
+    /// AppKit is told that it may: in a plain transaction it jumps.
+    func fade(_ animated: Bool = true, _ change: () -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.allowsImplicitAnimation = animated && !Motion.reduced
+            context.duration = context.allowsImplicitAnimation ? Motion.fadeSeconds : 0
+            change()
+        }
     }
 
     /// One tick of the clock, once a second and only while it runs.
