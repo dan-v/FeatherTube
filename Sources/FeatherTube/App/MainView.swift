@@ -124,8 +124,8 @@ struct PaletteLayer: View {
             PaletteCommand(command.title(app), command.symbol(app), { command.perform(app) }, id: "cmd:" + command.rawValue, keys: command.keys)
         }
         // The selected card's actions, by name and key, as the grid's keys and the card's menu have them.
-        if let id = app.ringed, !app.expandedPlayer, let video = app.loadedVideos.first(where: { $0.id == id }) {
-            let queued = app.playbackLibrary.isQueued(id)
+        if !app.expandedPlayer, let video = app.ringedVideo() {
+            let id = video.id, queued = app.playbackLibrary.isQueued(id)
             let detail = "Selected video"
             commands += [
                 PaletteCommand("Play “\(video.title)”", "play.fill", { app.play(video) }, id: "sel:play", detail: detail, keys: "↩"),
@@ -161,7 +161,7 @@ struct PaletteLayer: View {
                               openChannel: { app.navigator.browseChannel($0) }, openLink: { _ = app.followLink($0) },
                               search: { app.navigator.searchText = $0; app.hidePlayer(); app.suggester.remember($0); library.search(query: $0) },
                               used: { app.paletteRecents = $0 },
-                              close: { app.showingPalette = false })
+                              close: { app.showingPalette = false }, isCovered: { app.showingShortcuts })
     }
 }
 
@@ -382,7 +382,7 @@ private struct DetailColumn: View {
         .searchFocused($searchFocused)
         // ↓ from the field onto the results, as in Mail and Music: once the search has been made (what's typed is what the page
         // shows), so while you're still typing ↓ stays with the suggestions. History and Channels have none, and are narrowed already.
-        .background(SearchDownArrow { window in
+        .background(SearchFieldKeys { window in
             let results = library.selection == .search() && !library.searchQuery.isEmpty && app.navigator.searchText == library.searchQuery
                 && !library.searchResults.isEmpty
             guard results || app.searchesPage && app.pageHolds(app.navigator.searchText), app.pageInView else { return false }
@@ -536,9 +536,10 @@ private struct SidebarWidthKeeper: NSViewRepresentable {
     }
 }
 
-/// ↓ pressed in the main window's toolbar search field. A field SwiftUI makes for `searchable` takes no key handlers of its
-/// own, so this watches the window's keys while it's up and hands ↓ over when `enter` takes it.
-private struct SearchDownArrow: NSViewRepresentable {
+/// Keys in the main window's toolbar search field. A field SwiftUI makes for `searchable` takes no key handlers of its own, so this
+/// watches the window's keys while it's up: ↓ is handed over when `enter` takes it, and a key held since before the field had the keys
+/// (the / that went to it) isn't typing.
+struct SearchFieldKeys: NSViewRepresentable {
     let enter: (NSWindow) -> Bool
     func makeNSView(context: Context) -> Watcher { Watcher() }
     func updateNSView(_ view: Watcher, context: Context) { view.enter = enter }
@@ -547,17 +548,22 @@ private struct SearchDownArrow: NSViewRepresentable {
     final class Watcher: NSView {
         var enter: ((NSWindow) -> Bool)?
         private var monitor: Any?
+        /// The key now down was pressed there.
+        private var pressedInField = false
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             stop()
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let window = self.window, event.window === window, event.keyCode == 125,
-                      event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-                      let editor = window.firstResponder as? NSTextView, editor.isFieldEditor, editor.delegate is NSSearchField,
-                      self.enter?(window) == true else { return event }
-                return nil
-            }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.takes(event) == true ? nil : event }
+        }
+        /// True when nothing else is to hear it.
+        func takes(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window else { return false }
+            let editor = window.firstResponder as? NSTextView, inField = editor?.isFieldEditor == true && editor?.delegate is NSSearchField
+            if !event.isARepeat { pressedInField = inField }
+            guard inField else { return false }
+            if !pressedInField { return true }
+            return event.keyCode == GridKey.Code.down && event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) && enter?(window) == true
         }
         func stop() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }

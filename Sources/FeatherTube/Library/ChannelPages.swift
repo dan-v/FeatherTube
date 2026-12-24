@@ -12,6 +12,8 @@ final class ChannelPages {
         fileprivate(set) var values: [String: Value] = [:]
         fileprivate(set) var loading: Set<String> = []
         fileprivate(set) var errors: [String: String] = [:]
+        /// On its way, or about to be asked for.
+        func isAwaited(_ channelID: String) -> Bool { loading.contains(channelID) || values[channelID] == nil }
     }
     private(set) var playlists = Tab<[Playlist]>()
     private(set) var about = Tab<ChannelAboutPage>()
@@ -66,6 +68,11 @@ final class ChannelPages {
         if let shownTab, shownTab.channel == channel.id { load(shownTab.tab, of: channel, force: true); return true }
         if let shownSort, shownSort.channel == channel.id { load(shownSort.sort, of: channel, force: true); return true }
         return false
+    }
+
+    /// Playlists' or About's failure, read and put away.
+    func dismissError(_ tab: ChannelTab, of channelID: String) {
+        if tab == .playlists { playlists.errors[channelID] = nil } else { about.errors[channelID] = nil }
     }
 
     func forget(_ channelID: String) {

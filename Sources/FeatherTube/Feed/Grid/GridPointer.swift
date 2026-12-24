@@ -229,7 +229,9 @@ import TubeCore
     func play(_ video: FeedVideo, preparedAt: TimeInterval? = nil) {
         grid.ring?.start(from: video.id)
         app.ringed = nil
-        app.play(video, previewOwner: intent.owner, feedHoverEnteredAt: intent.video?.id == video.id ? intent.enteredAt : nil,
+        // VoiceOver can press a card while the pointer rests on another, whose preview is of that one.
+        let hovering = intent.video?.id == video.id
+        app.play(video, previewOwner: hovering ? intent.owner : nil, feedHoverEnteredAt: hovering ? intent.enteredAt : nil,
                  pressPreparationAt: preparedAt, fromFeedCard: true)
         intent.stop()   // playback has claimed what it wanted of it by now
     }

@@ -38,6 +38,9 @@ final class AppModel {
     /// The card with the arrow keys' ring, a video or a channel; nil while the pointer drives. Where the arrows go on from after that is
     /// the page's to remember (`PageMemory.ring`).
     var ringed: String?
+    /// The video with the ring while it's in sight, whatever page it's on: what ⌘K acts on, as the grid's keys do. The grid on show
+    /// answers (`GridRing`).
+    @ObservationIgnored var ringedVideo: () -> FeedVideo? = { nil }
     /// What a key just did where the card doesn't show it, said briefly at the foot of the window (`ConfirmationNotice`).
     private(set) var confirmation: (text: String, id: UUID)?
     func confirm(_ text: String) { confirmation = (text, UUID()) }
@@ -102,7 +105,10 @@ final class AppModel {
             MainWindow.front { self.session.openSignIn() }
         }
         library.connectionTrouble = { [weak self] trouble in self?.feedNeedsNetwork(trouble) }
-        library.accountChanged = { [weak self] in self?.edits.forget() }
+        library.accountChanged = { [weak self] same in
+            self?.edits.forget()
+            if !same { self?.navigator.forget() }
+        }
         let cleaner = WatchLaterCleaner(library: library, edits: edits)
         playback.onWatchFinished = { cleaner.finished($0, reachedEnd: $1, position: $2) }
     }
@@ -340,6 +346,7 @@ final class AppModel {
     /// step at the end of a video does; with nothing open, as a click on it would. False when there's none.
     private func playNext() -> Bool {
         guard !library.signedOut, let next = playbackLibrary.nextVideo else { return false }
+        playback.noteChoice()
         if playback.hasSelection { playback.openVideo(next, revealPlayer: false, trigger: .queue) } else { play(next) }
         return true
     }
@@ -418,14 +425,15 @@ final class AppModel {
     // MARK: Playlists
 
     /// Play All, Shuffle and Continue from #N: that video now, then the rest of the playlist (shuffled, for Shuffle), then
-    /// what was already queued, within the queue's limit. ⌘Z puts the queue back as it was.
+    /// what was already queued, within the queue's limit. ⌘Z puts the queue back as it was. A long playlist takes a while to read: whatever
+    /// is chosen meanwhile stands, closing the player too.
     func playPlaylist(_ page: String, startingAt videoID: String? = nil, shuffle: Bool = false) async {
-        let limit = playbackLibrary.state.queueLimit
+        let choice = playback.noteChoice(), limit = playbackLibrary.state.queueLimit
         let loaded = library.videos(forPlaylistPage: page)
         let start = videoID.flatMap { id in loaded.firstIndex { $0.id == id } } ?? 0
         var seen = Set<String>()
         var videos = await library.loadEntirePlaylist(page, limit: start + limit + 1).filter { seen.insert($0.id).inserted }
-        guard library.selectedPage == page else { return }
+        guard library.selectedPage == page, playback.choice == choice else { return }
         if shuffle { videos = PlaylistTotals.shuffled(videos, seed: UInt64.random(in: 0...UInt64.max)) }
         let index = videoID.flatMap { id in videos.firstIndex { $0.id == id } } ?? 0
         guard let order = PlaylistTotals.playOrder(videos, from: index, queued: playbackLibrary.queue, limit: limit) else { return }

@@ -36,6 +36,8 @@ final class Answer<Value: Sendable> {
     var isWaiting: Bool { !waiting.isEmpty }
     /// Answers the oldest question.
     func give(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(returning: value) }
+    /// The newest question first: answers needn't come in the order they were asked for.
+    func giveNewest(_ value: Value) { waiting.popLast()?.resume(returning: value) }
     func fail(_ error: any Error = Refused(), sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(throwing: error) }
     /// For an answer that's to change nothing: returns once whoever asked has had it and gone on.
     func giveLate(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) async { await answerLate(.success(value), sourceLocation) }
@@ -63,15 +65,16 @@ final class FakeFeeds: FeedResolving {
     /// Requests begun, and those cancelled since. A cancelled one still gets its answer: its helper can be slow to stop.
     var begun = 0
     private(set) var cancelled = 0
-    /// The page after Home's first, and a playlist's first page.
-    var homeMore: (@MainActor () async throws -> FeedPage)?, playlist: (@MainActor () async throws -> FeedPage)?
-    /// Shows a first part of Home while its answer is awaited.
-    private(set) var homePart: (@MainActor ([FeedVideo]) -> Void)?
+    /// The page after Home's first, Watch Later's or a search's, and a playlist's first page.
+    var homeMore: (@MainActor () async throws -> FeedPage)?, watchLaterMore: (@MainActor () async throws -> FeedPage)?
+    var searchMore: (@MainActor () async throws -> FeedPage)?, playlist: (@MainActor () async throws -> FeedPage)?
+    /// Shows a first part of Home, or of a search, while its answer is awaited.
+    private(set) var homePart: (@MainActor ([FeedVideo]) -> Void)?, searchPart: (@MainActor ([FeedVideo]) -> Void)?
 
     func cancel() { cancelled += 1 }
     func subscriptionVideos(since: Date?) async throws -> [FeedVideo] { latestSince.append(since); return try await latest() }
     func subscriptionVideos() async throws -> [FeedVideo] { try await subscriptionVideos(since: nil) }
-    func watchLaterPage() async throws -> FeedPage { FeedPage(videos: try await watchLater(), more: nil) }
+    func watchLaterPage() async throws -> FeedPage { FeedPage(videos: try await watchLater(), more: watchLaterMore) }
     func accountHistory() async throws -> FeedPage { FeedPage(videos: try await history(), more: nil) }
     func homePage(progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage {
         homePart = progress
@@ -85,7 +88,8 @@ final class FakeFeeds: FeedResolving {
         return try await playlist()
     }
     func searchPage(query: String, filter: SearchFilter, progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage {
-        searches.append(query); return FeedPage(videos: try await search(), more: nil)
+        searches.append(query); searchPart = progress
+        return FeedPage(videos: try await search(), more: searchMore)
     }
 }
 

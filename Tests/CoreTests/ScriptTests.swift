@@ -68,7 +68,7 @@ private final class Checkout {
 
     @Test func anAppWhosePartsDontWorkIsntInstalled() throws {
         let checkout = try appBuilder(python: #"[[ $3 != try ]] || { print "tried ${4:t} $(<$4/Contents/MacOS/FeatherTube)"; exit 1; }"#)
-        #expect(try checkout.yt("app") != 0 && checkout.said.contains("tried FeatherTube.app new"), "\(checkout.said)")
+        #expect(try checkout.yt("app") != 0 && checkout.said.contains("tried .FeatherTube.next new"), "\(checkout.said)")
         #expect(checkout.read(installed) == "old" && !checkout.said.contains("Built"))
     }
 
@@ -77,6 +77,23 @@ private final class Checkout {
         #expect(try checkout.yt("app") == 0, "\(checkout.said)")
         #expect(checkout.read(installed) == "new\n" && checkout.read("Applications/FeatherTube.app/Contents/Resources/deno") == "deno")
         #expect(try checkout.names(in: "Applications") == ["FeatherTube.app"])
+    }
+
+    /// The builds kept to go back to are ones that passed, and the way back is checked before it's taken.
+    @Test func aBuildThatFailedIsntOneToGoBackTo() throws {
+        let checkout = try appBuilder(python: "[[ $3 != try || $(<$4/Contents/MacOS/FeatherTube) != broken ]]", others: [
+            "swift": "mkdir -p .build/release; cp source .build/release/FeatherTube", "codesign": "[[ $1 != --verify || ! -e $4/damaged ]]",
+        ])
+        func build(_ source: String) throws -> Bool { try checkout.write(source, to: "source"); return try checkout.yt("app") == 0 }
+        let built = "dist/FeatherTube.app/Contents/MacOS/FeatherTube"
+        #expect(try build("first") && build("second"), "\(checkout.said)")
+        #expect(try !build("broken") && checkout.read(built) == "second" && checkout.read(installed) == "second", "\(checkout.said)")
+        let earlier = try checkout.names(in: "dist/Earlier builds")
+        try #require(earlier.count == 1)
+        try checkout.write("", to: "dist/Earlier builds/\(earlier[0])/damaged")
+        #expect(try checkout.yt("app", "back") != 0 && checkout.read(built) == "second", "\(checkout.said)")
+        try FileManager.default.removeItem(at: checkout.folder.file("dist/Earlier builds/\(earlier[0])/damaged"))
+        #expect(try checkout.yt("app", "back") == 0 && checkout.read(built) == "first" && checkout.read(installed) == "first", "\(checkout.said)")
     }
 
     /// A full disk, or somebody who shuts the window: the app that was there still is.

@@ -39,12 +39,15 @@ import TubeCore
         #expect(!search.start("query 5", in: nil, filter: week), "another filter is another search")
     }
 
-    @Test func anotherAccountIsAskedTheSameWordsAgain() {
+    @Test func aNewSignInIsAskedTheSameWordsAgainAndAnotherAccountIsnt() {
         answer("cats", with: [.sample(1)]); answer("dogs", with: [])
         #expect(!search.needsAsking)
         search.forgetAnswers()
         #expect(search.query == "dogs" && search.needsAsking)
-        #expect(!search.start("cats", in: nil, filter: nil))
+        #expect(!search.start("cats", in: nil, filter: week))
+        search.forget()
+        #expect(search.key == SearchSession().key && !search.needsAsking)
+        #expect(!search.start("dogs", in: nil, filter: nil))
     }
 
     @Test func channelsAndPlaylistsComeBackWithTheirSearchAndAreAskedForAgainOnlyAfterAFailure() async {

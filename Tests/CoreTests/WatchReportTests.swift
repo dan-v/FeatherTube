@@ -168,14 +168,14 @@ import TubeCore
         #expect(!BackupPreferences.keys.contains("reportsWatching") && !BackupPreferences.keys.contains("cleansWatchLater"))
 
         // Whether a finished video leaves Watch Later.
-        func cleans(enabled: Bool = true, signedIn: Bool = true, development: Bool = false, listed: Bool = true, end: Bool = false, at: Double = 590, of: Double? = 600) -> Bool {
-            WatchLaterCleanup.qualifies(enabled: enabled, signedIn: signedIn, developmentSession: development, inWatchLater: listed, reachedEnd: end, position: at, duration: of)
+        func cleans(enabled: Bool = true, signedIn: Bool = true, development: Bool = false, end: Bool = false, at: Double = 590, of: Double? = 600) -> Bool {
+            WatchLaterCleanup.qualifies(enabled: enabled, signedIn: signedIn, developmentSession: development, reachedEnd: end, position: at, duration: of)
         }
         #expect(cleans(end: true, at: 0, of: nil), "Reaching the end needs nothing else: not even a known length")
         #expect(cleans(at: 590) && cleans(at: 540), "Stopping in the outro is finished, as in History")
         #expect(!cleans(at: 500) && !cleans(at: 10), "Not this far from the end")
         #expect(!cleans(at: 590, of: nil) && !cleans(at: .nan) && !cleans(at: 590, of: .infinity))
-        #expect(!cleans(enabled: false, end: true) && !cleans(signedIn: false, end: true) && !cleans(development: true, end: true) && !cleans(listed: false, end: true))
+        #expect(!cleans(enabled: false, end: true) && !cleans(signedIn: false, end: true) && !cleans(development: true, end: true))
         // Agrees with what history records: the same positions count as watched there.
         for (position, duration) in [(590.0, 600.0), (540.0, 600.0), (539.0, 600.0), (500.0, 600.0), (10.0, 600.0), (170.0, 180.0), (100.0, 180.0)] {
             var state = PlaybackState()

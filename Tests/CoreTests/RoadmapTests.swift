@@ -23,11 +23,11 @@ import TubeCore
         #expect(CaptionPreference.choose(ids: ["de", "en"], languages: ["en"], explicit: "de") == "de")
         #expect(CaptionPreference.choose(ids: [], languages: ["en"], explicit: nil) == nil)
         let dubbed = ["de-orig", "ja-orig", "en-orig", "fr"]
-        #expect(CaptionPreference.automaticOriginal(keys: dubbed, originalAudio: "en", languages: ["de-DE"]) == "en-orig", "what's spoken, over what you read")
-        #expect(CaptionPreference.automaticOriginal(keys: dubbed, originalAudio: "en-US", languages: []) == "en-orig")
-        #expect(CaptionPreference.automaticOriginal(keys: dubbed, originalAudio: nil, languages: ["ja-JP"]) == "ja-orig")
-        #expect(CaptionPreference.automaticOriginal(keys: dubbed, originalAudio: "ko", languages: ["ko"]) == "de-orig", "the same choice every time")
-        #expect(CaptionPreference.automaticOriginal(keys: ["fr"], originalAudio: "fr", languages: []) == nil)
+        #expect(CaptionPreference.automaticOriginal(keys: dubbed, spokenLanguage: "en", languages: ["de-DE"]) == "en-orig", "what's spoken, over what you read")
+        #expect(CaptionPreference.automaticOriginal(keys: dubbed, spokenLanguage: "en-US", languages: []) == "en-orig")
+        #expect(CaptionPreference.automaticOriginal(keys: dubbed, spokenLanguage: nil, languages: ["ja-JP"]) == "ja-orig")
+        #expect(CaptionPreference.automaticOriginal(keys: dubbed, spokenLanguage: "ko", languages: ["ko"]) == "de-orig", "the same choice every time")
+        #expect(CaptionPreference.automaticOriginal(keys: ["fr"], spokenLanguage: "fr", languages: []) == nil)
         var personal = PersonalState()
         let creator = Channel(id: video.channelID, title: "Fixture")
         personal.hiddenChannels = [creator, creator, Channel(id: "invalid", title: "Bad")]

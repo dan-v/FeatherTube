@@ -144,7 +144,7 @@ final class YouTubeClient {
     /// Whose cookies these are, saved or not: one read of YouTube's account menu, with them alone. Throws `SessionRejected` when
     /// they don't sign in.
     func identity(cookies jar: Data) async throws -> AccountIdentity {
-        guard let cookies = SessionCookies(jar, orThirdParty: true) else { throw SessionRejected() }
+        guard let cookies = SessionCookies(jar) else { throw SessionRejected() }
         var request = try PublicChannel.request("account/account_menu")
         cookies.sign(&request, clientVersion: PublicChannel.clientVersion)
         FeedDiagnostics.record("net.account.account_menu")
@@ -160,6 +160,6 @@ final class YouTubeClient {
     func report(_ url: URL) async {
         guard WatchTracking.permitted(url), let jar = PremiumSession.read() else { return }
         FeedDiagnostics.record("net.watch_ping")
-        _ = try? await transport.data(for: Self.request(url, cookies: YouTubeCookie.parse(jar).header))
+        _ = try? await transport.data(for: Self.request(url, cookies: YouTubeCookie.parse(jar).sent(to: url.host).header))
     }
 }

@@ -57,6 +57,43 @@ extension LibraryTests {
         #expect(library.homeVideos == [.sample(2)])
     }
 
+    /// The next page followed the list from before: added to the new one's first cards, it skipped what lies between and repeated others.
+    @Test func aRefreshCancelledHalfwayLeavesNoNextPageFromTheOldList() async {
+        let library = await home { FeedPage(videos: [.sample(99)], more: nil) }
+        library.refresh(recommended: true)
+        await until({ feeds.home.isWaiting })
+        #expect(library.hasMore("home"), "nothing new yet")
+        feeds.homePart?([.sample(2), .sample(3)])
+        library.cancelRefresh()
+        await feeds.home.giveLate([])
+        #expect(library.homeVideos == [.sample(2), .sample(3)] && !library.hasMore("home"))
+        library.selection = .latest; library.selection = .home
+        library.loadSelectedPageIfNeeded()
+        await until({ feeds.home.isWaiting }, "read again when it's next shown")
+        await give([.sample(2), .sample(3), .sample(4)], to: feeds.home, for: library)
+        #expect(library.homeVideos.count == 3 && library.hasMore("home"))
+    }
+
+    @Test func aSearchCancelledHalfwayIsAskedAgainWhenItIsNextShown() async {
+        let library = library()
+        feeds.searchMore = { FeedPage(videos: [.sample(99)], more: nil) }
+        library.search(query: "cats")
+        await give([.sample(1)], to: feeds.search, for: library)
+        library.search(query: "cats")
+        await until({ feeds.search.isWaiting })
+        feeds.searchPart?([.sample(2)])
+        library.cancelRefresh()
+        await feeds.search.giveLate([])
+        #expect(library.searchResults == [.sample(2)] && !library.hasMore("search"))
+        library.selection = .latest; library.selection = .search()
+        library.loadSelectedPageIfNeeded()
+        await give([.sample(2), .sample(3)], to: feeds.search, for: library)
+        #expect(library.searchResults == [.sample(2), .sample(3)] && library.hasMore("search") && feeds.searches.count == 3)
+        library.selection = .latest; library.selection = .search()
+        library.loadSelectedPageIfNeeded()
+        #expect(!library.refreshing, "answered, it stays as it was")
+    }
+
     @Test func aNextPageThatFailsWaitsToBeAskedAgain() async {
         let next = Answer<FeedPage>(), library = await home { try await next() }
         library.loadMore("home")
@@ -128,6 +165,7 @@ extension LibraryTests {
         #expect(pages.asked == [0, 1, 2] && !library.hasMore(page))
         library.selection = .latest
         #expect(await library.loadEntirePlaylist(page, limit: 500).count == 5, "leaving it loses nothing")
+        account.key = "another"; account.fingerprint = "another session"
         library.invalidateAccount()
         #expect(library.videos(forPlaylistPage: page).isEmpty, "another account sees none of it")
         #expect(account.writes.isEmpty)

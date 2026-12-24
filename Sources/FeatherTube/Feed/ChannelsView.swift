@@ -91,8 +91,7 @@ struct ChannelsView: View {
     private func handleKey(_ event: NSEvent) -> Bool {
         guard !app.showingShortcuts, !app.showingPalette, !app.expandedPlayer else { return false }
         if let turn = PageTurn(event) { list.view?.enclosingScrollView?.turn(turn); return true }
-        switch GridKey.action(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, shift: event.modifierFlags.contains(.shift),
-                              commandLike: !event.modifierFlags.isDisjoint(with: [.command, .control, .option])) {
+        switch GridKey(event) {
         case .move(let direction): return move(direction)
         case .play, .openChannel:
             guard let chosen else { return false }

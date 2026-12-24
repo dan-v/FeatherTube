@@ -85,8 +85,11 @@ private struct ShortcutSheet: View {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard MainWindow.isMain(event.window) else { return event }   // Settings and the Floating Player keep theirs
                 let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option])
-                if plain, event.keyCode == GridKey.Code.escape || event.charactersIgnoringModifiers == "?" { close(); return nil }
-                if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "." { close(); return nil }
+                if plain ? event.keyCode == GridKey.Code.escape || event.charactersIgnoringModifiers == "?"
+                    : event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "." {
+                    if !event.isARepeat { close() }   // the ? that opened it can still be held
+                    return nil
+                }
                 if let turn = PageTurn(event) ?? PageTurn(arrow: event) { list.view?.enclosingScrollView?.turn(turn); return nil }
                 return event
             }

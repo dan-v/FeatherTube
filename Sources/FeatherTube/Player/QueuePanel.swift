@@ -58,7 +58,9 @@ struct QueuePanel: View {
                     .focused($listFocused)
                     // Open, the keys are the list's: the first row, or where it was.
                     .onAppear { if selected.map(library.isQueued) != true { selected = library.queue.first?.id }; listFocused = true }
-                    .onKeyPress(.return) { guard let video = selectedVideo else { return .ignored }; play(video); return .handled }
+                    // Held down, these are done once: Delete would empty the list. (Backspace comes as this, not as `.delete`.)
+                    .onKeyPress(keys: [.return, "\u{7F}", .deleteForward], phases: .repeat) { _ in .handled }
+                    .onKeyPress(.return, phases: .down) { _ in guard let video = selectedVideo else { return .ignored }; play(video); return .handled }
                     .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
                         // ⌥ alone among the keys a person holds (arrows also carry the numeric-pad flag).
                         guard press.modifiers.contains(.option), press.modifiers.isDisjoint(with: [.command, .shift, .control]), let video = selectedVideo, let index = library.queue.firstIndex(of: video) else { return .ignored }

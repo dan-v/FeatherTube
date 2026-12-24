@@ -214,6 +214,19 @@ extension NavigationTests {
         undo.redo(); #expect(app.personal.isHidden(channel.id))
     }
 
+    /// Everything that shows the queue is drawn again, and the file written, for a change to it.
+    @Test func aWholePlaylistIsOneChange() {
+        var changes = 0
+        queue.onQueueChange = { changes += 1 }
+        queue.enqueue(.sample(1))
+        step { app.edits.enqueue((1...50).map { .sample($0) }) }
+        #expect(changes == 2 && queue.queue == (1...50).map { .sample($0) })
+        undo.undo()
+        #expect(changes == 3 && queue.queue == [.sample(1)])
+        undo.redo()
+        #expect(changes == 4 && queue.queue == (1...50).map { .sample($0) })
+    }
+
     @Test func aMoveARemovalAndAClearComeBack() {
         queue.enqueue(.sample(2)); queue.enqueue(.sample(3))
         step { app.edits.moveInQueue(.sample(3), to: 0) }

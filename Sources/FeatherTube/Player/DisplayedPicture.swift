@@ -14,7 +14,10 @@ extension CVReadOnlyPixelBuffer {
 }
 
 extension AVPlayerItem {
-    /// The latest errors AVFoundation noted for this item: what went wrong is often only here. Reading it can block, so never
-    /// from the main thread's own turn.
-    var recentErrors: [AVPlayerItemErrorLogEvent] { get async { await errorLog?.events.suffix(4) ?? [] } }
+    /// The latest errors AVFoundation noted for this item: what went wrong is often only here. Not the app's own refusals: it answers
+    /// 403 for a size it couldn't read, and only YouTube's say anything of YouTube. Reading it can block, so never from the main
+    /// thread's own turn.
+    var recentErrors: [AVPlayerItemErrorLogEvent] {
+        get async { await errorLog?.events.filter { !ManifestServer.serves($0.uri) }.suffix(4) ?? [] }
+    }
 }

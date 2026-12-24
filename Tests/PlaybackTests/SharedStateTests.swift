@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import MediaFixtures
+import Synchronization
 import Testing
 import TubeCore
 @testable import TestSupport
@@ -62,6 +63,29 @@ private struct Refusing: MediaSource {
     func indexes() -> DistantServer {
         let file = FragmentedMedia.header(segments: 60)
         return .trusted(["high.mp4": file, "low.mp4": file, "audio.m4a": file])
+    }
+
+    // MARK: A card's preview
+
+    /// VoiceOver pressed one card while the pointer rested on another: it opened from where the other's preview was, with its picture.
+    @Test func aPreviewGoesOnlyWithItsOwnCard() async throws {
+        let server = DistantServer.trusted(["v.mp4": try await FragmentedMedia.video(width: 320, height: 180, seconds: 10, bitRate: 200_000, frameRate: 10).data,
+                                            "a.m4a": try await FragmentedMedia.audio(seconds: 10).data])
+        let video: [String: Any] = ["format_id": "v", "url": server.url("v.mp4").absoluteString, "width": 320, "height": 180, "fps": 10,
+                                    "vcodec": "avc1.64001e", "acodec": "none", "ext": "mp4", "protocol": "http", "tbr": 200]
+        let audio: [String: Any] = ["format_id": "a", "url": server.url("a.m4a").absoluteString, "vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a", "protocol": "http", "tbr": 128]
+        var stream = try Resolver.decodeStream(JSONSerialization.data(withJSONObject: ["title": "Ten seconds", "duration": 10, "requested_formats": [video, audio]]))
+        stream.formatSummaries = try JSONDecoder().decode([AdaptiveVideoFormat].self, from: JSONSerialization.data(withJSONObject: [video, audio]))
+        let app = AppModel.quiet(), preview = app.hoverPreview, hovered = FeedVideo.sample(1), pressed = FeedVideo.sample(2)
+        let grid = GridView(app: app, page: nil, drawings: CardDrawings(), pictures: GridPictures(cached: { _, _ in nil }, load: { _, _, _ in nil }, prefetch: { _, _ in }))
+        let pointer = try #require(grid.pointer), owner = pointer.intent.owner
+        pointer.intent.enter(hovered, plays: false)
+        preview.start(owner: owner, cachedStream: stream, cacheKey: "")
+        await until({ preview.handoff(owner: owner, capturePicture: false) != nil }, "there's one to hand over")
+        pointer.play(pressed)
+        #expect(app.playback.currentVideo == pressed && app.playback.startup.details["hover_preview_position"] == nil)
+        #expect(preview.owner == nil, "it's over")
+        await finish(app.playback)
     }
 
     // MARK: The session
@@ -158,6 +182,7 @@ private struct Refusing: MediaSource {
     @Test func aRenewedSessionThatCannotBeSavedSaysSo() async throws {
         let file = PremiumSession.localSessionURL, renewed = Self.cookies("renewed")
         #expect(!PremiumSession.keep(renewed: Data("# Netscape HTTP Cookie File\n".utf8)), "caught mid-write")
+        #expect(!PremiumSession.keep(renewed: Data(".youtube.com\tTRUE\t/\tTRUE\t0\tSID\trenewed\n".utf8)), "without the one requests are signed with")
         #expect(session.error == nil && PremiumSession.read() == cookies)
         // A folder with something in it can't be replaced by a file.
         try FileManager.default.removeItem(at: file)
@@ -196,6 +221,34 @@ private struct Refusing: MediaSource {
         for holder in holders { try await holder.value }
         await #expect(throws: CancellationError.self) { try await queued.value }
         #expect(helper.runs == 0)
+        await finish()
+    }
+
+    /// Nor does a request of this process leave then, with the last account's cookies.
+    @Test func aRequestWaitingItsTurnDoesntLeaveForAnAccountThatsGone() async throws {
+        let turn = Answer<Void>(), sent = Mutex<[String]>([])
+        let script = PlayerScripts.Current(version: "test", signatureTimestamp: 1, folder: TestMedia.folder)
+        let challenges = Challenges(available: { true }, ready: { _ in script }, prepared: { _ in script }, renewed: { _ in nil }, load: { _ in },
+                                    solve: { _, _, _ in throw URLError(.unknown) }, stuck: { false })
+        let engine = MediaEngine(transport: { request in
+            if let cookies = request.value(forHTTPHeaderField: "Cookie") { sent.withLock { $0.append(cookies) } }
+            throw URLError(.badServerResponse)
+        }, challenges: challenges, defaults: FakePreferences())
+        let source = PlayerSource(.tvSamsung, account: true), cookies = PremiumSession.read().map { YouTubeCookie.parse($0) }
+        let ask = MediaAsk(videoID: FeedVideo.sample(1).id, cookies: cookies,
+                           choice: .init(height: 1080, av1: false, forceAV1: false, lowPower: false, audioLanguage: nil, evenVolume: false),
+                           urgency: Urgency(), session: PremiumSession.generation)
+        for _ in 0..<2 { await #expect(throws: AppFailure.self) { try await engine.resolve(ask, from: [source]) } }
+        #expect(sent.withLock { $0.count } == 2, "with its account there, it goes")
+        let holders = (0..<8).map { _ in Task { try await RequestPacer.youTube.run { try await turn() } } }
+        await until({ turn.asked == 8 })
+        let waiting = Task { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await engine.resolve(ask, from: [source]) } }
+        while await RequestPacer.youTube.snapshot.waiting == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        session.disconnect()
+        for _ in holders { turn.give(()) }
+        for holder in holders { try await holder.value }
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(sent.withLock { $0.count } == 2 && engine.offReason(source.name) == nil, "and its source isn't to blame, for the third time")
         await finish()
     }
 
@@ -510,7 +563,9 @@ private struct Refusing: MediaSource {
         let refusing = indexes(), serving = indexes(), videos = [31, 32].map { FeedVideo.sample($0) }
         refusing.set { $0.refusing = true }
         func source(_ name: String, _ server: DistantServer) -> Canned {
-            Canned(name: name, asksAccount: name == "account", replies: Dictionary(uniqueKeysWithValues: videos.map { ($0.id, server.reply()) }))
+            // The account's sound is Premium's.
+            let reply = String(decoding: server.reply(), as: UTF8.self).replacingOccurrences(of: #""140""#, with: name == "account" ? #""141""# : #""140""#)
+            return Canned(name: name, asksAccount: name == "account", replies: Dictionary(uniqueKeysWithValues: videos.map { ($0.id, Data(reply.utf8)) }))
         }
         Resolver.standIns = [source("account", refusing), source("second", refusing), source("third", serving)]
         let model = PlayerModel.quiet()
@@ -520,6 +575,7 @@ private struct Refusing: MediaSource {
             #expect(model.installed?.stream.source == "third" && model.error == nil && helper.runs == 0)
             // The next click doesn't find out again.
             #expect((model.startup.details["refused_source"] != nil) == (n == 0))
+            #expect(model.startup.media["audio_format"] as? String == "140", "the log has what plays")
             #expect(MediaEngine.shared.offReason("account") == "forbidden" && MediaEngine.shared.offReason("second") == "forbidden")
         }
         await finish(model)

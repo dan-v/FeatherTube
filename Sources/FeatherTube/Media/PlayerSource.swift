@@ -66,9 +66,9 @@ struct PlayerSource: MediaSource {
         let loading = Task { try? await engine.challenges.load(script) }
         NativePremium.note("net.\(name).player")
         let answer: Data
-        do { answer = try await engine.youTube(request, for: log) } catch {
+        do { answer = try await engine.youTube(request, for: log, session: asksAccount ? ask.session : nil) } catch {
             loading.cancel()
-            throw SourceFailure(request: error)
+            throw error is CancellationError ? error : SourceFailure(request: error)
         }
         log.time(prefix + "_player_seconds", elapsed())
         if asksAccount, PlayerChallenge.loggedIn(answer) == false { throw SourceFailure(.signedOut) }

@@ -31,9 +31,14 @@ import TubeCore
     /// The card with the ring, by its place in the list.
     var ringed: Int? { app.ringed.flatMap { grid?.index(of: $0) } }
 
-    func press(_ code: UInt16, _ characters: String = "") {
+    func press(_ code: UInt16, _ characters: String = "", held: Bool = false) {
         layOut()
-        find(GridKeys.KeyView.self, in: window.contentView)?.keyDown(with: PageKeysTests.press(code, characters))
+        find(GridKeys.KeyView.self, in: window.contentView)?.keyDown(with: PageKeysTests.press(code, characters, held: held))
+    }
+    /// Pressed, and held for five more.
+    func hold(_ code: UInt16, _ characters: String = "") {
+        press(code, characters)
+        for _ in 0..<5 { press(code, characters, held: true) }
     }
 }
 

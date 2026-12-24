@@ -93,13 +93,13 @@ import TubeCore
         model.captions.select("en")
         await eventually { model.captions.text != nil }
         let fixed = show.item
-        model.setAudio("140-es")
+        model.setAudio("es")
         await eventually { show.item !== fixed && show.ready }
         #expect(!model.wantsToPlay && model.captions.selected == "en")
         let spanish = show.item
         model.setQuality(nil)
         await eventually { show.item !== spanish && show.ready }
-        #expect(model.adaptiveVariantCount == 2 && !model.wantsToPlay && model.audioOverride == "140-es" && show.asked == 1)
+        #expect(model.adaptiveVariantCount == 2 && !model.wantsToPlay && model.audioOverride == "es" && show.asked == 1)
         model.stop()
     }
 
@@ -182,7 +182,7 @@ import TubeCore
         let model = show.model!
         // As Watch Later cleans itself: how far counts as finished is its rule.
         model.onWatchFinished = { video, reachedEnd, position in
-            if WatchLaterCleanup.qualifies(enabled: true, signedIn: true, developmentSession: false, inWatchLater: true,
+            if WatchLaterCleanup.qualifies(enabled: true, signedIn: true, developmentSession: false,
                                            reachedEnd: reachedEnd, position: position, duration: video.duration) { finished.append(video.id) }
         }
         model.openVideo(video)
@@ -255,18 +255,18 @@ import TubeCore
         await eventually { show.playing }
         model.setQuality(720)
         await eventually { show.ready }
-        model.setAudio("140-es")
-        await eventually { show.ready && model.audioOverride == "140-es" }
+        model.setAudio("es")
+        await eventually { show.ready && model.audioOverride == "es" }
         model.floatingPlayerChanged(open: true)
         show.answers = false
         model.openVideo(.sample(2))
         model.openVideo(.sample(3))
         await eventually { model.error != nil && !model.loading }
-        #expect(model.currentVideo?.id == video.id && model.qualityOverride == 720 && model.audioOverride == "140-es")
+        #expect(model.currentVideo?.id == video.id && model.qualityOverride == 720 && model.audioOverride == "es")
         let fixed = show.item
         model.setQuality(nil)
         await eventually({ show.item !== fixed && show.ready }, "its menu works")
-        #expect(show.asked == 3 && model.audioOverride == "140-es", "from the stream it had")
+        #expect(show.asked == 3 && model.audioOverride == "es", "from the stream it had")
         model.stop()
     }
 
@@ -279,7 +279,7 @@ import TubeCore
         show.change.mark = "next=1"   // files not read yet: with those in hand it would be in within this turn
         model.openVideo(.sample(2))
         #expect(model.player.currentItem == nil && model.audioChoices.isEmpty)
-        model.setAudio("140-es")
+        model.setAudio("es")
         #expect(model.audioOverride == nil && !model.switchingQuality)
         model.stop()
         #expect(model.videoAspectRatio == 16 / 9 && model.resumedAt == nil && model.qualityTiers.isEmpty && !model.hasSelection)

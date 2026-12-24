@@ -152,7 +152,6 @@ final class Library {
     var refreshing: Bool { canRefreshSelection && selectedPageState.refreshing }
     var progress: String { refreshing ? selectedPageState.progress : "" }
     var pageError: String? { canRefreshSelection ? selectedPageState.error?.localizedDescription : nil }
-    var pageErrorSummary: String? { pageError.map(FailureMessage.pageSummary) }
     var pageNeedsAccount: Bool { canRefreshSelection && selectedPageState.error is SessionRejected }
     var error: String?
     /// When the Latest shown was read: what the sidebar's "updated" says, what its freshness is judged by, and how far back the next
@@ -183,13 +182,14 @@ final class Library {
         channelPages = ChannelPages(now: now)
         pages["search"] = searching.page
         subscriptions = Subscriptions(account: account, requests: requests, now: now)
-        watchLater = WatchLater(account: account)
+        watchLater = WatchLater(account: account, requests: requests, now: now)
         pages["watchLater"] = watchLater.page
         cache = cacheURL.map { FeedCache(url: $0, importing: earlier) }
             ?? FeedCache(url: AppFolders.support.appendingPathComponent(FeedCache.fileName), importing: AppFolders.support.appendingPathComponent("library.json"))
         show(cache.load())
         noteSession()
-        if signedOut { forgetAccountPages() }
+        // The app may have stopped between a sign-in or a sign-out and the cache's write: what was kept is the last account's then.
+        if signedOut || isSameAccount() == false { forgetAccountPages(); save() }
         subscriptions.tell = { [weak self] in self?.heard($0) }
         watchLater.tell = { [weak self] in self?.heard($0) }
         requests.started = { [weak self] page, message in
@@ -216,9 +216,14 @@ final class Library {
         signedOut = !signedIn
         if signedOut { subscriptions.forget() }
     }
+    /// Whether the lists here are those of whoever is signed in, whose they are from now on; nil when that can't be told.
+    private func isSameAccount() -> Bool? {
+        guard !signedOut, let key = account.key else { return nil }
+        return subscriptions.belong(to: key, fingerprint: account.fingerprint)
+    }
 
-    /// Told once an account has come or gone: what was done as the last one is over.
-    @ObservationIgnored var accountChanged: () -> Void = {}
+    /// Told once an account has come or gone: what was done as the last one is over. `same`: it's the last one, signed in again.
+    @ObservationIgnored var accountChanged: (_ same: Bool) -> Void = { _ in }
 
     private static let accountPages = ["latest", "home", "watchLater", "history"]
     /// Everything read with the account is read again when it's next shown, and stays until then. Latest keeps the date of its last read,
@@ -233,12 +238,13 @@ final class Library {
         updateChannelFacts()
         freshTask?.cancel(); freshTask = nil; freshVideos = []; freshBuiltAt = nil; heldFresh = nil
         latestStale = false; latestLacksChannel = false
+        cache.forgetEarlier()
     }
 
     func invalidateAccount() {
         noteSession()
         // Someone signing in again finds everything as they left it; another account finds nothing of theirs.
-        let same = if !signedOut, let key = account.key { subscriptions.belong(to: key, fingerprint: account.fingerprint) } else { false }
+        let same = isSameAccount() == true
         connectionTrouble(false)
         requests.backoff = RetryBackoff(); clearPageErrors()
         subscriptions.reset(); watchLater.reset()
@@ -248,10 +254,12 @@ final class Library {
             _ = page.takeHeld(); page.forgetPaging()
             if Playlist.isPage(key), !same { page.forgetAnswer() }
         }
-        if same { doubtAccountPages() } else { forgetAccountPages() }
-        searching.forgetAnswers()
+        if same { doubtAccountPages(); searching.forgetAnswers() } else {
+            forgetAccountPages(); searching.forget()
+            if selection == .search() { selection = .latest }
+        }
         save()
-        accountChanged()
+        accountChanged(same)
     }
 
     func prepareForRestore() {
@@ -386,23 +394,7 @@ final class Library {
                 }
                 state.paginationInitialized = true
                 // A failed retry must leave the last successful deferred response available.
-                if state.defersUpdates && self.selectedPage == page && self.keepsPlace(page) {
-                    // Latest's answers merge into the list rather than replace it, so one already held goes in first: a later
-                    // read starts from a later baseline and may not reach back as far.
-                    let earlier = page == "latest" ? state.held?.apply : nil
-                    let news = arrivals.map { videos in
-                        let known = Set(state.videos.map(\.id))
-                        return videos(fresh).contains { !known.contains($0.id) }
-                    } ?? true
-                    state.hold(.init(apply: { library in
-                        earlier?(library)
-                        guard accept(library) else { library.overtaken(page); return }
-                        apply(library, fresh)
-                    }, answered: self.now()), news: news)
-                } else {
-                    _ = state.takeHeld()
-                    apply(self, fresh)
-                }
+                self.take(arrivals?(fresh), for: page, accept: accept) { apply($0, fresh) }
                 self.requests.finish()
                 self.requests.backoff.recordSuccess(page)
                 self.connectionTrouble(false)
@@ -415,6 +407,25 @@ final class Library {
                 if FailureMessage.isConnectionFailure(error) { self.connectionTrouble(true) }
             }
         }
+    }
+
+    /// An answer goes in or, under someone reading further down, waits for the top. `arrivals`: its videos.
+    private func take(_ arrivals: [FeedVideo]?, for page: String, accept: @escaping (Library) -> Bool, apply: @escaping (Library) -> Void) {
+        let state = self.page(page)
+        // Latest's answers merge into the list rather than replace it, so one already held goes in first: a later
+        // read starts from a later baseline and may not reach back as far.
+        let earlier = page == "latest" ? state.held?.apply : nil
+        guard state.defersUpdates, selectedPage == page, keepsPlace(page) else {
+            _ = state.takeHeld()
+            earlier?(self); apply(self)
+            return
+        }
+        let known = Set(state.videos.map(\.id))
+        state.hold(.init(apply: { library in
+            earlier?(library)
+            guard accept(library) else { library.overtaken(page); return }
+            apply(library)
+        }, answered: now()), news: arrivals?.contains { !known.contains($0.id) } ?? true)
     }
 
     /// An answer that a change made here meanwhile put behind: asked again once the change settles, instead of leaving the old list up.
@@ -451,6 +462,7 @@ final class Library {
             }
         } else {
             let page = recommended ? "home" : "latest"
+            if !recommended { quietLatest?.cancel(); quietLatest = nil }   // it would come in after this one, and is behind it
             let revision = subscriptions.revision
             let hasCachedUploads = !videos.isEmpty
             // The response may reflect the feed as it stood when the request began.
@@ -470,7 +482,7 @@ final class Library {
                 // Home shows its first page while the second loads; later pages come as you scroll.
                 return try await resolver.homePage { [weak self] partial in
                     guard let self, self.requests.isCurrent(requestID), !partial.isEmpty, !self.selectedPageState.defersUpdates else { return }
-                    self.homeVideos = partial; self.adoptHeldFresh()
+                    self.page("home").show(part: partial); self.adoptHeldFresh()
                 }
             }, accept: { recommended || $0.subscriptions.isCurrent(revision) },
                arrivals: \.videos) { library, fresh in
@@ -497,7 +509,7 @@ final class Library {
     func refreshLatestQuietly() {
         guard selection != .latest, quietLatest == nil, requests.page != "latest", latestStale || stale(lastRefresh),
               requests.backoff.allows("latest.quiet", now: now()), changingChannels.isEmpty, account.signedIn == true else { return }
-        let revision = subscriptions.revision, before = lastRefresh, since = latestReach, requestedAt = now()
+        let revision = subscriptions.revision, since = latestReach, requestedAt = now()
         let resolver = requests.makeResolver()
         quietLatest = Task { [weak self] in
             let answer = await Result { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await resolver.subscriptionVideos(since: since) } }
@@ -506,11 +518,9 @@ final class Library {
             if case .failure(let error) = answer { FailureLog.note("Latest in the background", error) }
             guard let fresh = try? answer.get(), !fresh.isEmpty else { self.requests.backoff.recordFailure("latest.quiet", now: self.now()); return }
             self.requests.backoff.recordSuccess("latest.quiet")
-            // Another account, changed subscriptions, or Latest opened and read meanwhile: this answer is behind.
-            guard self.subscriptions.isCurrent(revision), self.lastRefresh == before, self.requests.page != "latest" else { return }
-            // An answer held for a scrolled Latest goes in first rather than being dropped (it may reach further back).
-            self.page("latest").takeHeld()?.apply(self)
-            self.showLatest(fresh, requestedAt: requestedAt)
+            // Another account or changed subscriptions meanwhile: this answer is behind.
+            guard self.subscriptions.isCurrent(revision) else { return }
+            self.take(fresh, for: "latest", accept: { $0.subscriptions.isCurrent(revision) }) { $0.showLatest(fresh, requestedAt: requestedAt) }
             self.save()
         }
     }
@@ -544,7 +554,9 @@ final class Library {
     /// The Keychain has answered after all: with the session these pages are of, or that there's none.
     func sessionRead() {
         noteSession()
-        if signedOut { invalidateAccount() } else { refreshAfterConnecting() }
+        guard !signedOut else { invalidateAccount(); return }
+        if isSameAccount() == false { forgetAccountPages() }
+        refreshAfterConnecting()
     }
 
     func refreshAfterConnecting() {
@@ -592,7 +604,7 @@ final class Library {
         case .latest: if latestStale || stale(lastRefresh) { refresh() }
         case .watchLater: loadWatchLater()
         case .history: if historySource == .youtube { loadAccountHistory() }
-        // Emptied by a sign-in or sign-out (the account's answers go with it): the same words asked again, as ⌘R would.
+        // Emptied by a new sign-in (the last one's answers go with it): the same words asked again, as ⌘R would.
         case .search: if searching.needsAsking { search(query: searchQuery, in: searchChannel) }
         case .channels, .watch: break
         case .playlist:
@@ -634,7 +646,7 @@ final class Library {
             if let channel { return try await resolver.channelSearchPage(channel: channel, query: query) }
             return try await resolver.searchPage(query: query, filter: searching.filter) { partial in
                 guard requests.isCurrent(requestID), !partial.isEmpty else { return }
-                searching.page.videos = partial.filter(searching.admits)
+                searching.page.show(part: partial.filter(searching.admits))
             }
         }) { library, fresh in
             let searching = library.searching
@@ -695,7 +707,7 @@ final class Library {
     var changingWatchLater: Set<String> { watchLater.changing }
     func isInWatchLater(_ id: String) -> Bool { watchLater.contains(id) }
     func wantsInWatchLater(_ id: String) -> Bool { watchLater.wants(id) }
-    func setWatchLater(video: FeedVideo, saved: Bool) { watchLater.set(video, saved: saved) }
+    @discardableResult func setWatchLater(video: FeedVideo, saved: Bool) -> WatchLater.Change { watchLater.set(video, saved: saved) }
 
     private func heard(_ event: WatchLater.Event) {
         switch event {

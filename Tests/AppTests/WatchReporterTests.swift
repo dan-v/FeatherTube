@@ -15,10 +15,12 @@ import TubeCore
     @MainActor final class Reports {
         var enabled = true, signedIn = true, paused: Bool? = false, session = UUID(), clock = Date(timeIntervalSince1970: 1_000_000)
         var addresses: WatchTracking? = WatchReporterTests.addresses
+        /// Set, YouTube takes its time to say whether the account's history is paused.
+        var slowPause: Answer<Bool?>?
         private(set) var sent: [URL] = [], lookups = 0, pausedAsks = 0
         private(set) lazy var reporter = WatchReporter(
             tracking: { _ in self.lookups += 1; return self.addresses }, send: { self.sent.append($0) }, enabled: { self.enabled }, signedIn: { self.signedIn },
-            historyPaused: { self.pausedAsks += 1; return self.paused }, developmentSession: { false }, session: { self.session }, now: { self.clock })
+            historyPaused: { self.pausedAsks += 1; if let slow = self.slowPause { return try? await slow() }; return self.paused }, developmentSession: { false }, session: { self.session }, now: { self.clock })
         var kinds: [String] { sent.map(\.lastPathComponent) }
         func value(_ index: Int, _ name: String) -> String? {
             guard sent.indices.contains(index) else { return nil }
@@ -30,6 +32,8 @@ import TubeCore
         func play(from position: Double) { reporter.sync(playing: true, wanted: true, position: position) }
         func pause(at position: Double) { reporter.sync(playing: false, wanted: false, position: position) }
         func leave(at position: Double) { reporter.released(position: position) }
+        /// The setting is switched, and the player says where it is.
+        func turn(on: Bool, playing: Bool, at position: Double) { enabled = on; reporter.sync(playing: playing, wanted: true, position: position) }
         func watch(_ id: String?) async { open(id); play(from: 10); pause(at: 50); leave(at: 50); await reporter.settled() }
     }
 
@@ -101,6 +105,21 @@ import TubeCore
         #expect(reports.value(1, "et") == "30.000" && reports.value(0, "cpn") != reports.value(2, "cpn"))
     }
 
+    /// Space at the end, or a seek back from it: no other item goes in.
+    @Test func playedAgainFromItsEndItsAnotherWatch() async {
+        let reports = Reports()
+        reports.open(video); reports.play(from: 0)
+        reports.reporter.ended(position: 180); reports.pause(at: 180)
+        reports.clock += 3600
+        reports.play(from: 0)
+        reports.clock += 10
+        reports.leave(at: 10)
+        await reports.reporter.settled()
+        #expect(reports.kinds == ["playback", "watchtime", "playback", "watchtime"] && reports.value(1, "final") == "1")
+        #expect(reports.value(2, "cpn") != reports.value(0, "cpn") && reports.value(3, "cpn") == reports.value(2, "cpn"))
+        #expect(reports.value(3, "et") == "10.000" && reports.value(3, "rt") == "10.000", "it began when it played, not at the end")
+    }
+
     @Test func aLiveStreamAndItsRecordingAreTwoWatches() async {
         let reports = Reports()
         reports.open(video, duration: nil); reports.play(from: 3000)
@@ -117,13 +136,64 @@ import TubeCore
         #expect(reports.sent.isEmpty && reports.lookups == 0)
     }
 
-    @Test func turnedOffPartWayWhatItKnewGoes() async {
+    /// Switched in Settings while a video plays on, when nothing else happens that the player would tell the reporter of.
+    @Test func whatPlayedWhileTurnedOffIsNeverReported() async throws {
+        let reports = Reports(), model = PlayerModel.quiet(reports: reports.reporter) { _ in .minute() }
+        func plays(on seconds: Double) async {
+            let from = model.seconds
+            await until({ model.seconds > from + seconds })
+        }
+        model.openVideo(.sample(1, duration: 60))
+        await until({ model.phase == .playing && model.seconds > 0 })
+        model.player.rate = 8
+        await plays(on: 6)
+        reports.enabled = false; model.historySettingChanged()
+        await plays(on: 6)
+        reports.enabled = true
+        let on = model.seconds - 0.001   // told to the millisecond
+        model.historySettingChanged()
+        await plays(on: 6)
+        model.stop()
+        await reports.reporter.settled()
+        #expect(reports.kinds == ["playback", "watchtime"])
+        #expect(try #require(reports.value(0, "cmt").flatMap(Double.init)) >= on, "it begins where it was turned on again")
+        #expect(try #require(reports.value(1, "st").flatMap(Double.init)) >= on)
+    }
+
+    @Test func turnedOnAgainItsAnotherWatchFromThere() async {
+        let reports = Reports()
+        reports.open(video); reports.play(from: 0); reports.pause(at: 40); reports.play(from: 40)
+        await reports.reporter.settled()
+        reports.turn(on: false, playing: true, at: 60)
+        reports.clock += 100
+        reports.turn(on: true, playing: true, at: 90)
+        reports.clock += 10
+        reports.leave(at: 100); await reports.reporter.settled()
+        #expect(reports.kinds == ["playback", "watchtime", "playback", "watchtime"] && reports.value(2, "cpn") != reports.value(0, "cpn"))
+        #expect(reports.value(1, "et") == "40.000" && reports.value(3, "st") == "90.000" && reports.value(3, "et") == "100.000")
+        #expect(reports.value(3, "rt") == "10.000", "nor how long it was off")
+    }
+
+    @Test func aVideoThatEndedWhileTurnedOffIsntReportedLater() async {
         let reports = Reports()
         reports.open(video); reports.play(from: 0)
-        reports.enabled = false
-        reports.pause(at: 60)
-        reports.enabled = true
-        reports.leave(at: 60); await reports.reporter.settled()
+        reports.turn(on: false, playing: true, at: 20)
+        reports.reporter.ended(position: 180)
+        reports.turn(on: true, playing: false, at: 180)
+        reports.leave(at: 180); await reports.reporter.settled()
+        #expect(reports.sent.isEmpty && reports.lookups == 0)
+    }
+
+    /// The video may be closed by then.
+    @Test(arguments: [false, true]) func aReportWaitingItsTurnIsDroppedWithTheSetting(closed: Bool) async {
+        let reports = Reports(), slow = Answer<Bool?>()
+        reports.slowPause = slow
+        reports.open(video); reports.play(from: 0); reports.pause(at: 60)
+        if closed { reports.leave(at: 60) }
+        await until({ slow.isWaiting })
+        reports.turn(on: false, playing: false, at: 60)
+        reports.turn(on: true, playing: false, at: 60)
+        slow.give(false); await reports.reporter.settled()
         #expect(reports.sent.isEmpty && reports.lookups == 0)
     }
 

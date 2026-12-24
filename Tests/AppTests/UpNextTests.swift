@@ -67,6 +67,54 @@ import TubeCore
         model.stop()
     }
 
+    /// No connection when it's the next one's turn, and then there is. In the Floating Player the first one's end stays up meanwhile.
+    @Test(arguments: [false, true], [false, true]) func whatCouldntConnectComesInPlayingOnceItCan(floating: Bool, pausedMeanwhile: Bool) async {
+        let network = FakeNetwork(), library = PlaybackLibrary.empty(), answers = Answer<FeatherTube.Stream>()
+        let model = PlayerModel.quiet(library: library, recovery: PlaybackRecovery(waits: .init(window: 0, settle: 0), network: network.source)) { [first] url in
+            url == first.url ? .minute() : try await answers()
+        }
+        library.enqueue(second)
+        model.openVideo(first)
+        await until({ model.phase == .playing })
+        if floating { model.floatingPlayerChanged(open: true) }
+        model.player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: model.seconds + 0.2, preferredTimescale: 600)
+        await until({ answers.isWaiting })
+        network.report(false); answers.fail(URLError(.notConnectedToInternet))
+        await until({ model.error == FailureMessage.unreachable && !model.loading }, "it says so")
+        network.report(true)
+        await until({ answers.isWaiting }, "it's asked for again")
+        if pausedMeanwhile { model.togglePlayback() }
+        answers.give(.minute())
+        await until({ model.currentVideo?.id == second.id && !model.loading && model.player.currentItem?.status == .readyToPlay })
+        #expect(model.wantsToPlay == !pausedMeanwhile && (model.player.rate > 0) == !pausedMeanwhile && model.error == nil)
+        await until({ library.queue.isEmpty })
+        model.stop()
+    }
+
+    /// The first answer was no good, or never came: it's still Up Next's turn for the second.
+    @Test(arguments: [false, true], [false, true]) func whatTurnsOutPrivateOnARetryIsPassedOver(floating: Bool, unanswered: Bool) async {
+        let library = PlaybackLibrary.empty(), network = FakeNetwork()
+        var asked = 0
+        let model = PlayerModel.quiet(library: library, recovery: PlaybackRecovery(waits: .init(settle: 0), network: network.source)) { [second] url in
+            guard url == second.url else { return .minute() }
+            asked += 1
+            if asked > 1 { throw AppFailure(message: "This video is private.") }
+            if unanswered { throw URLError(.networkConnectionLost) }
+            var stream = FeatherTube.Stream.minute()
+            stream.vcodec = "avc1.64001e"
+            stream.requested_formats = stream.requested_formats.map { $0 + $0 }   // two sounds and no picture
+            return stream
+        }
+        library.enqueue(second); library.enqueue(third)
+        model.openVideo(first)
+        await until({ model.phase == .playing })
+        if floating { model.floatingPlayerChanged(open: true) }
+        model.player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: model.seconds + 0.2, preferredTimescale: 600)
+        await until({ model.currentVideo?.id == third.id && model.phase == .playing })
+        #expect(asked == 2 && model.error == "Skipped “\(second.title)”. This video is private.")
+        model.stop()
+    }
+
     @Test func nextGoesPastTheOneThatFailed() async {
         let setup = Setup([second, third], refusing: second), model = setup.model!
         model.openVideo(second)
@@ -109,6 +157,29 @@ import TubeCore
         await setup.playing(first)
         #expect(setup.library.queue.map(\.id) == [second.id, first.id])
         model.stop()
+    }
+
+    /// Next, with what plays first in Up Next: it's what comes next, so it starts again, as another watch.
+    @Test func nextStartsWhatPlaysAgain() async {
+        let setup = Setup([second]), model = setup.model!, account = setup.reports
+        /// Long enough to be a watch.
+        func watches(from place: Double) async {
+            await until({ model.phase == .playing && model.seekTarget == nil && model.seconds > place })
+            model.player.rate = 8
+            await until({ model.seconds > place + 7 })
+        }
+        model.openVideo(first, startAt: 30)
+        await watches(from: 30)
+        setup.library.apply(.insert(first, at: 0))
+        model.togglePlayback()
+        model.openVideo(setup.library.nextVideo!, revealPlayer: false, trigger: .queue)
+        #expect(setup.library.queue.map(\.id) == [second.id] && model.seekTarget == 0 && model.wantsToPlay, "playing, though it was paused")
+        await watches(from: 0)
+        model.stop()
+        await account.reporter.settled()
+        #expect(setup.asked == [first.id], "with the stream it has")
+        #expect(account.kinds == ["playback", "watchtime", "playback", "watchtime"] && account.value(2, "cpn") != account.value(0, "cpn"))
+        #expect(account.value(3, "st").flatMap(Double.init).map { $0 < 30 } == true)
     }
 
     /// Its first stream fails on the way in. Another is asked for without a word, and that's it playing.

@@ -59,6 +59,7 @@ extension SharedStateTests {
     /// YouTube counts a watch for whoever's cookies come with it, and no one else gets them.
     @Test func aWatchIsReportedAsTheAccountAndToYouTubeAlone() async throws {
         let youTube = youTube(), report = Self.addresses.watchtime
+        try session.save(cookies + Data("www.youtube.com\tFALSE\t/\tTRUE\t0\tONLY_WWW\tone-host\n".utf8))
         await YouTubeAccount.client.report(report)
         #expect(youTube.sent.map(\.url) == [report] && youTube.sent[0].httpMethod == "GET")
         #expect(youTube.sent[0].allHTTPHeaderFields == ["Cookie": "SAPISID=made-up-cookie", "User-Agent": "Mozilla/5.0"])
@@ -153,9 +154,23 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// The sign-in takes this copy when YouTube has set no other, so every request does.
+    @Test func theCopyForOtherSitesSignsWhenItIsAllThereIs() async throws {
+        let youTube = youTube()
+        try session.save(Data(".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PAPISID\tcopied\n".utf8))
+        try await subscribe()
+        #expect(youTube.paths == ["home", "subscription/subscribe"] && YouTubeAccount.accountKey != nil)
+        let authorization = try #require(youTube.sent[1].value(forHTTPHeaderField: "Authorization"))
+        #expect(authorization == Self.authorization(authorization, secret: "copied"))
+        leaveYouTube()
+    }
+
+    /// As one saved long ago can be by now.
     @Test func cookiesThatCantSignAreLeftToTheHelper() async throws {
         let youTube = youTube()
-        try session.save(Data("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tmade-up\n".utf8))
+        session.disconnect()
+        try Data("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tmade-up\n".utf8).write(to: PremiumSession.localSessionURL)
+        preferences.set(false, forKey: PreferenceKey.sessionDisconnected)
         await #expect { try await self.subscribe() } throws: { ($0 as? SessionRejected)?.certain == false }
         #expect(youTube.sent.isEmpty)
         leaveYouTube()

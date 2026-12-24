@@ -1,7 +1,7 @@
 {
   "browse_json_decode" : 46038,
   "browse_parse" : 109278,
-  "channel_stacks" : 814,
+  "channel_stacks" : 971,
   "comments_parse" : 10148,
   "feed_grid_refresh" : 1613,
   "feed_merge" : 4163,
@@ -19,7 +19,7 @@
   "progress_save_50000" : 221,
   "record_watch_2000" : 22,
   "scroll_40_rows_again" : 558655,
-  "scroll_40_rows_new" : 730278,
+  "scroll_40_rows_new" : 624238,
   "search_parse" : 26695,
   "webvtt_active_1000_lookups" : 547,
   "webvtt_parse" : 794795

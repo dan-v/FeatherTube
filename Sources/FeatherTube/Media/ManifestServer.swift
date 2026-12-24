@@ -60,6 +60,12 @@ final class ManifestServer: @unchecked Sendable {
         return Served(server, name, master: master)
     }
 
+    /// Whether an address is one of its playlists, there still or not.
+    static func serves(_ address: String?) -> Bool {
+        guard let address, let port = running.withLock({ $0?.port }) else { return false }
+        return address.hasPrefix("http://127.0.0.1:\(port)/")
+    }
+
     private init() throws {
         func check(_ answer: Int32) throws { if answer < 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) } }
         let listening = socket(AF_INET, SOCK_STREAM, 0)

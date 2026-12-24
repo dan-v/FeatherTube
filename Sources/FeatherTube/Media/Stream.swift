@@ -66,15 +66,14 @@ struct Stream: Decodable {
 
     /// The video and audio this stream plays, described from its rendition lines.
     var chosenTracks: ChosenTracks {
-        let summaries = formatSummaries ?? []
-        func track(_ format: MediaFormat?) -> ChosenTracks.Track? {
-            guard let format else { return nil }
-            let summary = summaries.first { $0.url == format.url } ?? format.format_id.flatMap { id in summaries.first { $0.format_id == id } }
-            return summary.flatMap(ChosenTracks.Track.init)
-        }
-        let formats = requested_formats ?? []
-        return ChosenTracks(video: track(formats.first { $0.vcodec != nil && $0.vcodec != "none" }),
-                            audio: track(formats.first { $0.vcodec == nil || $0.vcodec == "none" }))
+        ChosenTracks(video: listed(requested_formats?.first { $0.vcodec != nil && $0.vcodec != "none" }).flatMap(ChosenTracks.Track.init),
+                     audio: listed(playingAudio).flatMap(ChosenTracks.Track.init))
+    }
+    private var playingAudio: MediaFormat? { requested_formats?.first { $0.vcodec == nil || $0.vcodec == "none" } }
+    /// The rendition line of one it plays.
+    private func listed(_ format: MediaFormat?) -> AdaptiveVideoFormat? {
+        guard let format, let summaries = formatSummaries else { return nil }
+        return summaries.first { $0.url == format.url } ?? format.format_id.flatMap { id in summaries.first { $0.format_id == id } }
     }
 
     var isShort: Bool {
@@ -94,6 +93,7 @@ struct Stream: Decodable {
     }
 
     struct AudioChoice: Identifiable {
+        /// Its language, "-desc" and all: another answer can number the same dubs in another order.
         let id: String
         let label: String
         let format: AdaptiveVideoFormat
@@ -107,11 +107,11 @@ struct Stream: Decodable {
         }
         let evenVolume = UserDefaults.standard.bool(forKey: PreferenceKey.evenVolume)
         return languages.compactMap { language, versions in
-            guard let format = AdaptiveVideoFormat.bestAudio(in: versions, evenVolume: evenVolume), let id = format.format_id else { return nil }
+            guard let format = AdaptiveVideoFormat.bestAudio(in: versions, evenVolume: evenVolume) else { return nil }
             let original = (format.language_preference ?? 0) >= 10 || language.hasSuffix("-orig")
             let code = language.replacingOccurrences(of: "-orig", with: "")
             let label = Locale.current.localizedString(forLanguageCode: code) ?? code
-            return AudioChoice(id: id, label: label + (original ? " (Original)" : ""), format: format)
+            return AudioChoice(id: language, label: label + (original ? " (Original)" : ""), format: format)
         }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
@@ -130,8 +130,8 @@ struct Stream: Decodable {
     }
 
     @MainActor func selecting(height ceiling: Int, av1: Bool, audioID: String?) -> Stream? {
-        guard let sound = audioChoices.first(where: { $0.id == audioID })?.format.url.flatMap({ url in
-            audioChoices.first(where: { $0.id == audioID }).map { MediaFormat(url: url, vcodec: "none", acodec: $0.format.acodec, format_id: $0.id) }
+        guard let sound = audioChoices.first(where: { $0.id == audioID }).flatMap({ choice in
+            choice.format.url.map { MediaFormat(url: $0, vcodec: "none", acodec: choice.format.acodec, format_id: choice.format.format_id) }
         }) ?? requested_formats?.first(where: { $0.acodec != nil && $0.acodec != "none" && $0.vcodec == "none" }) else { return nil }
         let candidates = (formatSummaries ?? []).filter { format in
             guard let width = format.width, let height = format.height, width > 0, height > 0,
@@ -169,10 +169,10 @@ struct Stream: Decodable {
                           columns: best.columns ?? 0, rows: best.rows ?? 0, fps: best.fps ?? 0)
     }
 
-    /// The language spoken in the original audio, when YouTube says.
-    var spokenLanguage: String? { formatSummaries?.first { $0.vcodec == "none" && ($0.language_preference ?? 0) >= 10 }?.language }
+    /// The language spoken in the audio it plays, when YouTube says; with picture and sound in one file, the original's.
+    var spokenLanguage: String? { (listed(playingAudio) ?? formatSummaries?.first { $0.vcodec == "none" && ($0.language_preference ?? 0) >= 10 })?.language }
 
-    /// The creator's tracks, preferred languages first, then the original-language auto captions.
+    /// The creator's tracks, preferred languages first, then the auto captions of what's spoken.
     var captionTracks: [CaptionTrack] {
         let languages = Locale.preferredLanguages.map { String($0.prefix(2)) }
         let manual = (subtitles ?? [:]).compactMap { language, formats -> CaptionTrack? in
@@ -182,7 +182,7 @@ struct Stream: Decodable {
             let ap = languages.contains { a.id.hasPrefix($0) }, bp = languages.contains { b.id.hasPrefix($0) }
             return ap != bp ? ap : a.label.localizedStandardCompare(b.label) == .orderedAscending
         }
-        let originalKey = CaptionPreference.automaticOriginal(keys: Array((automatic_captions ?? [:]).keys), originalAudio: spokenLanguage, languages: Locale.preferredLanguages)
+        let originalKey = CaptionPreference.automaticOriginal(keys: Array((automatic_captions ?? [:]).keys), spokenLanguage: spokenLanguage, languages: Locale.preferredLanguages)
         let automatic = originalKey.flatMap { language -> CaptionTrack? in
             guard let vtt = automatic_captions?[language]?.first(where: { $0.ext == "vtt" && $0.url != nil }), let url = vtt.url else { return nil }
             let name = (vtt.name ?? language).replacingOccurrences(of: " (Original)", with: "")

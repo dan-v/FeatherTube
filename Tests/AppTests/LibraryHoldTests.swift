@@ -66,6 +66,44 @@ extension LibraryTests {
         #expect(library.selection == .latest && library.videos.map(\.title) == ["Video 1"] && !library.page(library.selectedPage).hasNews)
     }
 
+    /// Latest with video 1, left for another page, and being read in the background from there.
+    private func readingQuietly() async throws -> Library {
+        let library = library()
+        try library.restoreChannels([.sample(1)], merge: false)
+        library.refresh()
+        await give([upload(1)], to: feeds.latest, for: library)
+        clock.now += 1_200
+        library.selection = .history
+        library.refreshLatestQuietly()
+        await until({ feeds.latest.isWaiting })
+        return library
+    }
+
+    @Test func aBackgroundReadDoesNotComeInUnderSomeoneReading() async throws {
+        let library = try await readingQuietly()
+        library.selection = .latest
+        library.setFeedScrolled(true)
+        await feeds.latest.giveLate([upload(2)])
+        #expect(library.videos.map(\.title) == ["Video 1"] && library.page("latest").hasNews)
+        library.setFeedScrolled(false)
+        #expect(library.videos.map(\.title) == ["Video 2", "Video 1"])
+    }
+
+    /// Its answer came last but was asked for first, and took the newer one, waiting for the top, in with it.
+    @Test func aBackgroundReadGivesWayToLatestsOwn() async throws {
+        let library = try await readingQuietly()
+        library.selection = .latest
+        library.loadSelectedPageIfNeeded()
+        library.setFeedScrolled(true)
+        await until({ feeds.latest.asked == 3 })
+        feeds.latest.giveNewest([upload(3)])
+        await until({ library.page("latest").hasNews })
+        await feeds.latest.giveLate([upload(2)])
+        #expect(library.videos.map(\.title) == ["Video 1"])
+        library.setFeedScrolled(false)
+        #expect(library.videos.map(\.title) == ["Video 3", "Video 1"])
+    }
+
     @Test func theSameVideosAgainAreNotNews() async {
         let library = library()
         library.selection = .home

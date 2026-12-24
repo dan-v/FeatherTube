@@ -207,7 +207,7 @@ public final class HistoryStore: @unchecked Sendable {
         storedQueue = contents.playback.queue
     }
 
-    struct NewerVersion: Error {}
+    struct NewerVersion: LocalizedError { var errorDescription: String? { "It was saved by a newer version of the app." } }
 
     /// `foundGone`: told the last copy's day when a new file is begun although there was one before; nil when a restore begins it.
     private func openFile(foundGone: ((String) -> Void)? = nil) throws -> Database {
@@ -476,12 +476,15 @@ public final class HistoryStore: @unchecked Sendable {
     public struct Damaged: LocalizedError { public var errorDescription: String? { HistoryStore.damaged } }
 
     /// A whole, checked copy of the store at `url`, made beside whatever is using it. Throws, leaving nothing, when it doesn't read right:
-    /// `Damaged` when that's the file's own fault. Returns when the store was begun in place of one that went missing, if it was.
+    /// `Damaged` when that's the file's own fault, `NewerVersion` when it's this app's. Returns when the store was begun in place of one that went missing, if it was.
     public static func copy(_ url: URL, to destination: URL) throws -> Date? {
         do {
             let database = try Database(url: url, .existing)
             let verdict = try database.first("PRAGMA quick_check(1)") { $0.text(0) }
             guard verdict == "ok" else { throw Damaged() }
+            // What this version can't read, it can't restore: such a copy would only push out one that it can.
+            guard try database.version() <= Self.version else { throw NewerVersion() }
+            _ = try stored(in: database)
             try database.copy(to: destination)
             return try database.first("SELECT modified FROM brought_over WHERE file = ?", [lost]) { $0.date(0) }
         } catch let failure as Database.Failure where failure.isDamage { throw Damaged() }

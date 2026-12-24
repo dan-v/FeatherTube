@@ -204,15 +204,29 @@ app() {
   kept=("$earlier"/*(N/on))
   if [[ ${1:-} == back ]]; then
     (( $#kept )) || { print -u2 "There's no earlier build in $earlier."; exit 1; }
+    codesign --verify --deep --strict "$kept[-1]"
     rm -rf "$bundle"
     mv "$kept[-1]" "$bundle"
-    codesign --verify --deep --strict "$bundle"
     print "Back to the build of $kept[-1]:t"
     install_app
     return
   fi
   python3 -I scripts/tools.py verify
   swift build -c release --product FeatherTube
+  # Made beside the last build, which stays until this one has passed: a build that fails is never one to go back to.
+  local next="$bundle:h/.FeatherTube.next"
+  rm -rf "$next"
+  mkdir -p "$next/Contents/MacOS" "$next/Contents/Resources"
+  cp .build/release/FeatherTube "$next/Contents/MacOS/FeatherTube"
+  cp Resources/Info.plist "$next/Contents/Info.plist"
+  bundle_assets "$next"
+  bundle_tools "$next"
+  # The first Apple Development or Developer ID identity in the keychain, unless one is named.
+  [[ -n $identity ]] || identity=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"(Apple Development|Developer ID Application): / {print $2; exit}')
+  codesign --force --deep --sign "${identity:--}" "$next"
+  # As they'll run: in the app, signed. Before anything installs or publishes it, and before the check that this left it as it was.
+  python3 -I scripts/tools.py try "$next"
+  codesign --verify --deep --strict "$next"
   if [[ -d $bundle ]]; then
     $lsregister -u "$bundle" || true
     mkdir -p "$earlier"
@@ -220,17 +234,7 @@ app() {
     kept=("$earlier"/*(N/on))
     (( $#kept <= 3 )) || rm -rf "${(@)kept[1,-4]}"
   fi
-  mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-  cp .build/release/FeatherTube "$bundle/Contents/MacOS/FeatherTube"
-  cp Resources/Info.plist "$bundle/Contents/Info.plist"
-  bundle_assets "$bundle"
-  bundle_tools "$bundle"
-  # The first Apple Development or Developer ID identity in the keychain, unless one is named.
-  [[ -n $identity ]] || identity=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"(Apple Development|Developer ID Application): / {print $2; exit}')
-  codesign --force --deep --sign "${identity:--}" "$bundle"
-  # As they'll run: in the app, signed. Before anything installs or publishes it, and before the check that this left it as it was.
-  python3 -I scripts/tools.py try "$bundle"
-  codesign --verify --deep --strict "$bundle"
+  mv "$next" "$bundle"
   print "Built $bundle"
   install_app
 }

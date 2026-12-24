@@ -30,6 +30,7 @@ import TubeCore
         let everyKey: [GridKey] = [.move(.up), .play, .queue, .playNext, .watchLater, .watched, .dismiss, .openChannel, .copyLink, .menu,
                                    .toggleUpNext, .search, .shortcuts, .clearSelection]
         for action in everyKey { #expect(ShortcutCatalog.keys(ShortcutCatalog.id(for: action)) != nil, "\(action) is in the cheat sheet") }
+        #expect(everyKey.filter(\.repeats) == [.move(.up)], "held down, only what moves the selection goes on")
         var ids = Set<String>()
         for group in ShortcutCatalog.groups {
             #expect(!group.entries.isEmpty)

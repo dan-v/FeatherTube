@@ -127,6 +127,26 @@ extension SharedStateTests {
         #expect(try await YouTubeAccount.subscriptions().map(\.id) == (1...3).map { Channel.sample($0).id })
         youTube.answer = { _, body in body["continuation"] == nil ? Self.page([Self.subscription(1)], next: "next") : ["unfamiliar": 1] }
         await #expect(throws: AppFailure.self, "a part would unsubscribe the rest") { try await YouTubeAccount.subscriptions() }
+        youTube.answer = { _, _ in Self.page([Self.subscription(1)], next: "next") }
+        await #expect(throws: AppFailure.self, "back at a page it has read") { try await YouTubeAccount.subscriptions() }
+        var page = 0
+        youTube.answer = { _, _ in page += 1; return Self.page([Self.subscription(page)], next: "\(page)") }
+        await #expect(throws: AppFailure.self, "more to come, however long it reads") { try await YouTubeAccount.subscriptions() }
+        leaveYouTube()
+    }
+
+    /// The helper stops where it's told to, and doesn't say whether that was the end.
+    @Test func asManyChannelsAsTheHelperWasAskedForIsAPart() async throws {
+        _ = youTube { _, _ in ["unfamiliar": 1] }
+        func entries(_ count: Int) -> Data {
+            let rows = (1...count).map { #"{"id":"\#(Channel.sample($0).id)","title":"Channel \#($0)"}"# }
+            return Data(#"{"entries":[\#(rows.joined(separator: ","))]}"#.utf8)
+        }
+        helper.answer = entries(3)
+        #expect(try await Resolver().accountSubscriptions().count == 3)
+        let limit = try #require(helper.lastAsked.firstMatch(of: /--playlist-end (\d+)/).flatMap { Int($0.1) })
+        helper.answer = entries(limit)
+        await #expect(throws: AppFailure.self) { try await Resolver().accountSubscriptions() }
         leaveYouTube()
     }
 
@@ -297,6 +317,16 @@ extension SharedStateTests {
         let youTube = youTube { path, _ in path == "browse" ? Self.page(rows) : ["status": "STATUS_FAILED"] }
         await #expect(throws: AppFailure.self) { try await YouTubeAccount.setWatchLater(videoID: FeedVideo.sample(1).id, saved: false) }
         #expect(youTube.calls.map(\.apiPath) == ["browse/edit_playlist", "browse"])
+        leaveYouTube()
+    }
+
+    /// Nor is a second refusal, with YouTube's 200 on it, or a list that leads back to where it's been.
+    @Test(arguments: ["refused again", "round in a circle"]) func aRemovalThatDidntHappenSaysSo(_ way: String) async throws {
+        let youTube = youTube { path, _ in
+            path == "browse" ? Self.page([Self.row(way == "refused again" ? 1 : 2)], next: "next") : ["status": "STATUS_FAILED"]
+        }
+        await #expect(throws: AppFailure.self) { try await YouTubeAccount.setWatchLater(videoID: FeedVideo.sample(1).id, saved: false) }
+        #expect(youTube.calls.map(\.apiPath) == ["browse/edit_playlist", "browse", way == "refused again" ? "browse/edit_playlist" : "browse"])
         leaveYouTube()
     }
 

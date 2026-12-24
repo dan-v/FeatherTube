@@ -6,15 +6,22 @@ import TubeCore
 
 /// ⌘Z and ⇧⌘Z over the account's own lists, with writes answered by hand, and what ends them.
 @MainActor @Suite struct AccountUndoTests {
-    let app: AppModel, account = FakeAccount(), undo = UndoManager()
+    let app: AppModel, feeds = FakeFeeds(), account = FakeAccount(), undo = UndoManager()
     let video = FeedVideo.sample(1)
     var library: Library { app.library }
 
-    init() { undo.groupsByEvent = false; app = .quiet(account: account, undo: undo) }
+    init() { undo.groupsByEvent = false; app = .quiet(feeds: feeds, account: account, undo: undo) }
     func step(_ change: () -> Void) { undo.beginUndoGrouping(); change(); undo.endUndoGrouping() }
     /// YouTube takes what was just asked of Watch Later.
     func taken(_ count: Int = 1) async {
         for _ in 0..<count { await until({ account.watchLaterWrites.isWaiting }); account.watchLaterWrites.give(()) }
+        await until({ library.changingWatchLater.isEmpty })
+    }
+
+    /// YouTube refuses what was just asked of Watch Later.
+    func refused() async {
+        await until({ account.watchLaterWrites.isWaiting })
+        account.watchLaterWrites.fail()
         await until({ library.changingWatchLater.isEmpty })
     }
 
@@ -68,18 +75,119 @@ import TubeCore
         finish(enabled: false)
         finish(signedIn: false)
         finish(reachedEnd: false, position: 100)
-        finish(.sample(9))
-        #expect(library.changingWatchLater.isEmpty && !undo.canUndo, "turned off, signed out, not finished, or never listed")
+        #expect(library.changingWatchLater.isEmpty && !undo.canUndo, "turned off, signed out, or not finished")
+    }
+
+    /// What YouTube has of the list after its first page, a video a page; `read` hears of each that's asked for.
+    func below(_ videos: ArraySlice<Int>, read: @escaping @MainActor (Int) -> Void) -> (@MainActor () async throws -> FeedPage)? {
+        guard let first = videos.first else { return nil }
+        return { read(first); return FeedPage(videos: [.sample(first)], more: below(videos.dropFirst(), read: read)) }
+    }
+
+    @Test func aFinishedVideoIsLookedForBelowWhatsLoaded() async {
+        library.page("watchLater").videos = [.sample(5)]
+        var read: [Int] = []
+        feeds.watchLaterMore = below([1, 6]) { #expect(RequestDemand.lane == .background); read.append($0) }
+        undo.beginUndoGrouping()
+        finish(); finish()
+        await until({ feeds.watchLater.isWaiting })
+        feeds.watchLater.give([.sample(5)])
+        await taken()
+        undo.endUndoGrouping()
+        #expect(account.writes == [.init(id: video.id, added: false)] && read == [1], "no further than the video")
+        undo.undo(); await taken()
+        #expect(library.isInWatchLater(video.id) && !undo.canUndo)
+    }
+
+    /// The list is read once, not for every video that ends.
+    @Test func aFinishedVideoThatIsNotInTheListChangesNothing() async {
+        var read: [Int] = []
+        feeds.watchLaterMore = below([6, 7]) { read.append($0) }
+        undo.beginUndoGrouping()
+        finish()
+        await until({ feeds.watchLater.isWaiting })
+        feeds.watchLater.give([.sample(5)])
+        finish(.sample(2)); finish(.sample(6))
+        await taken()
+        #expect(account.writes.map(\.id) == [FeedVideo.sample(6).id] && read == [6, 7] && feeds.watchLater.asked == 1)
+        // Gone from what was read, too.
+        finish(.sample(6)); finish(.sample(7))
+        await taken()
+        undo.endUndoGrouping()
+        #expect(account.writes.map(\.id) == [6, 7].map { FeedVideo.sample($0).id } && read == [6, 7] && feeds.watchLater.asked == 1)
+    }
+
+    /// No answer, the list changed or another account signed in meanwhile: nothing is known of the video, and it stays.
+    @Test func aLookThatComesToNothingRemovesNothing() async {
+        func look(for finished: FeedVideo, _ meanwhile: () async -> Void) async {
+            finish(finished)
+            await until({ feeds.watchLater.isWaiting })
+            await meanwhile()
+        }
+        await look(for: video) { await feeds.watchLater.failLate() }
+        await look(for: video) {
+            step { app.triage(video, .watchLater) }   // saved again, whatever became of it at its end
+            await taken()
+            await feeds.watchLater.giveLate([video])
+        }
+        let another = FeedVideo.sample(2)
+        await look(for: another) {
+            account.key = "another"; account.fingerprint = "another session"
+            account.announcements.post(name: .sessionChanged, object: nil)
+            await feeds.watchLater.giveLate([another])
+        }
+        #expect(account.writes.map(\.added) == [true] && feeds.watchLater.asked == 3)
+    }
+
+    @Test func aListWithoutAnEndIsNotReadForever() async {
+        var read = 0
+        func more() -> FeedPage { read += 1; return FeedPage(videos: [.sample(100 + read)], more: { more() }) }
+        feeds.watchLaterMore = { more() }
+        finish()
+        await until({ feeds.watchLater.isWaiting })
+        feeds.watchLater.give([.sample(5)])
+        await until({ read == 29 })
+        undo.beginUndoGrouping()
+        finish(.sample(5))
+        await taken()
+        undo.endUndoGrouping()
+        #expect(read == 29 && account.writes.count == 1)
     }
 
     @Test func aRemovalYouTubeRefusedLeavesNothingToPutBack() async {
         library.page("watchLater").videos = [video]
         step { finish() }
-        await until({ account.watchLaterWrites.isWaiting })
-        account.watchLaterWrites.fail()
-        await until({ library.changingWatchLater.isEmpty })
+        await refused()
         undo.undo()
         #expect(library.changingWatchLater.isEmpty && account.writes.count == 1)
+    }
+
+    /// Saved long ago, below what's loaded, and the save that failed added nothing: taking it back would remove what was there before.
+    @Test func aSaveYouTubeRefusedIsntTakenBack() async {
+        step { app.triage(video, .watchLater) }
+        await refused()
+        undo.undo()
+        #expect(library.changingWatchLater.isEmpty && account.writes.map(\.added) == [true] && !undo.canRedo)
+    }
+
+    /// ⌘Z before YouTube answered waits for the answer, and goes with the change it was to take back. So does what it would redo.
+    @Test func whatWaitedForARefusedSaveIsDroppedWithIt() async {
+        step { app.triage(video, .watchLater) }
+        undo.undo()
+        await refused()
+        undo.redo()
+        #expect(library.changingWatchLater.isEmpty && account.writes.map(\.added) == [true])
+    }
+
+    /// Removed, then ⌘Z, and by then the list was full.
+    @Test func aVideoThatCouldntBePutBackIsntRemovedAgain() async {
+        library.page("watchLater").videos = [video]
+        step { app.triage(video, .watchLater) }
+        await taken()
+        undo.undo()
+        await refused()
+        undo.redo()
+        #expect(library.changingWatchLater.isEmpty && account.writes.map(\.added) == [false, true])
     }
 
     // MARK: Subscriptions

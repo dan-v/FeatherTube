@@ -12,12 +12,12 @@ import TubeCore
         /// What a signed-in browser has for YouTube.
         static let expected = ["SAPISID", "APISID", "__Secure-1PAPISID", "__Secure-3PAPISID", "SID", "__Secure-1PSID", "__Secure-3PSID", "HSID", "SSID", "LOGIN_INFO"]
         let count: Int, missing: [String]
-        /// Without one of these no request can speak for an account.
-        var canSign: Bool { !missing.contains("SAPISID") || !missing.contains("__Secure-3PAPISID") }
+        /// Whether requests can speak for the account with them.
+        let canSign: Bool
 
         init(_ jar: Data) {
             let usable = YouTubeCookie.parse(jar), names = Set(usable.map(\.name))
-            count = usable.count
+            count = usable.count; canSign = usable.signingSecret != nil
             missing = Self.expected.filter { !names.contains($0) }
         }
     }

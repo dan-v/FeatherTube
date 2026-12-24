@@ -18,14 +18,17 @@ import Testing
     let server = DistantServer(["page": Data("Hello".utf8)]), listener = Listener(), session: ReplaceableSession
     init() { session = ReplaceableSession(.ephemeral, delegate: listener) }
 
-    private func ask(_ page: String = "page", patience: TimeInterval = 10, telling: Bool = true) async throws -> String {
+    private func request(_ page: String = "page", patience: TimeInterval = 10) -> URLRequest {
         var request = URLRequest(url: server.url(page))
         request.timeoutInterval = patience
-        return String(decoding: try await session.data(for: request, telling: telling).0, as: UTF8.self)
+        return request
     }
-    private func timesOut(telling: Bool = true) async {
+    private func ask(_ page: String = "page", patience: TimeInterval = 10) async throws -> String {
+        String(decoding: try await session.data(for: request(page, patience: patience)).0, as: UTF8.self)
+    }
+    private func timesOut() async {
         server.next("page", .silence)
-        let error = await #expect(throws: URLError.self) { try await ask(patience: 0.2, telling: telling) }
+        let error = await #expect(throws: URLError.self) { try await ask(patience: 0.2) }
         #expect(error?.code == .timedOut)
     }
 
@@ -40,10 +43,17 @@ import Testing
         #expect(listener.ended[0] === used[0])
     }
 
-    @Test func aSilenceThatSaysNothingOfItLeavesItAlone() async throws {
-        await timesOut(telling: false)
+    /// The body never ends, and nobody waits for it or goes on receiving it.
+    @Test func theHeadIsAllThatsReadOfAFile() async throws {
+        server.next("page", .half)
+        #expect((try await session.head(of: request(patience: 2)) as? HTTPURLResponse)?.statusCode == 200)
+        #expect(await listener.used[0].allTasks.allSatisfy { $0.state != .running })
+        // Its host's silence leaves the session alone.
+        server.next("page", .silence)
+        let error = await #expect(throws: URLError.self) { try await session.head(of: request(patience: 0.2)) }
+        #expect(error?.code == .timedOut)
         #expect(try await ask() == "Hello")
-        #expect(listener.used.count == 2 && listener.used[0] === listener.used[1])
+        #expect(listener.used.count == 3 && listener.used.allSatisfy { $0 === listener.used[0] })
     }
 
     /// Whoever is still on it gets an answer, and then it ends.

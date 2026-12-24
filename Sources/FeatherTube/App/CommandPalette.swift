@@ -50,6 +50,8 @@ struct CommandPalette: View {
     let search: (String) -> Void
     let used: (PaletteRecents) -> Void
     let close: () -> Void
+    /// The shortcuts are open over it: the field still has the keys, but nothing they say is for the row underneath.
+    var isCovered: () -> Bool = { false }
     @State private var query = ""
     @State private var scope: PaletteScope?
     @State private var selectedID: String?
@@ -106,7 +108,7 @@ struct CommandPalette: View {
     @discardableResult
     private func perform(_ action: Action) -> Bool {
         // The results can change after the field was focused or its submit action was registered.
-        guard let item = selectedItem, actions(for: item).contains(action) else { return false }
+        guard !isCovered(), let item = selectedItem, actions(for: item).contains(action) else { return false }
         switch action {
         case .open: run(item)
         case .floating:
@@ -135,15 +137,20 @@ struct CommandPalette: View {
     /// ⌘↩, ⌘L and ⌘W, ahead of the menus. ⌘L never reaches the search field behind the palette, nor ⌘W the window: with no video
     /// to save, it closes the palette.
     func handleKey(_ event: NSEvent) -> Bool {
+        guard !isCovered() else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         // Backspace in an empty field takes the scope's chip off. The field editor would swallow it before `onKeyPress`.
         if event.keyCode == 51, flags.isEmpty, query.isEmpty, scope != nil {
             withAnimation(Motion.fast) { scope = nil }
             return true
         }
+        let isReturn = event.keyCode == GridKey.Code.returnKey || event.keyCode == GridKey.Code.enter
+        let letter = flags == .command ? event.charactersIgnoringModifiers?.lowercased() : nil
+        // Held down: taken, so neither the field nor a menu hears it, but done once.
+        if event.isARepeat, isReturn || event.keyCode == GridKey.Code.escape || letter == "l" || letter == "w" { return true }
         guard flags == .command else { return false }
-        if event.keyCode == 36 || event.keyCode == 76 { return perform(.floating) || perform(.open) }
-        switch event.charactersIgnoringModifiers?.lowercased() {
+        if isReturn { return perform(.floating) || perform(.open) }
+        switch letter {
         case "l": perform(.copyLink); return true
         case "w": if !perform(.watchLater) { close() }; return true
         default: return false
