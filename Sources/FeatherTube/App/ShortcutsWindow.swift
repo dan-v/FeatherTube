@@ -30,6 +30,8 @@ private struct ShortcutSheet: View {
     /// The room it has, top to bottom.
     let height: CGFloat
     @State private var monitor: Any?
+    @State private var place = PageMemory()
+    @State private var list = ListPlace.Handle()
 
     /// Two columns: what you do while browsing on the left, the player on the right.
     private var columns: [[ShortcutCatalog.Group]] {
@@ -59,6 +61,7 @@ private struct ShortcutSheet: View {
                     }
                 }
                 .padding(Space.s16)
+                .background(ListPlace(page: place, handle: list))
             }
             // The header (48), its line and the footer (36 and a line) take the rest.
             .frame(maxHeight: max(120, min(620, height - 86)))
@@ -76,13 +79,15 @@ private struct ShortcutSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Keyboard shortcuts")
         .accessibilityAction(.escape, close)
-        // Only while it's open: Escape or ? closes it wherever the keys are (the grid, the video, nowhere).
+        // Only while it's open: Escape or ? closes it, and what scrolls a page scrolls the list, wherever the keys are (the grid, the
+        // video, nowhere).
         .onAppear {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard MainWindow.isMain(event.window) else { return event }   // Settings and the Floating Player keep theirs
                 let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option])
                 if plain, event.keyCode == GridKey.Code.escape || event.charactersIgnoringModifiers == "?" { close(); return nil }
                 if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "." { close(); return nil }
+                if let turn = PageTurn(event) ?? PageTurn(arrow: event) { list.view?.enclosingScrollView?.turn(turn); return nil }
                 return event
             }
         }

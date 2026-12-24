@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Behind a list that isn't a grid (Channels, a channel's playlists): keeps how far down its page is, goes back there when the page comes
-/// back, and knows what of the list is in view, for the arrow keys.
+/// Behind a list that isn't a grid (Channels, a channel's playlists, the shortcuts): keeps how far down its page is, goes back there when
+/// the page comes back, and knows what of the list is in view, for the arrow keys.
 struct ListPlace: NSViewRepresentable {
     let page: PageMemory
     var handle = Handle()
