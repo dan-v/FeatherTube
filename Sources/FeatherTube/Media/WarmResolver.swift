@@ -41,13 +41,6 @@ final class WarmResolver {
     }
     private func noteFailure() { failures += 1; lastFailure = Date() }
     private(set) var inFlight = 0
-    /// Its jar is from before the saved session was replaced by the browser's: it isn't written back, and the process starts over once it's idle.
-    private(set) var hasOldCookies = false
-    func sessionReplaced() {
-        guard process != nil else { return }
-        hasOldCookies = true
-        if inFlight == 0 { stop() }
-    }
 
     /// The private folder that holds this process's cookie jar; nil when no process is running.
     var cookieURL: URL? { directory?.appendingPathComponent("cookies.txt") }
@@ -106,7 +99,6 @@ final class WarmResolver {
         }
         if let directory { try? FileManager.default.removeItem(at: directory) }
         directory = nil
-        hasOldCookies = false
     }
 
     struct WarmUnavailable: Error {
@@ -120,7 +112,7 @@ final class WarmResolver {
     /// abandoned by a hover that moved on still lands in the playback cache) and checks cancellation itself.
     func run(_ arguments: [String], cookies: Data, timeout: TimeInterval = 45, finishWhenCancelled: Bool = false) async throws -> Reply {
         guard Self.available, healthy else { throw WarmUnavailable() }
-        if generation != PremiumSession.generation || hasOldCookies && inFlight == 0 { stop() }
+        if generation != PremiumSession.generation { stop() }
         if process == nil { launch() }
         guard let cookieURL else { throw WarmUnavailable() }
         // The process keeps its own rotated jar in memory; the file only seeds a fresh process.

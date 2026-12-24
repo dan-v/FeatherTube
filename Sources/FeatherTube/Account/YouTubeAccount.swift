@@ -3,7 +3,7 @@ import Foundation
 import TubeCore
 
 /// The signed-in YouTube account. What it reads is in `AccountFeeds`, what it changes in `AccountEdits`, and what watching asks of
-/// it in `AccountWatching`; every request goes through its session's `YouTubeClient`. No browser is embedded.
+/// it in `AccountWatching`; every request goes through its session's `YouTubeClient`.
 @MainActor
 enum YouTubeAccount {
     /// Everything read for one sign-in. Signing out or changing account replaces it whole, so nothing of the last one is left.
@@ -50,22 +50,4 @@ enum YouTubeAccount {
 
     /// Whose session a browser's copied cookies are, before anything is saved.
     static func identity(cookies: Data) async throws -> AccountIdentity { try await client.identity(cookies: cookies) }
-
-    /// Whether cookies copied again from the remembered browser profile are still the signed-in account's. The profile may
-    /// have been signed in to someone else since: saved, their session would take over quietly, with the old account's name,
-    /// lists and caches still showing, and Watch Later, subscriptions and watch reports going to them.
-    /// The same sign-in (SAPISID unchanged) needs no request; otherwise both sessions' account menus are read and compared
-    /// (the saved one's may have expired: then the name and handle remembered at sign-in). Only `.same` is saved.
-    enum CopiedAccount { case same, other, unknown }
-    static func copiedAccount(_ copied: Data) async -> CopiedAccount {
-        guard let saved = PremiumSession.read() else { return .unknown }
-        if let current = SessionCookies(saved)?.secret, current == SessionCookies(copied)?.secret { return .same }
-        guard let fresh = try? await identity(cookies: copied) else { return .unknown }
-        let known = try? await identity(cookies: saved)
-        let name = known?.name ?? PremiumSession.preferences.string(forKey: PreferenceKey.accountName)
-        let handle = known?.handle ?? PremiumSession.preferences.string(forKey: PreferenceKey.accountHandle)
-        if let handle, let freshHandle = fresh.handle { return handle == freshHandle ? .same : .other }
-        guard let name else { return .unknown }
-        return name == fresh.name ? .same : .other
-    }
 }

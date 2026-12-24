@@ -155,7 +155,7 @@ for (trigger, surface, path, source, origin, index_state, retried_reuse, from_ho
             print(f"    {label:27} {median(intervals):.3f}s / {p95:.3f}s ({len(intervals)})")
     for field, keys in (
         ("stages", ("resolved", "prepared", "first_frame", "stage_uncovered", "inline_buffer_sampled", "inline_motion", "item_ready_without_surface", "playing")),
-        ("resolver_timing", ("browser_snapshot_seconds", "helper_spawn_seconds", "helper_seconds", "decode_seconds", "helper_attempts", "extraction_wall_seconds", "extraction_cpu_seconds", *request_keys)),
+        ("resolver_timing", ("helper_spawn_seconds", "helper_seconds", "decode_seconds", "helper_attempts", "extraction_wall_seconds", "extraction_cpu_seconds", *request_keys)),
     ):
         for key in keys:
             times = sorted(row[field][key] for row in played if key in row.get(field, {}))

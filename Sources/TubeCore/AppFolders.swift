@@ -29,14 +29,6 @@ public enum AppFolders {
             ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
     }
 
-    /// Where the browsers keep their profiles. A development home has made-up ones of its own, so no test or trial opens a real
-    /// browser's files; `--real-browsers` is for trying a real sign-in in one.
-    public static var browsersAreMadeUp: Bool { usesDevelopmentHome && !CommandLine.arguments.contains("--real-browsers") }
-    public static var browsers: URL {
-        browsersAreMadeUp ? support.deletingLastPathComponent().appendingPathComponent("Browsers", isDirectory: true)
-            : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-    }
-
     static let claimFile = ".in-use"
 
     /// A running copy holds this folder.

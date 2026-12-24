@@ -10,7 +10,7 @@ extension Notification.Name {
     static let sessionAttention = Notification.Name("FeatherTube.sessionAttention")
 }
 
-/// Session material stays out of the library and bundle. An explicit private development export takes precedence over Keychain.
+/// Session material stays out of the library and bundle. A development build can keep it in a private file instead of the Keychain.
 @MainActor @Observable
 final class PremiumSession {
     private(set) var connected: Bool
@@ -38,7 +38,14 @@ final class PremiumSession {
     private static var lookedUp = false
     static let localSessionURL = AppFolders.support.appendingPathComponent("Development/youtube-session.cookies.txt")
     /// A private development home always uses its own file: it must never read, replace or delete the real Keychain session.
-    static var usesLocalSession: Bool { AppFolders.usesDevelopmentHome || FileManager.default.fileExists(atPath: localSessionURL.path) }
+    /// The app people have never does: its session is in the Keychain and nowhere else.
+    static var usesLocalSession: Bool {
+        #if DEBUG || DEV_HARNESS
+        AppFolders.usesDevelopmentHome || FileManager.default.fileExists(atPath: localSessionURL.path)
+        #else
+        false
+        #endif
+    }
     /// A launch flag for measurements and checks, which the shipping app ignores without a development session.
     static func devFlag(_ name: String) -> Bool { CommandLine.arguments.contains(name) && usesLocalSession }
 
@@ -47,6 +54,7 @@ final class PremiumSession {
     static private(set) var unreadable: OSStatus?
 
     init() {
+        for key in PreferenceKey.retired { Self.preferences.removeObject(forKey: key) }
         connected = Self.read() != nil
         if !connected, let status = Self.unreadable { error = Self.unreadableMessage(status) }
         attentionObserver = NotificationCenter.default.addObserver(forName: .sessionAttention, object: nil, queue: .main) { [weak self] note in
@@ -112,92 +120,17 @@ final class PremiumSession {
         connected = true
     }
 
-    func importSession() {
-        let panel = NSOpenPanel()
-        panel.message = "Choose a Netscape cookies.txt export for your YouTube account. The session is saved in the Keychain."
-        panel.allowedContentTypes = [.plainText]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let cookies: Data
-        do { cookies = try Data(contentsOf: url) } catch { self.error = error.localizedDescription; return }
-        // Whose session it is, as the browser sign-in asks before offering one: an expired export is said so rather than
-        // shown as signed in with no name.
-        Task { @MainActor in
-            let identity: AccountIdentity
-            do { identity = try await YouTubeAccount.identity(cookies: cookies) }
-            catch { self.error = "YouTube didn’t accept this session file: \(error.localizedDescription)"; return }
-            do {
-                try save(cookies, of: identity)
-                Self.preferences.removeObject(forKey: PreferenceKey.browserProfileBookmark)
-                self.error = nil
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-
-    // MARK: One-click sign-in
-
-    /// The remembered browser profile, from its bookmark and which browser it belongs to (Chrome before other browsers were read).
-    var rememberedProfile: BrowserProfile? {
-        guard let bookmark = Self.preferences.data(forKey: PreferenceKey.browserProfileBookmark) else { return nil }
-        var stale = false
-        guard let directory = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale)
-        else { return nil }
-        let browser = Self.preferences.string(forKey: PreferenceKey.browserProfileKind).flatMap(BrowserKind.init(rawValue:)) ?? .chrome
-        let name = BrowserProfiles.discover(browsers: [browser]).first { $0.directory.standardizedFileURL == directory.standardizedFileURL }?.name
-        return BrowserProfile(browser: browser, name: name ?? directory.lastPathComponent, directory: directory)
-    }
-
-    /// What Settings says the session came from ("Chrome — Work"): worked out once per remembered profile, since it reads the
-    /// browser's files (its Local State, the profile folder), not at each redraw.
-    var rememberedProfileLabel: String? {
-        let bookmark = Self.preferences.data(forKey: PreferenceKey.browserProfileBookmark)
-        if let cached = profileLabelCache, cached.bookmark == bookmark { return cached.label }
-        let label = rememberedProfile?.label
-        profileLabelCache = (bookmark, label)
-        return label
-    }
-    @ObservationIgnored private var profileLabelCache: (bookmark: Data?, label: String?)?
+    // MARK: Signing in
 
     /// The signed-in account's name, as YouTube showed it when signing in.
     var accountName: String? { connected ? Self.preferences.string(forKey: PreferenceKey.accountName) : nil }
 
     /// The steps of signing in, as the sheet shows them.
-    @ObservationIgnored private(set) lazy var signIn = SignInFlow(.init(
-        find: { first in await Task.detached(priority: .userInitiated) { SignInBrowsers.profiles(first: first) }.value },
-        remembered: { [weak self] in self?.rememberedProfile?.directory },
-        read: { try await SessionReading.current($0, $1) }, save: { [weak self] in try self?.finishSignIn($0, from: $1) },
-        browserToOpen: { SignInBrowsers.toOpen() }, openYouTube: { SignInBrowsers.openYouTube(in: $0) },
-        browserVersion: { SignInBrowsers.version($0) }))
+    @ObservationIgnored private(set) lazy var signIn = SignInFlow(
+        identity: { try await YouTubeAccount.identity(cookies: $0) },
+        save: { [weak self] in try self?.save($0, of: $1) })
 
     func beginSignIn(expired: Bool = false) { error = nil; signIn.begin(expired: expired) }
-
-    /// A profile folder chosen by hand, for a browser installed or kept somewhere unusual. Nil when the panel was cancelled.
-    func chooseProfileFolder() -> BrowserProfile? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.prompt = "Use Profile"
-        panel.message = "Choose a browser profile folder signed in to YouTube. In Chrome, its Profile Path is shown in chrome://version."
-        panel.directoryURL = rememberedProfile?.directory ?? BrowserProfiles.applicationSupport
-        guard panel.runModal() == .OK, let folder = panel.url else { return nil }
-        let browser = BrowserProfiles.browser(for: folder) ?? (FileManager.default.fileExists(atPath: folder.appendingPathComponent("cookies.sqlite").path) ? .firefox : .chrome)
-        return BrowserProfile(browser: browser, name: folder.lastPathComponent, directory: folder)
-    }
-
-    /// The session goes to Keychain (or the development file), and the profile is remembered for refreshing it.
-    private func finishSignIn(_ session: SignInFlow.Session, from profile: BrowserProfile) throws {
-        try save(session.cookies, of: session.identity)
-        Self.preferences.set(Self.bookmark(profile), forKey: PreferenceKey.browserProfileBookmark)
-        Self.preferences.set(profile.browser.rawValue, forKey: PreferenceKey.browserProfileKind)
-        Self.preferences.set(session.reader == .app, forKey: PreferenceKey.browserReadByApp)
-        Self.preferences.set(Date(), forKey: PreferenceKey.browserSessionRefreshedAt)
-    }
-
-    /// Without one the session works, but is never copied again from the browser as its cookies change.
-    private static func bookmark(_ profile: BrowserProfile) -> Data? {
-        do {
-            return try profile.directory.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
-        } catch { FailureLog.note("Remembering the browser profile", error); return nil }
-    }
 
     var connecting: Bool { signIn.isBusy }
 
@@ -221,9 +154,9 @@ final class PremiumSession {
         connected = true; revision &+= 1
     }
 
-    /// Saves a session where it's kept: YouTube's cookies alone (`BrowserCookies.session`), in the Keychain or the development file.
+    /// Saves a session where it's kept: YouTube's cookies alone (`CookieJar.session`), in the Keychain or the development file.
     private static func persist(_ jar: Data) throws {
-        let session = try BrowserCookies.session(in: jar)
+        let session = try CookieJar.session(in: jar)
         if cachedCookies == session { return }
         if usesLocalSession {
             let folder = localSessionURL.deletingLastPathComponent()
@@ -237,12 +170,12 @@ final class PremiumSession {
         cachedCookies = session
     }
 
-    /// Keeps the saved session as YouTube has just changed it: the jar a helper run left, or the same account's from the browser.
+    /// Keeps the saved session as YouTube has just changed it: the jar a helper run left.
     /// A jar without a session in it (caught mid-write, or emptied) changes nothing. One that can't be saved is told, since the old
     /// cookies stop working before long. False: it isn't saved.
     @discardableResult static func keep(renewed jar: Data) -> Bool {
         do { try persist(jar); return true }
-        catch is BrowserCookies.NotASession { return false }
+        catch is CookieJar.NotASession { return false }
         catch {
             FailureLog.note("Saving the renewed session", error)
             NotificationCenter.default.post(name: .sessionAttention, object: nil)
@@ -250,45 +183,13 @@ final class PremiumSession {
         }
     }
 
-    /// A user-selected read-only bookmark keeps the browser connection current as cookies rotate.
-    /// Off the main actor: the copy runs SQLite and can wait a second on one of Chrome's commits.
-    static func browserSnapshot() async throws -> BrowserCopy? {
-        let epoch = generation
-        guard let (snapshot, browser) = try await readRememberedProfile({ try BrowserCookieSnapshot.make(from: $0, browser: $1) }) else { return nil }
-        do { try check(epoch) } catch { try? FileManager.default.removeItem(at: snapshot); throw error }
-        return BrowserCopy(folder: snapshot, browser: browser)
-    }
-
-    /// Who refreshes the session from the browser: whoever signed in with it. The helper for one from before the app read any itself,
-    /// so an update doesn't bring a question from macOS out of nowhere.
-    static var reader: BrowserCookieReader.Way { preferences.bool(forKey: PreferenceKey.browserReadByApp) ? .app : .helper }
-
-    /// The remembered profile's cookies now, read by the app itself.
-    static func browserJar() async throws -> Data? { try await readRememberedProfile { try BrowserCookieReader.jar(from: $0, browser: $1) }?.0 }
-
-    private static func readRememberedProfile<Value: Sendable>(_ read: @escaping @Sendable (URL, BrowserKind) throws -> Value) async throws -> (Value, BrowserKind)? {
-        guard let bookmark = Self.preferences.data(forKey: PreferenceKey.browserProfileBookmark) else { return nil }
-        let browser = preferences.string(forKey: PreferenceKey.browserProfileKind).flatMap(BrowserKind.init(rawValue:)) ?? .chrome
-        return try await Task.detached(priority: .userInitiated) {
-            var stale = false
-            let profile = try URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &stale)
-            let scoped = profile.startAccessingSecurityScopedResource()
-            defer { if scoped { profile.stopAccessingSecurityScopedResource() } }
-            return (try read(profile, browser), browser)
-        }.value
-    }
-
     func disconnect() {
         // Signed out first, so nothing reacting to the invalidation can still read the session.
         Self.cachedCookies = nil
         Self.preferences.set(true, forKey: PreferenceKey.sessionDisconnected)
         Self.invalidate()
-        Self.preferences.removeObject(forKey: PreferenceKey.browserProfileBookmark)
-        Self.preferences.removeObject(forKey: PreferenceKey.browserProfileKind)
-        Self.preferences.removeObject(forKey: PreferenceKey.browserReadByApp)
         Self.preferences.removeObject(forKey: PreferenceKey.accountName)
         Self.preferences.removeObject(forKey: PreferenceKey.accountHandle)
-        Self.preferences.removeObject(forKey: PreferenceKey.browserSessionRefreshedAt)
         if FileManager.default.fileExists(atPath: Self.localSessionURL.path) {
             do { try FileManager.default.removeItem(at: Self.localSessionURL) }
             catch { self.error = "Could not remove the development session: \(error.localizedDescription)" }
@@ -301,10 +202,4 @@ final class PremiumSession {
         connected = false; revision &+= 1
         if status != errSecSuccess && status != errSecItemNotFound { error = "Could not remove the session from Keychain (\(status))." }
     }
-}
-
-/// A browser's private YouTube-only cookie copy, for the helper to read once.
-struct BrowserCopy {
-    let folder: URL
-    let browser: BrowserKind
 }

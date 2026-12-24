@@ -71,28 +71,6 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
-    /// Only the same account's copied cookies may replace the saved ones.
-    @Test func copiedCookiesAreComparedWithTheSavedAccount() async throws {
-        var names = ["made-up-cookie": "@one", "copied": "@two"]
-        let youTube = youTube()
-        youTube.answer = { [unowned youTube] _, _ in
-            let cookie = youTube.sent.last?.value(forHTTPHeaderField: "Cookie") ?? ""
-            guard let handle = names[String(cookie.dropFirst("SAPISID=".count))] else { throw Self.http(401) }
-            return ["activeAccountHeaderRenderer": ["accountName": ["simpleText": "Same name"], "channelHandle": ["simpleText": handle]]]
-        }
-        #expect(await YouTubeAccount.copiedAccount(cookies) == .same && youTube.sent.isEmpty, "the same sign-in needs no request")
-        #expect(await YouTubeAccount.copiedAccount(Self.cookies("copied")) == .other)
-        names["copied"] = "@one"
-        #expect(await YouTubeAccount.copiedAccount(Self.cookies("copied")) == .same)
-        names["made-up-cookie"] = nil
-        #expect(await YouTubeAccount.copiedAccount(Self.cookies("copied")) == .unknown, "nothing remembered to go by")
-        preferences.set("@two", forKey: "accountHandle")
-        #expect(await YouTubeAccount.copiedAccount(Self.cookies("copied")) == .other)
-        names["copied"] = nil
-        #expect(await YouTubeAccount.copiedAccount(Self.cookies("copied")) == .unknown)
-        leaveYouTube()
-    }
-
     @Test func signedOutReadsCarryNothingAndChangesAreRefused() async throws {
         let youTube = youTube { _, _ in ["responseContext": ["mainAppWebResponseContext": ["loggedOut": true]], "contents": ["twoColumnSearchResultsRenderer": JSON()]] }
         session.disconnect()

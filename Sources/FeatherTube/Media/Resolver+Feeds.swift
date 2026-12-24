@@ -16,11 +16,10 @@ extension Resolver: FeedResolving {
             FeedDiagnostics.record("fallback." + kind + "." + (ns.domain == NSURLErrorDomain || ns.domain == NSPOSIXErrorDomain ? "network" : "response"))
             // The helper would hit the same network.
             if FailureMessage.isUnreachable(domain: ns.domain, code: ns.code) { throw AppFailure(message: FailureMessage.unreachable) }
-            // It may still refresh the session from the browser; `accountListing` handles it not being able to.
             if let rejected = error as? SessionRejected {
                 directSessionRejected = true
-                // Without a browser profile to refresh from, it would only say the same thing ten seconds later.
-                if rejected.certain, PremiumSession.preferences.data(forKey: PreferenceKey.browserProfileBookmark) == nil { throw error }
+                // The helper would only say the same thing ten seconds later.
+                if rejected.certain { throw error }
             }
             return nil
         }
@@ -30,7 +29,7 @@ extension Resolver: FeedResolving {
     /// empty and still succeeds, or fails in its own words: neither should replace a feed or be what you're told.
     private func accountListing(_ arguments: [String]) async throws -> ChannelListing {
         do {
-            let found = try await listing(try await run(arguments, authenticated: true, forceBrowserRefresh: directSessionRejected))
+            let found = try await listing(try await run(arguments, authenticated: true))
             if directSessionRejected, found.entries?.isEmpty != false { throw SessionRejected() }
             return found
         } catch where directSessionRejected && !(error is CancellationError) { throw SessionRejected() }
@@ -175,7 +174,7 @@ extension Resolver: FeedResolving {
     }
 
     func refreshCredentials() async throws {
-        _ = try await run(["--flat-playlist", "--playlist-end", "1", "--print", "%(id)s", "--", "https://www.youtube.com/feed/channels"], authenticated: true, forceBrowserRefresh: true)
+        _ = try await run(["--flat-playlist", "--playlist-end", "1", "--print", "%(id)s", "--", "https://www.youtube.com/feed/channels"], authenticated: true)
     }
 }
 

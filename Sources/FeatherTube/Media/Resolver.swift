@@ -51,7 +51,7 @@ final class Resolver {
         cookiePersist?.cancel()
         let epoch = PremiumSession.generation
         pendingCookiePersist = {
-            guard epoch == PremiumSession.generation, !WarmResolver.shared.hasOldCookies, let jar = WarmResolver.shared.cookieURL,
+            guard epoch == PremiumSession.generation, let jar = WarmResolver.shared.cookieURL,
                   let data = try? Data(contentsOf: jar) else { return }
             PremiumSession.keep(renewed: data)
         }
@@ -66,8 +66,6 @@ final class Resolver {
         pendingCookiePersist = nil
         pending?()
     }
-    /// The saved session is newer than what's pending: that goes unwritten.
-    static func dropRotatedCookies() { cookiePersist?.cancel(); cookiePersist = nil; pendingCookiePersist = nil }
     /// When an authenticated helper run last succeeded (and so saved the session's rotated cookies back).
     private static let authenticatedRunKey = "authenticatedHelperRunAt"
     private static func noteAuthenticatedRun() { PremiumSession.preferences.set(Date(), forKey: authenticatedRunKey) }
@@ -75,10 +73,9 @@ final class Resolver {
     /// The upkeep task now: one from before an `invalidateSession` that ends late clears nothing of the next one's.
     private static var upkeepID: UUID?
     /// Signed in, starts come from this process (`PlayerSource`), whose answers carry no `Set-Cookie` (measured), so the helper,
-    /// the one thing that saved YouTube's rotated cookies back (`persistRotatedCookiesSoon`) and copies them again from the
-    /// browser profile the session came from, may not run for days. So at most every four hours, three minutes after the app
+    /// the one thing that saves YouTube's rotated cookies back (`persistRotatedCookiesSoon`), may not run for days. So at most every four hours, three minutes after the app
     /// becomes active, one light account read through it: the first entry of the channels list, the read `refreshCredentials`
-    /// makes, with the usual browser refresh when one is due. A read: nothing is written to the account.
+    /// makes. A read: nothing is written to the account.
     static func keepSessionFresh() {
         guard upkeep == nil, PremiumSession.read() != nil, executable != nil else { return }
         let last = PremiumSession.preferences.object(forKey: authenticatedRunKey) as? Date ?? .distantPast
@@ -159,7 +156,7 @@ final class Resolver {
         return candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }).map(URL.init(fileURLWithPath:))
     }
 
-    func run(_ arguments: [String], authenticated: Bool = false, browserCopy: BrowserCopy? = nil, forceBrowserRefresh: Bool = false, useSavedSession: Bool = false, playbackRequest: Bool = false, finishWhenCancelled: Bool = false) async throws -> Data {
+    func run(_ arguments: [String], authenticated: Bool = false, playbackRequest: Bool = false, finishWhenCancelled: Bool = false) async throws -> Data {
         try Task.checkCancellation()
         let epoch = PremiumSession.generation
         guard let executable = Self.executable else {
@@ -167,13 +164,11 @@ final class Resolver {
         }
         // Signed out, playback goes without an account: the warm helper seeded with an empty jar, or a one-shot helper
         // with no cookies. Nothing it hands back is saved as a session.
-        let signedOutPlayback = playbackRequest && browserCopy == nil && PremiumSession.read() == nil
+        let signedOutPlayback = playbackRequest && PremiumSession.read() == nil
         let authenticated = authenticated && !signedOutPlayback
         let traceRequests = playbackRequest && PremiumSession.devFlag("--trace-resolver-requests")
         // The saved session through the warm helper: same arguments and result, without a process launch per call.
-        let refreshDue = (PremiumSession.preferences.object(forKey: PreferenceKey.browserSessionRefreshedAt) as? Date).map { Date().timeIntervalSince($0) >= 90 } ?? true
-        if authenticated || signedOutPlayback, browserCopy == nil, !forceBrowserRefresh, !traceRequests, WarmResolver.available,
-           useSavedSession || playbackRequest || !refreshDue, signedOutPlayback || PremiumSession.read() != nil {
+        if authenticated || signedOutPlayback, !traceRequests, WarmResolver.available, signedOutPlayback || PremiumSession.read() != nil {
             let warmStart = ProcessInfo.processInfo.systemUptime
             do {
                 // One run is one turn at the YouTube pacer (it's several requests, one after another). The cookies are read when
@@ -193,9 +188,6 @@ final class Resolver {
                 try PremiumSession.check(epoch)
                 if authenticated, Self.sessionRejected(reply.err) {
                     WarmResolver.shared.stop()
-                    if !useSavedSession, PremiumSession.preferences.data(forKey: PreferenceKey.browserProfileBookmark) != nil {
-                        return try await run(arguments, authenticated: true, forceBrowserRefresh: true, playbackRequest: playbackRequest)
-                    }
                     throw AppFailure(message: FailureMessage.Kind.sessionRejected.message)
                 }
                 guard reply.status == 0 else {
@@ -225,36 +217,12 @@ final class Resolver {
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = (executable.deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:") + (environment["PATH"] ?? "")
         environment["FEATHERTUBE_TRACE_REQUESTS"] = traceRequests ? "1" : nil
-        // It copies the browser's cookies there again, and leaves the copy behind when it's stopped.
+        // Whatever it writes and leaves behind when it's stopped goes with the folder.
         environment["TMPDIR"] = directory.path
         child.environment = environment
         var authentication: [String] = []
         var cookieFile: URL?
-        let exportedCookies = directory.appendingPathComponent("browser-cookies.txt")
-        let refreshedAt = PremiumSession.preferences.object(forKey: PreferenceKey.browserSessionRefreshedAt) as? Date
-        let needsBrowserRefresh = refreshedAt.map { Date().timeIntervalSince($0) >= 90 } ?? true
-        let snapshotStart = ProcessInfo.processInfo.systemUptime
-        let wantsBrowser = !useSavedSession && authenticated && (forceBrowserRefresh || (!playbackRequest && needsBrowserRefresh) || PremiumSession.read() == nil)
-        if wantsBrowser, PremiumSession.reader == .app {
-            // Read here, so the helper runs with the saved session, now the browser's.
-            let jar = try? await PremiumSession.browserJar()
-            try Task.checkCancellation()
-            try PremiumSession.check(epoch)
-            if let jar { _ = try await Self.takeBrowserSession(jar, epoch) }
-        }
-        let freshProfile = wantsBrowser && PremiumSession.reader == .helper ? (try? await PremiumSession.browserSnapshot()) : nil
-        playbackTimings["browser_snapshot_seconds", default: 0] += ProcessInfo.processInfo.systemUptime - snapshotStart
-        defer { if let freshProfile { try? FileManager.default.removeItem(at: freshProfile.folder) } }
-        // The copy took a moment: the session may have changed, or this helper stopped being wanted.
-        try Task.checkCancellation()
-        try PremiumSession.check(epoch)
-        // A browser's private YouTube-only copy: the helper decrypts it (Chromium through the browser's Keychain item) and
-        // exports what it read as a cookie jar.
-        if let copy = browserCopy ?? freshProfile {
-            authentication = ["--cookies-from-browser", "\(copy.browser.helperBrowser):\(copy.folder.path)", "--cookies", exportedCookies.path]
-            environment["FEATHERTUBE_KEYRING"] = copy.browser.helperKeyring
-            child.environment = environment
-        } else if authenticated {
+        if authenticated {
             guard PremiumSession.read() != nil else {
                 throw PremiumSession.missing
             }
@@ -270,12 +238,11 @@ final class Resolver {
         child.standardOutput = output; child.standardError = errors
         process = child
         let operation = UUID()
-        if authenticated || browserCopy != nil { Self.active[operation] = child }
+        if authenticated { Self.active[operation] = child }
         defer { process = nil; Self.active[operation] = nil }
         FeedDiagnostics.record(authenticated ? "net.helper.authenticated" : "net.helper.public")
         playbackTimings["helper_attempts", default: 0] += 1
         // One run is one turn at the YouTube pacer; the minute's deadline starts once it's this run's turn.
-        // Signing in has five: someone is typing the Mac's password for the Keychain.
         var helperStart = ProcessInfo.processInfo.systemUptime
         let status: Int32 = try await RequestPacer.youTube.run {
         // The turn may come long after the run was queued (a pause, background work ahead): a sign-out, another account or
@@ -289,7 +256,7 @@ final class Resolver {
         let timeout = DispatchWorkItem { [weak child] in
             if let child { Self.terminate(child) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (browserCopy == nil ? 60 : 300), execute: timeout)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: timeout)
         defer { timeout.cancel() }
         return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
@@ -308,7 +275,6 @@ final class Resolver {
         try Task.checkCancellation()
         try PremiumSession.check(epoch)
         var detail = (try? String(contentsOf: errURL, encoding: .utf8)) ?? ""
-        if browserCopy != nil, BrowserKeyFailure.isSaid(in: detail) { throw BrowserKeyFailure(status: nil) }
         if traceRequests {
             detail = detail.split(separator: "\n", omittingEmptySubsequences: false).filter { line in
                 let fields = line.split(separator: " ")
@@ -333,34 +299,15 @@ final class Resolver {
             }.joined(separator: "\n")
         }
         if status != 0, RequestPacer.isThrottle(message: detail) { await RequestPacer.youTube.throttled() }
-        if authenticated && Self.sessionRejected(detail) {
-            // After a forced refresh the saved session is the one just rejected.
-            if freshProfile != nil, !forceBrowserRefresh, !useSavedSession, PremiumSession.read() != nil { return try await run(arguments, authenticated: true, useSavedSession: true) }
-            if freshProfile == nil, !forceBrowserRefresh, !useSavedSession, PremiumSession.preferences.data(forKey: PreferenceKey.browserProfileBookmark) != nil {
-                return try await run(arguments, authenticated: authenticated, browserCopy: browserCopy, forceBrowserRefresh: true, playbackRequest: playbackRequest)
-            }
-            throw AppFailure(message: FailureMessage.Kind.sessionRejected.message)
-        }
-        if status != 0, authenticated, freshProfile != nil, !useSavedSession, PremiumSession.read() != nil { return try await run(arguments, authenticated: true, useSavedSession: true) }
+        if authenticated && Self.sessionRejected(detail) { throw AppFailure(message: FailureMessage.Kind.sessionRejected.message) }
         guard status == 0 else {
             throw AppFailure(message: String(detail.suffix(1800)).isEmpty ? "YouTube didn’t answer. Try again." : String(detail.suffix(1800)),
                              causes: Self.causes(status: status, said: detail))
         }
         if authenticated { Self.noteAuthenticatedRun() }
-        if freshProfile != nil {
-            let account = try await Self.takeBrowserSession(try? Data(contentsOf: exportedCookies), epoch), saved = browserCopy == nil && PremiumSession.read() != nil
-            if account == .other, !saved { throw AppFailure(message: "The browser profile is signed in to another account. Use Sign In Again in Settings to switch.") }
-            // This run read as the other account, or perhaps did: its answer (their lists) isn't used. Asked again as the saved account.
-            if account != .same, saved {
-                return try await run(arguments, authenticated: true, useSavedSession: true, playbackRequest: playbackRequest)
-            }
-        }
-        else if let cookieFile {
-            // Keep cookies rotated by YouTube instead of discarding the helper's updated jar.
-            if let jar = try? Data(contentsOf: cookieFile) { PremiumSession.keep(renewed: jar) }
-        }
-        if browserCopy != nil { PremiumSession.preferences.set(Date(), forKey: PreferenceKey.browserSessionRefreshedAt) }
-        return try Data(contentsOf: browserCopy == nil ? outURL : exportedCookies)
+        // Keep cookies rotated by YouTube instead of discarding the helper's updated jar.
+        if let cookieFile, let jar = try? Data(contentsOf: cookieFile) { PremiumSession.keep(renewed: jar) }
+        return try Data(contentsOf: outURL)
     }
 
     /// How a run ended, for a report: its status, YouTube's, and which of these it said. The rest of its output may quote anything.
@@ -372,28 +319,7 @@ final class Resolver {
             + known.filter { said.contains("\($0)") }.map { .init(what: $0) }
     }
 
-    /// Cookies just read from the remembered browser profile. Only the same account's replace the saved session
-    /// (`YouTubeAccount.copiedAccount`); unsure, the saved one stays and the next refresh asks again.
-    private static func takeBrowserSession(_ copied: Data?, _ epoch: UUID) async throws -> YouTubeAccount.CopiedAccount {
-        let account: YouTubeAccount.CopiedAccount = if let copied { await YouTubeAccount.copiedAccount(copied) } else { .unknown }
-        try PremiumSession.check(epoch)
-        switch account {
-        case .same:
-            if let copied, PremiumSession.read() != nil, PremiumSession.keep(renewed: copied) {
-                dropRotatedCookies(); WarmResolver.shared.sessionReplaced()
-            }
-        case .other:
-            FeedDiagnostics.record("net.account.refresh_other_account")
-            NotificationCenter.default.post(name: .sessionAttention, object: nil, userInfo: [
-                "message": "The browser profile FeatherTube signs in with is now signed in to another account. Nothing was changed here; use Sign In Again in Settings to switch."])
-        case .unknown:
-            FeedDiagnostics.record("net.account.refresh_unchecked")
-        }
-        PremiumSession.preferences.set(Date(), forKey: PreferenceKey.browserSessionRefreshedAt)
-        return account
-    }
-
-    static let emptyCookieJar = BrowserCookies.jar([])
+    static let emptyCookieJar = CookieJar.file([])
 
     /// At a helper run's turn at the pacer: the session it was asked under is still the one (`PremiumSession.generation`), and
     /// it wasn't cancelled meanwhile (unless it's one that finishes for the cache anyway).

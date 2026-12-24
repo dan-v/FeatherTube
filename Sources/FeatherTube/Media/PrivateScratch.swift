@@ -4,7 +4,7 @@ import Foundation
 /// Private temporary folders that can hold session cookies. Each name carries the creating process's id, so a launch can
 /// remove what a crashed or force-quit run left behind without touching folders another running copy still uses.
 enum PrivateScratch {
-    private static let kinds = ["warm", "resolver", "session"]
+    private static let kinds = ["warm", "resolver", "session"]   // "session" was a browser’s cookies, copied: any left behind still go
 
     static func name(_ kind: String) -> String { "FeatherTube-\(kind)-\(getpid())-\(UUID().uuidString)" }
 

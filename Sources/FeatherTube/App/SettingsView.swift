@@ -215,12 +215,6 @@ private struct AccountSettings: View {
         NSApp.activate(ignoringOtherApps: true)
         MainWindow.window?.makeKeyAndOrderFront(nil)
     }
-    static func signInFromFolder(_ app: AppModel) {
-        guard let profile = app.session.chooseProfileFolder() else { return }
-        bringForward()
-        app.session.error = nil
-        app.session.signIn.pick(profile)
-    }
     @AppStorage(SearchSuggester.settingKey) private var searchSuggestions = true
     @Environment(AppModel.self) private var app
     @AppStorage(WatchReporter.settingKey) private var addsToHistory = true
@@ -238,13 +232,14 @@ private struct AccountSettings: View {
         let session = app.session, signedIn = !app.library.signedOut
         Form {
             Section {
-                // The account and its one action on one row, as System Settings lays out an account: who, from where, then the button.
+                // The account and what can be done with it on one row, as System Settings lays out an account.
                 LabeledContent {
                     if signedIn {
                         HStack(spacing: Space.s8) {
                             if let report = session.signIn.report {
                                 Button("Copy Details") { report.copy() }.help("Copies how the last sign-in went as text, without your account, passwords or cookies")
                             }
+                            Button("Sign In Again…") { Self.signInFromSettings(app) }.disabled(session.connecting)
                             Button("Sign Out") { app.playback.stop(); session.disconnect() }.disabled(session.connecting)
                         }
                     } else {
@@ -255,17 +250,6 @@ private struct AccountSettings: View {
                     VStack(alignment: .leading, spacing: Space.s2) {
                         Text(session.accountName ?? "YouTube")
                         Text(accountStatus(session)).font(TubeStyle.meta).foregroundStyle(.secondary)
-                    }
-                }
-                LabeledContent("Session") {
-                    HStack(spacing: Space.s8) {
-                        if signedIn {
-                            Button("Sign In Again…") { Self.signInFromSettings(app) }.disabled(session.connecting)
-                        }
-                        Button("Choose Folder…") { Self.signInFromFolder(app) }.disabled(session.connecting)
-                            .help("Sign in from a browser profile kept somewhere unusual")
-                        Button("Import File…", action: session.importSession).disabled(session.connecting)
-                            .help("Import a session file exported from another Mac")
                     }
                 }
                 if let error = session.error {
@@ -288,6 +272,9 @@ private struct AccountSettings: View {
                     } icon: { Image(systemName: "exclamationmark.triangle") }
                         .font(TubeStyle.meta).foregroundStyle(.secondary)
                 }
+            } footer: {
+                Text("Signing out removes your sign-in and your account’s lists from this Mac. To end it at Google too, find this Mac in [your devices](https://myaccount.google.com/device-activity).")
+                    .font(TubeStyle.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section {
                 // Signed out it reads as off, since nothing can be sent.
@@ -326,7 +313,7 @@ private struct AccountSettings: View {
         if app.library.pageNeedsAccount { return "Session expired: sign in again" }
         guard !app.library.signedOut else { return "Signed out" }
         if PremiumSession.unreadable != nil { return "The Keychain didn’t answer" }
-        return session.rememberedProfileLabel.map { "Signed in from \($0)" } ?? "Signed in"
+        return "Signed in"
     }
 }
 
