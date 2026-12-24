@@ -74,15 +74,14 @@ private final class FakeMedia: Sendable {
     }
 
     private func engine(ready: Set<PlayerChallenge.PlayerFile> = [.main, .tcl], renewed: PlayerScripts.Current? = nil, networkSince: Date = .distantPast) -> MediaEngine {
-        let log = log, suite = "FeatherTube-engine-tests"
-        UserDefaults().removePersistentDomain(forName: suite)
+        let log = log
         let challenges = Challenges(
             available: { true }, ready: { ready.contains($0) ? Self.script($0) : nil }, prepared: { Self.script($0) }, renewed: { _ in renewed }, load: { _ in },
             solve: { script, n, sig in
                 log.solvedWith.withLock { $0.append(script.file) }
                 return .init(solutions: .init(n: Dictionary(uniqueKeysWithValues: n.map { ($0, "solved") }), sig: [:]), seconds: 0)
             }, stuck: { false })
-        return MediaEngine(transport: media.transport, challenges: challenges, defaults: UserDefaults(suiteName: suite)!, networkSince: { networkSince }, accountHealth: { failure in log.failures.withLock { $0.append(failure) } })
+        return MediaEngine(transport: media.transport, challenges: challenges, defaults: FakePreferences(), networkSince: { networkSince }, accountHealth: { failure in log.failures.withLock { $0.append(failure) } })
     }
 
     private func ask(signedIn: Bool, waiting: Bool = false) -> MediaAsk {
