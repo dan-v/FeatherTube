@@ -6,6 +6,15 @@ import MediaPlayer
 import QuartzCore
 import TubeCore
 
+/// `--sample-account`: a signed-in library with nobody's account behind it, for looking at and timing made-up data.
+struct SampleAccount: LibraryAccount {
+    var signedIn: Bool? { true }
+    var key: String? { "sample" }
+    var fingerprint: String? { "sample" }
+    func setWatchLater(videoID: String, saved: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
+    func changeSubscription(channelID: String, subscribe: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
+}
+
 /// Debug and `scripts/yt dev` builds only; `scripts/yt check` proves none of it reaches the shipping binary. With `--dev-fifo=PATH`,
 /// drives this process's own windows from a FIFO, so visual checks need no Screen Recording or Accessibility grant and never take over
 /// the screen. One command per line; replies are appended to `PATH.out` (`scripts/yt dev c` does both). Window points have a top-left origin.
@@ -26,15 +35,6 @@ import TubeCore
 ///           audio on|off   captions [select ID|off]   quality [HEIGHT]   seekable   floating open|close|return|hover|corner|tuck|untuck|dodge
 ///           hover ID   hoverend ID   previewstate   motionids [N]   lookahead ID   playhover ID  (scripts/bench-motion.py)
 /// Timing:   frames SECONDS [LABEL]   scrollbench SECONDS SPEED   redraws [reset]   cards  (that the page being timed is a drawn feed)
-/// `--sample-account`: a signed-in library with nobody's account behind it, for looking at and timing made-up data.
-struct SampleAccount: LibraryAccount {
-    var signedIn: Bool? { true }
-    var key: String? { "sample" }
-    var fingerprint: String? { "sample" }
-    func setWatchLater(videoID: String, saved: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
-    func changeSubscription(channelID: String, subscribe: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
-}
-
 @MainActor
 enum DevHarness {
     static var dispatchedInput: NSEvent?

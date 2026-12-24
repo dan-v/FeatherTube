@@ -31,7 +31,7 @@ enum TubeStyle {
     static let duration = metaEmphasis.monospacedDigit()
     /// Buttons and readouts that change while you look at them (times, counts).
     static let control = TextStyle.control.font
-    /// Duration badges, stack counts.
+    /// Keys, and the duration on a small picture.
     static let badge = TextStyle.badge.font
     /// `.primary` at `alpha`, or at `increased` under Increase Contrast. For the faint fills and edges a view draws itself;
     /// the system's own styles (.secondary, .tertiary) already follow it.

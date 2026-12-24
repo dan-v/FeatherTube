@@ -49,11 +49,12 @@ System text styles only, so weights and widths match the rest of the Mac. No let
 | `cardMeta` | Callout | The line under a card's title |
 | `control` | Callout, semibold | Labels on the player |
 | `meta` | Subheadline | Dates, counts |
-| `badge` | Footnote, semibold | Durations on pictures |
+| `metaEmphasis` | Subheadline, semibold | Durations and counts on pictures, small headings |
+| `badge` | Footnote, semibold | Durations on small pictures, keys |
 
 ### Space, corners and depth
 
-- Spacing is 2, 4, 6, 8, 12, 16, 24, 32 or 48. A page's gutter is 24.
+- Spacing is 2, 4, 6, 8, 12, 16, 24, 32 or 48. A page's gutter is 24. Cards have two of their own: 20 between columns, and 10 from the picture to its title.
 - Corners are 4 for chips, 6 for controls, 10 for cards, 14 for panels and the stage, all continuous.
 - Depth has three levels: lift (a hovered item), float (over the page) and modal. Each is one shadow and a hairline edge.
 - Glass and material are for floating controls. Content never sits on them.
