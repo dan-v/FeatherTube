@@ -899,6 +899,9 @@ final class PlayerModel {
             if opened.channelTitle.isEmpty { opened.channelTitle = stream.channel ?? stream.uploader ?? (stream.lean ? "" : "YouTube") }
             return opened
         }
+        // A live stream that's over comes back as its recording. That has its own times, and nothing says when the broadcast began: it
+        // starts from the beginning, where the end of the stream would have counted as watched.
+        let continuing = switching && live == isLiveStream
         if isLiveStream != live { isLiveStream = live }
         if !switching {
             pipeline.openingStart = nil; pipeline.keptSelection = nil
@@ -916,7 +919,7 @@ final class PlayerModel {
                                 record: library?.state.record(for: video.id), duration: stream.duration ?? video.duration)
         } : nil
         let saved = resume?.seconds
-        let carried = switching ? place : nil, moment = switching ? liveMoment : nil
+        let carried = continuing ? place : nil, moment = continuing ? liveMoment : nil
         if !switching {
             change { $0.accept(requestedAt: selection.revision) }
             captions.setTracks(stream.captionTracks, spokenLanguage: stream.spokenLanguage)
@@ -934,7 +937,7 @@ final class PlayerModel {
         loudnessGain = Loudness.gain(stream.loudness(listening: incoming.listening))
         install(prepared.item, resources: prepared.resources, resumeAt: carried.flatMap { $0.isFinite ? $0 : nil } ?? selection.linkStart ?? saved,
                 exact: switching || selection.linkStart != nil,
-                continuingSession: switching, liveMoment: moment)
+                continuingSession: continuing, liveMoment: moment)
         details.opened(id, stream, info: WatchInfo(stream, listedAt: video?.timestamp), sameVideo: switching)
         if sponsorBlockEnabled, let id { sponsors.start(videoID: id, duration: stream.duration) }
         if !switching { resumeNotice.show(saved.map { Resumed(position: $0, fromAccount: resume?.fromAccount == true) }) }

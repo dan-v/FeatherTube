@@ -24,7 +24,9 @@ import TubeCore
             guard sent.indices.contains(index) else { return nil }
             return URLComponents(url: sent[index], resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
         }
-        func open(_ id: String?, continuing: Bool = false, at position: Double = 0) { reporter.itemChanging(to: id, duration: 180, continuing: continuing, position: position) }
+        func open(_ id: String?, duration: Double? = 180, continuing: Bool = false, at position: Double = 0) {
+            reporter.itemChanging(to: id, duration: duration, continuing: continuing, position: position)
+        }
         func play(from position: Double) { reporter.sync(playing: true, wanted: true, position: position) }
         func pause(at position: Double) { reporter.sync(playing: false, wanted: false, position: position) }
         func leave(at position: Double) { reporter.released(position: position) }
@@ -97,6 +99,16 @@ import TubeCore
         await reports.reporter.settled()
         #expect(reports.kinds == ["playback", "watchtime", "playback", "watchtime"])
         #expect(reports.value(1, "et") == "30.000" && reports.value(0, "cpn") != reports.value(2, "cpn"))
+    }
+
+    @Test func aLiveStreamAndItsRecordingAreTwoWatches() async {
+        let reports = Reports()
+        reports.open(video, duration: nil); reports.play(from: 3000)
+        reports.open(video, at: 3020); reports.play(from: 0)
+        reports.leave(at: 10)
+        await reports.reporter.settled()
+        #expect(reports.kinds == ["playback", "watchtime", "playback", "watchtime"] && reports.value(0, "cpn") != reports.value(2, "cpn"))
+        #expect(reports.value(1, "et") == "3020.000" && reports.value(3, "st") == "0.000" && reports.value(3, "et") == "10.000")
     }
 
     @Test func aFileOfThisMacsIsNotReported() async {

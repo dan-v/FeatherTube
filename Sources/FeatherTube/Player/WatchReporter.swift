@@ -64,10 +64,11 @@ final class WatchReporter {
         if !playing && !wanted { report(leaving: false) }
     }
 
-    /// A new item is about to go in. A quality switch or a recovery goes on being the same watch, and so does Try Again on a video that never ended.
+    /// A new item is about to go in. A quality switch or a recovery goes on being the same watch, and so does Try Again on a video that
+    /// never ended. A live stream (no duration) and its recording are two: neither's times mean anything in the other.
     func itemChanging(to videoID: String?, duration: Double? = nil, continuing: Bool, position: @autoclosure () -> Double) {
         sync(playing: false, wanted: true, position: position())
-        if continuing || (videoID != nil && watch?.videoID == videoID && watch?.finished == false) { return }
+        if continuing || (videoID != nil && watch?.videoID == videoID && watch?.finished == false && (watch?.duration == nil) == (duration == nil)) { return }
         report(leaving: true)
         watch = videoID.map { Watch(videoID: $0, session: session(), duration: duration, began: now()) }
     }
