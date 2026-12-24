@@ -36,6 +36,8 @@ final class Answer<Value: Sendable> {
     var isWaiting: Bool { !waiting.isEmpty }
     /// Answers the oldest question.
     func give(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(returning: value) }
+    /// The newest question first: answers needn't come in the order they were asked for.
+    func giveNewest(_ value: Value) { waiting.popLast()?.resume(returning: value) }
     func fail(_ error: any Error = Refused(), sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(throwing: error) }
     /// For an answer that's to change nothing: returns once whoever asked has had it and gone on.
     func giveLate(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) async { await answerLate(.success(value), sourceLocation) }
