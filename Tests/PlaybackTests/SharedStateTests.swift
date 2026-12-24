@@ -13,7 +13,7 @@ private struct Canned: MediaSource {
     func answer(_ ask: MediaAsk, _ engine: MediaEngine) async throws -> MediaAnswer {
         guard let reply = ask.videoID.flatMap({ replies[$0] }) else { throw SourceFailure(.video("test")) }
         var stream = try Resolver.decodeStream(reply)
-        stream.lean = true; stream.answeredInProcess = true; stream.withoutAccount = !asksAccount
+        stream.lean = true; stream.answeredInProcess = true; stream.withoutAccount = !asksAccount; stream.source = name
         return MediaAnswer(reply: reply, stream: stream)
     }
 }
@@ -411,7 +411,74 @@ private struct Refusing: MediaSource {
         await finish(model)
     }
 
+    /// It answers, and its files are refused from the first byte: a token YouTube now wants, or a challenge solved wrongly.
+    @Test func aSourceWhoseFilesAreRefusedIsPassedOver() async {
+        let refusing = indexes(), serving = indexes(), videos = [31, 32].map { FeedVideo.sample($0) }
+        refusing.set { $0.refusing = true }
+        func source(_ name: String, _ server: DistantServer) -> Canned {
+            Canned(name: name, asksAccount: name == "account", replies: Dictionary(uniqueKeysWithValues: videos.map { ($0.id, server.reply()) }))
+        }
+        Resolver.standIns = [source("account", refusing), source("second", refusing), source("third", serving)]
+        let model = PlayerModel.quiet()
+        for (n, video) in videos.enumerated() {
+            model.openVideo(video)
+            await until({ !model.loading && model.player.currentItem != nil && model.currentVideo?.id == video.id }, "it's in")
+            #expect(model.installed?.stream.source == "third" && model.error == nil && helper.runs == 0)
+            // The next click doesn't find out again.
+            #expect((model.startup.details["refused_source"] != nil) == (n == 0))
+            #expect(MediaEngine.shared.offReason("account") == "forbidden" && MediaEngine.shared.offReason("second") == "forbidden")
+        }
+        await finish(model)
+    }
+
+    /// An address from a while ago may be signed for one the Mac no longer has: its source is asked again before anyone is blamed.
+    @Test func anOldAddressRefusedBlamesNobody() async throws {
+        let server = indexes()
+        server.set { $0.refusing = true; $0.allowed = "fresh" }
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [FeedVideo.sample(33).id: server.reply(.init(mark: "fresh=1"))])]
+        let model = PlayerModel.quiet(), video = FeedVideo.sample(33)
+        var old = server.stream()
+        old.source = "account"; old.answeredAt = ago(120)
+        MediaEngine.shared.streams.keep(old, for: Resolver.playbackCacheKey(video.url, height: model.maxHeight, av1: model.allowsAV1(video.url)), until: Date() + 600)
+        model.openVideo(video)
+        await until({ !model.loading && model.player.currentItem != nil })
+        #expect(model.startup.details["reuse_failed"] as? Bool == true && model.installed?.stream.source == "account" && model.error == nil)
+        #expect(!NativePremium.refusedAtStart(try #require(model.installed?.stream), now: Date() + 120) && MediaEngine.shared.offReason("account") == nil)
+        await finish(model)
+    }
+
+    @Test func aSizeRefusedWhileAnotherPlaysBlamesNobody() async {
+        let server = indexes(), video = FeedVideo.sample(34)
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [video.id: server.reply()])]
+        let model = PlayerModel.quiet()
+        model.openVideo(video)
+        await until({ !model.loading && model.player.currentItem != nil })
+        let playing = model.player.currentItem
+        IndexStore.shared.clear()
+        for size in ["low.mp4", "high.mp4"] { server.every(size, .status(403)) }   // the one picked, now and once it's resolved again
+        model.setQuality(180)
+        await until({ !model.loading })
+        #expect(model.player.currentItem === playing && model.qualityOverride == nil && model.error != nil)
+        #expect(MediaEngine.shared.offReason("account") == nil)
+        await finish(model)
+    }
+
     // MARK: Look-ahead
+
+    /// Found out ahead, a refusal costs the click nothing, for this video or the others its source gave.
+    @Test func whatLookAheadIsRefusedTheClickDoesntAskFor() async throws {
+        let refusing = indexes(), serving = indexes(), ids = [1, 2].map { FeedVideo.sample($0).id }
+        refusing.set { $0.refusing = true }
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [ids[0]: refusing.reply(), ids[1]: refusing.reply()]),
+                             Canned(name: "second", asksAccount: false, replies: [ids[0]: serving.reply()])]
+        _ = try await Resolver().resolvePlayback(url(2), height: 720, av1: false)
+        #expect(Resolver.cachedPlayback(key(2)) != nil)
+        PlaybackPrefetch.start(url(1), height: 720, av1: false, fromPointer: true)
+        await until({ PlaybackPrefetch.state(key(1)) == nil })
+        #expect(Resolver.cachedPlayback(key(1)) == nil && Resolver.cachedPlayback(key(2)) == nil)
+        #expect(try await Resolver().playback(url(1), height: 720, av1: false).source == "second")
+        await finish()
+    }
 
     /// Background work joining look-ahead's resolve leaves it in the background; a click doesn't, and makes it a click's.
     @Test func onlyAClickPromotesLookAhead() async {

@@ -210,7 +210,7 @@ private final class FakeMedia: Sendable {
         #expect(media.asked == ["VISIONOS", "media", "VISIONOS", "media"], "asked again as someone new")
         #expect(try await resolve(ask(signedIn: false), engine).stream.source == "native" && media.asked.count == 5, "proven: not read again")
         // Refused in playback later: the next start asks as someone new, and a backup plays when that's no better.
-        engine.refusedPartway("native", fromAccount: false, answered: Date())
+        engine.refused("native", fromAccount: false, answered: Date())
         media.refusals.withLock { $0 = 2 }
         #expect(try await resolve(ask(signedIn: false), engine).stream.source == "tv_downgraded")
     }
@@ -225,9 +225,9 @@ private final class FakeMedia: Sendable {
     /// Addresses are signed for the network they were asked on, so another one's refusal isn't the client's.
     @Test func aRefusalOnAnotherNetworkBlamesNobody() {
         let changed = Date(), engine = engine(networkSince: changed)
-        engine.refusedPartway("native_premium", fromAccount: false, answered: changed - 60)
+        engine.refused("native_premium", fromAccount: false, answered: changed - 60)
         #expect(engine.offReason("native_premium") == nil)
-        engine.refusedPartway("native_premium", fromAccount: false, answered: changed + 1)
+        engine.refused("native_premium", fromAccount: false, answered: changed + 1)
         #expect(engine.offReason("native_premium") == "forbidden")
     }
 

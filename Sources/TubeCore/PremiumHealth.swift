@@ -50,7 +50,7 @@ public struct PremiumHealth: Codable, Equatable, Sendable {
         switch reason {
         case "sabr": "YouTube now answers this account with a streaming format the app can’t play"
         case "drm": "YouTube now answers this account only with encrypted video"
-        case "forbidden": "YouTube refused the account’s video addresses partway through"
+        case "forbidden": "YouTube refused the account’s video addresses"
         case "logged_out": "YouTube answered as if the account were signed out"
         case "solve": "YouTube changed its player and the app can’t read it yet"
         default: "YouTube’s answer to the account couldn’t be used"

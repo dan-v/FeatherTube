@@ -85,6 +85,14 @@ import Testing
         #expect(health.offReason(now: after(2), networkSince: after(-5)) == "errors" && health.offReason(now: after(2), networkSince: after(1)) == nil)
         health.failed(SourceFailure(.broken("error")), now: after(2), networkSince: after(1))
         #expect(health.offReason(now: after(2), networkSince: after(1)) == nil, "counted afresh")
+        // Nor are files refused: their addresses are signed for a network. That it's encrypted now is so on any.
+        var refused = SourceHealth(), encrypted = SourceHealth()
+        refused.failed(SourceFailure(.forbidden), now: start)
+        for _ in 0..<2 { encrypted.failed(SourceFailure(.drm), now: start) }
+        #expect(refused.offReason(now: after(2)) == "forbidden" && refused.offReason(now: after(2), networkSince: after(1)) == nil)
+        #expect(encrypted.offReason(now: after(2), networkSince: after(1)) == "drm")
+        refused.failed(SourceFailure(.forbidden), now: after(3), networkSince: after(1))
+        #expect(refused.offReason(now: after(32), networkSince: after(1)) == "forbidden", "refused on this one too")
     }
 
     @Test func whatTurnsItOffAndForHowLong() {

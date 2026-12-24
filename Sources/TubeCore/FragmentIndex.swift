@@ -14,7 +14,11 @@ public struct FragmentIndex: Codable, Equatable, Sendable {
         case incomplete(requiredBytes: Int)
         case unsupported
         case malformed
-        public var errorDescription: String? { "YouTube sent this video in a form the app can’t read. Try again in a moment." }
+        /// A 403: the address has run out, or its file isn't for whoever asks.
+        case refused
+        public var errorDescription: String? {
+            self == .refused ? "YouTube refused to send this video. Try again in a moment." : "YouTube sent this video in a form the app can’t read. Try again in a moment."
+        }
     }
 
     public static let maximumPrefixBytes = 1_048_576

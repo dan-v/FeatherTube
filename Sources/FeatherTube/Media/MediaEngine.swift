@@ -156,14 +156,17 @@ actor MediaEngine {
         health.withLock { $0[source, default: .init()].failed(failure, now: Date(), networkSince: networkSince()) }
     }
 
-    /// A 403 partway through one of a source's files, at the end-of-file read or in playback.
-    /// `answered`: when it gave the address. One from before the network changed is refused whoever gave it.
-    nonisolated func refusedPartway(_ source: String, fromAccount: Bool, answered: Date) {
-        guard answered >= networkSince() else { return }
-        if source == CookielessSource().name { return forgetVisitor() }   // the visitor ID's, not the client's
+    /// A 403 on one of a source's files: as a start reads it, at the end-of-file read, or in playback. It's left alone, and what it
+    /// gave for other videos goes too. False if that isn't its doing: an address from before the network changed is refused whoever
+    /// gave it (`answered`: when it did).
+    @discardableResult nonisolated func refused(_ source: String, fromAccount: Bool, answered: Date) -> Bool {
+        guard answered >= networkSince() else { return false }
+        streams.forget(from: source)
+        if source == CookielessSource().name { forgetVisitor(); return true }   // the visitor ID's, not the client's
         let first = offReason(source) == nil
         count(SourceFailure(.forbidden), against: source)
         if first, fromAccount { Task { @MainActor in NativePremium.revokeHealth("forbidden") } }
+        return true
     }
 
     /// Whether a signed-in start would be asked for from here, with no helper.
@@ -360,7 +363,7 @@ actor MediaEngine {
         case 206?, 200?: defaults.set(["version": version, "date": Date()], forKey: Self.probeKey)
         case 403?:
             NativePremium.note("net.\(source.name).probe_forbidden")
-            refusedPartway(source.name, fromAccount: source.asksAccount, answered: stream.answeredAt)
+            refused(source.name, fromAccount: source.asksAccount, answered: stream.answeredAt)
         default: break   // no answer says nothing about the URLs
         }
     }
@@ -424,6 +427,7 @@ final class StreamCache: Sendable {
         Entry(stream: stream, until: until, viewer: stream.requested_formats?.first.flatMap { MediaAddress.viewer($0.url) }, network: networkSince())
     }
     func forget(_ key: String) { kept.withLock { $0[key] = nil } }
+    func forget(from source: String) { kept.withLock { kept in kept = kept.filter { $0.value.stream.source != source } } }
     func clear() { kept.withLock { $0.removeAll() } }
 }
 

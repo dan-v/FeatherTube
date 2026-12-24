@@ -159,11 +159,17 @@ enum IndexedMedia {
     }
 
     @MainActor static func warm(_ stream: Stream) async {
-        await withTaskGroup(of: Void.self) { group in
+        let refused = await withTaskGroup(of: Bool.self) { group in
             for url in startURLs(stream) ?? [] where permitted(url) {
-                group.addTask { _ = try? await indexes.index(for: url, within: readLimit, duration: stream.duration) }
+                group.addTask {
+                    do { _ = try await indexes.index(for: url, within: readLimit, duration: stream.duration); return false } catch { return error as? FragmentIndex.Failure == .refused }
+                }
             }
+            var refused = false
+            for await answer in group where answer { refused = true }
+            return refused
         }
+        if refused { _ = NativePremium.refusedAtStart(stream) }   // the click asks someone else
     }
 
     /// What reading this stream's indexes took, for the start log: by picture height or "audio", the requests each one took.

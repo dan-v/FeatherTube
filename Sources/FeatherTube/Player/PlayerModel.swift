@@ -782,22 +782,28 @@ final class PlayerModel {
         pendingTitle = stream.title(orOpenedAs: pendingTitle)
     }
 
-    /// Prepares the stream's item, resolving once more when a reused stream can't be prepared. Nil when a newer open took over.
+    /// Prepares the stream's item, resolving once more when a reused stream can't be prepared, and when a source's files are refused
+    /// (`refusals` so far): the next source answers then. Nil when a newer open took over.
     private func prepareItem(_ stream: inout Stream, source: Resolver.PlaybackSource,
-                             _ request: OpenRequest, _ progress: inout OpenProgress) async throws -> PreparedMedia? {
+                             _ request: OpenRequest, _ progress: inout OpenProgress, refusals: Int = 0) async throws -> PreparedMedia? {
         let url = request.url, height = request.height, av1 = request.av1, resolver = request.resolver
         // Slow servers are given up on early while there's another try to come. The last one, or the only one, as over a picture that
         // plays on, waits as long as a read may take.
         let patience = recovery.canClaim(url.absoluteString) && failureFacts(request).waitsForNetwork ? IndexedMedia.startLimit : IndexedMedia.readLimit
         do { return try await prepareMedia(stream, patience: patience) }
-        catch where source.reusesStream
-            && !(error is CancellationError) && !FailureMessage.isConnectionFailure(error) {
-            // Cached and joined streams may have expired or be bound to a previous network.
+        catch where !(error is CancellationError) && !FailureMessage.isConnectionFailure(error) {
+            // One size refused while another plays isn't its source's doing.
+            let refused = refusals < 2 && error as? FragmentIndex.Failure == .refused && (!request.switching || request.trigger.isRecovery)
+                && NativePremium.refusedAtStart(stream)
+            guard refused || source.reusesStream else { throw error }
             try Task.checkCancellation()
             guard pipeline.isCurrent(request.ticket) else { return nil }
             Resolver.evictPlayback(url, height: height, av1: av1)
-            startup.details["reuse_failed"] = true
-            recovery.noteRecovery(url.absoluteString)
+            if refused { startup.details["refused_source"] = stream.source } else {
+                // Cached and joined streams may have expired or be bound to a previous network.
+                startup.details["reuse_failed"] = true
+                recovery.noteRecovery(url.absoluteString)
+            }
             startup.record("reuse_retry_started")
             stream = try await resolver.playback(url, height: height, av1: av1)
             try Task.checkCancellation()
@@ -806,7 +812,7 @@ final class PlayerModel {
             startup.record("reuse_retry_resolved")
             if let audioOverride, let selected = stream.selecting(height: height, av1: av1, audioID: audioOverride) { stream = selected }
             progress.codec = stream.vcodec ?? ""
-            return try await prepareMedia(stream, patience: IndexedMedia.readLimit)
+            return try await prepareItem(&stream, source: .resolved, request, &progress, refusals: refused ? refusals + 1 : refusals)
         }
     }
 

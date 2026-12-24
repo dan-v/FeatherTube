@@ -24,7 +24,7 @@ The first time, copy `dist/FeatherTube.app` to `/Applications` yourself. `script
 
 **Browsing.** `Library` asks YouTube for lists and keeps one `Page` per route: its videos, its request, its next page and any answer waiting for you to scroll back to the top. `SearchSession`, `ChannelPages`, `WatchLater` and `Subscriptions` beside it each look after one thing. The feed is one AppKit view, `GridView`, of recycled layers. Every place on it is arithmetic (`GridLayout`), and words and pictures are prepared off the main thread. The rest of the window is SwiftUI.
 
-**Finding the streams.** `MediaEngine` asks an ordered list of sources and plays the first answer. YouTube's TV client comes first because it has Premium's formats, then two other clients that take the account, then clients that don't. Some addresses need a challenge solved, which yt-dlp's solver does inside JavaScriptCore. The bundled yt-dlp helper is the last resort.
+**Finding the streams.** `MediaEngine` asks an ordered list of sources and plays the first answer. One whose files YouTube refuses, or that keeps failing, is left alone for a while. YouTube's TV client comes first because it has Premium's formats, then two other clients that take the account, then clients that don't. Some addresses need a challenge solved, which yt-dlp's solver does inside JavaScriptCore. The bundled yt-dlp helper is the last resort.
 
 **Playing them.** The app reads each file's segment index, from a second server if the first is slow, and writes an HLS playlist from it, served to AVPlayer from this Mac. AVPlayer fetches the media from YouTube itself and moves between qualities. A card you rest on is resolved ahead, and its preview carries on into the player when you click.
 

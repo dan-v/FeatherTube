@@ -181,9 +181,9 @@ private final class PrefixReader: NSObject, URLSessionDataDelegate, @unchecked S
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        // Busy, not refused: asked once more. A 403, say, is the same for every request on this address.
-        if let status = (response as? HTTPURLResponse)?.statusCode, status == 429 || (500..<600).contains(status) {
-            fail(dataTask, URLError(.badServerResponse)); completionHandler(.cancel); return
+        // Busy, not refused: asked once more. A 403 is the same for every request on this address.
+        if let status = (response as? HTTPURLResponse)?.statusCode, status == 429 || status == 403 || (500..<600).contains(status) {
+            fail(dataTask, status == 403 ? FragmentIndex.Failure.refused : URLError(.badServerResponse)); completionHandler(.cancel); return
         }
         guard let transfer = lock.withLock({ transfers[ObjectIdentifier(dataTask)] }),
               let http = response as? HTTPURLResponse, http.statusCode == 206,

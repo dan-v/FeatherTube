@@ -87,7 +87,7 @@ import TubeCore
     @Test func aRefusalIsFinal() async throws {
         let server = try await serve(), other = try await serve()
         server.every("high", .status(403))
-        await #expect(throws: FragmentIndex.Failure.self) { try await MediaIndexLoader.load([server.url("high"), other.url("high")], deadline: Date() + 5) }
+        await #expect(throws: FragmentIndex.Failure.refused) { try await MediaIndexLoader.load([server.url("high"), other.url("high")], deadline: Date() + 5) }
         #expect(other.count("high") == 0)
     }
 

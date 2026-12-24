@@ -59,13 +59,17 @@ public struct SourceHealth: Sendable {
     private var errors = 0, erroredAt = Date.distantPast
     /// SABR-only or encrypted answers in a row.
     private var unplayable = 0
-    private var off: (reason: String, until: Date)?
+    private var off: (failure: SourceFailure, since: Date, until: Date)?
     public init() {}
 
-    /// Why it isn't asked now; nil when it is. Errors from before the network last changed (`networkSince`) were as likely its own.
+    /// Why it isn't asked now; nil when it is. Errors and refused files from before the network last changed (`networkSince`) were as
+    /// likely its own.
     public func offReason(now: Date, networkSince: Date = .distantPast) -> String? {
-        if let off, now < off.until { return off.reason }
-        return errors >= 3 && errorsCount(now, networkSince) ? "errors" : nil
+        turnedOff(now, networkSince) ?? (errors >= 3 && errorsCount(now, networkSince) ? "errors" : nil)
+    }
+    private func turnedOff(_ now: Date, _ networkSince: Date) -> String? {
+        guard let off, now < off.until, off.failure.reason != .forbidden || off.since >= networkSince else { return nil }
+        return off.failure.label
     }
     private func errorsCount(_ now: Date, _ networkSince: Date) -> Bool { now.timeIntervalSince(erroredAt) <= 10 * 60 && erroredAt >= networkSince }
 
@@ -81,16 +85,16 @@ public struct SourceHealth: Sendable {
         case .timedOut, .broken:
             if !errorsCount(now, networkSince) { errors = 0 }
             errors += 1; erroredAt = now
-        case .signedOut: turnOff(failure.label, for: 10 * 60, now: now)
+        case .signedOut: turnOff(failure, for: 10 * 60, now, networkSince)
         case .sabr, .drm:
             unplayable += 1
-            if unplayable >= 2 { unplayable = 0; turnOff(failure.label, for: 30 * 60, now: now) }
-        case .forbidden: turnOff(failure.label, for: 30 * 60, now: now)
+            if unplayable >= 2 { unplayable = 0; turnOff(failure, for: 30 * 60, now, networkSince) }
+        case .forbidden: turnOff(failure, for: 30 * 60, now, networkSince)
         }
     }
 
-    private mutating func turnOff(_ reason: String, for seconds: TimeInterval, now: Date) {
-        if let off, now < off.until { return }
-        off = (reason, now.addingTimeInterval(seconds))
+    private mutating func turnOff(_ failure: SourceFailure, for seconds: TimeInterval, _ now: Date, _ networkSince: Date) {
+        guard turnedOff(now, networkSince) == nil else { return }
+        off = (failure, now, now.addingTimeInterval(seconds))
     }
 }
