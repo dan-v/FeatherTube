@@ -19,7 +19,7 @@ struct CardWords: Hashable, Sendable {
 /// Fonts, colours and the queue glyph, resolved once for an appearance on the main thread, so words can be drawn on any other.
 struct CardInk: @unchecked Sendable {   // CTFont, CGColor and CGImage are immutable
     let title: CTFont, meta: CTFont, state: CTFont
-    let primary: CGColor, secondary: CGColor, tertiary: CGColor
+    let primary: CGColor, secondary: CGColor, tertiary: CGColor, live: CGColor
     let queueGlyph: CGImage?
     let scale: CGFloat
     /// Tells one appearance's bitmaps from another's in the cache.
@@ -35,13 +35,13 @@ struct CardInk: @unchecked Sendable {   // CTFont, CGColor and CGImage are immut
             let contrast = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]).map {
                 $0 == .accessibilityHighContrastAqua || $0 == .accessibilityHighContrastDarkAqua
             } ?? false
-            colors = [NSColor.labelColor, .secondaryLabelColor, contrast ? .secondaryLabelColor : .tertiaryLabelColor].map(\.cgColor)
+            colors = [NSColor.labelColor, .secondaryLabelColor, contrast ? .secondaryLabelColor : .tertiaryLabelColor, NSColor(TubeStyle.liveWord)].map(\.cgColor)
             let symbol = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold).applying(.init(hierarchicalColor: .secondaryLabelColor)))
             var size = NSRect(origin: .zero, size: symbol?.size ?? .zero)
             glyph = symbol?.cgImage(forProposedRect: &size, context: nil, hints: [.ctm: AffineTransform(scale: scale)])
         }
-        (primary, secondary, tertiary) = (colors[0], colors[1], colors[2])
+        (primary, secondary, tertiary, live) = (colors[0], colors[1], colors[2], colors[3])
         queueGlyph = glyph; self.scale = scale
         var hasher = Hasher()
         hasher.combine(appearance.name.rawValue); hasher.combine(scale)

@@ -2,9 +2,12 @@ import QuartzCore
 import SwiftUI
 
 enum TubeStyle {
-    /// YouTube red, for what YouTube uses it for: how far you've watched, the playhead, LIVE. Controls, selection, focus
-    /// and links take the system accent, as in any Mac app.
-    static let accent = Color(red: 0.94, green: 0.27, blue: 0.22)
+    // One red, the icon's. As the accent it's in Resources/Assets.xcassets, where the system finds it for buttons, switches, selection
+    // and focus; someone who chose an accent of their own in System Settings has that instead. What's here is red for everyone.
+    /// How far you've watched, and the playhead. They're drawn over pictures, so the same in both appearances.
+    static let progress = Color(nsColor: rgb(0xF5222D))
+    /// LIVE: a chip deep enough for its white word, and the word alone in a list.
+    static let live = Color(nsColor: rgb(0xE3202B)), liveWord = adaptive(dark: 0xFF3338, light: 0xE3202B)
     /// The page's outer margin (`Space.gutter`). Spacing elsewhere keeps to the 4 pt grid in `Space`.
     static let gutter: CGFloat = Space.gutter
     // Neutral greys, as the system's own: the blue cast these had fought the sidebar's material and the pictures.
@@ -55,10 +58,10 @@ enum TubeStyle {
         return name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
     }
     private static func adaptive(dark: Int, light: Int) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255, alpha: 1)
-        })
+        Color(nsColor: NSColor(name: nil) { rgb($0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light) })
+    }
+    private static func rgb(_ hex: Int) -> NSColor {
+        NSColor(srgbRed: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255, alpha: 1)
     }
 }
 
@@ -329,7 +332,7 @@ struct Chip: View {
         .padding(.horizontal, capsule ? 7 : 5).padding(.vertical, 2)
         .background { if capsule { Capsule().fill(fill) } else { Radius.shape(Radius.chip).fill(fill) } }
     }
-    private var fill: Color { style == .live ? TubeStyle.accent : Surface.overVideo }
+    private var fill: Color { style == .live ? TubeStyle.live : Surface.overVideo }
 }
 
 /// The column a list of rows (playlists) sits in: left aligned at the gutter, at most 880 wide, so a row's

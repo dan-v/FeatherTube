@@ -223,7 +223,7 @@ final class HoverPreview {
     }
 }
 
-/// The picture, and along its bottom edge a progress line: the accent over a dark track, 3 pt (5 while scrubbing).
+/// The picture, and along its bottom edge a progress line: red over a dark track, 3 pt (5 while scrubbing).
 /// The line moves by one linear Core Animation from where playback is to the end, so the render server draws it; it's
 /// re-synced only when something changes (shown, playing or waiting, a seek, a new size), never per frame.
 final class HoverPreviewView: NSView {
@@ -241,7 +241,7 @@ final class HoverPreviewView: NSView {
         video.videoGravity = .resizeAspectFill
         layer?.addSublayer(video)
         track.backgroundColor = NSColor.black.withAlphaComponent(0.45).cgColor
-        bar.backgroundColor = NSColor(TubeStyle.accent).cgColor
+        bar.backgroundColor = NSColor(TubeStyle.progress).cgColor
         bar.anchorPoint = .zero
         track.addSublayer(bar)
         track.isHidden = true

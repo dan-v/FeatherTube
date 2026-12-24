@@ -4,8 +4,8 @@ The rules the interface follows now. Exact values live in `Sources/FeatherTube/A
 
 ## 1. Principles
 
-1. **The pictures are the colour.** Everything else is quiet. Red means playback progress or LIVE, and nothing else.
-2. **The system does what the system does well.** Buttons, tabs, menus, sidebar, toolbar, popovers and Settings are Apple's, in the user's own accent colour. The app draws its own only for cards, the player's controls and ⌘K.
+1. **The pictures are the colour.** Everything else is quiet. There is one red, the icon's: what you can act on, how far you got, and LIVE. It never means that something went wrong.
+2. **The system does what the system does well.** Buttons, tabs, menus, sidebar, toolbar, popovers and Settings are Apple's, in the app's accent or the one the person chose in System Settings. The app draws its own only for cards, the player's controls and ⌘K.
 3. **Nothing asks to be cleared.** No unread counts, badges or dots.
 4. **Nothing comes and goes beside the content.** There is no side panel. Up Next is a popover.
 5. **The keyboard comes first, and the pointer can do everything too.** What only shows on hover is also in the right-click menu.
@@ -23,13 +23,16 @@ The app has the features it needs. A change makes one of them faster, clearer or
 | `canvas` | #1B1B1B | white | The page |
 | `surface` | #262626 | #F5F5F5 | The one raised card (Up next) and panels |
 | `placeholder` | #262626 | #EBEBEB | A picture that hasn't arrived |
-| `accent` | red | red | Progress, the playhead, LIVE |
+| `AccentColor` | #FF3338 | #E3202B | Buttons, switches, the ring, the sidebar's symbols |
+| `progress` | #F5222D | #F5222D | Progress, the playhead |
+| `live` | #E3202B | #E3202B | LIVE on a picture; the word alone in a list is `liveWord`, the accent's reds |
 | `warning` | orange | orange | A notice's symbol only |
 
-- Selection, focus and controls use the system accent.
+- `AccentColor` is in `Resources/Assets.xcassets`, with a deeper red for Increase Contrast in light. An accent chosen in System Settings replaces it, so nothing depends on it being red.
+- A list's selected row is grey, in Up Next as in ⌘K. A row in the accent hides a picture's red line and makes the words on it faint.
 - Fills: hover 6%, selected 10%, both doubled under Increase Contrast.
 - Over video, text is white, secondary text white at 60% (88% under Increase Contrast).
-- Text keeps at least 4.5:1 against its ground in both appearances.
+- Words in the app's own colours keep at least 4.5:1 against their ground. The exception is the white word on a primary button in dark, at 3.6:1, where the system's own accents have 3.4 to 4. Secondary text is the system's grey: 3.9:1 in light, more in dark.
 
 ### Type
 
@@ -70,7 +73,7 @@ System text styles only, so weights and widths match the rest of the Mac. No let
 
 ## 3. Window
 
-- **Sidebar:** Latest and Home, then Library (Watch Later, History), then Channels: the recent ones and All Channels. Symbols are one family of plain outlines in the system accent.
+- **Sidebar:** Latest and Home, then Library (Watch Later, History), then Channels: the recent ones and All Channels. Symbols are one family of plain outlines in the accent.
 - **Toolbar:** Back, the search field, and a few actions at the right. An item a page doesn't use is hidden, never removed (adding or removing one can put AppKit in a layout loop).
 - **Title:** the window is named after the page, unless the page has its own heading. VoiceOver always gets a name.
 - **⌘K** opens over a light scrim, 580 pt wide, with results in sections and the best match first. A first character narrows it: `>` commands, `@` channels, `?` a YouTube search.

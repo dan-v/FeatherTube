@@ -107,7 +107,6 @@ final class CompactChromeView: NSView {
     private var dragging = false
     /// A drag along the line: the model hears that one is under way, and letting go where playback already is doesn't seek.
     let scrubSession: ScrubSession
-    private let tint = NSColor(TubeStyle.accent)
     /// The track's line sits on the bottom edge, 4 pt and 6 under the pointer, as the transport's. Where it's pressed is the
     /// host's to say (`FloatingGeometry.press`).
     private static let barHeight: CGFloat = MiniPictureMetrics.scrimHeight, trackHeight: CGFloat = 16
@@ -400,7 +399,7 @@ final class CompactChromeView: NSView {
 
     private func refreshTrack() {
         track.configure(chapters: model.chapters, sponsors: model.sponsorSpans, highlight: model.communityMarks.highlight, loop: model.loop, duration: clock.duration,
-                        tint: tint, hoverFraction: hoverFraction, overrideFraction: scrubFraction)
+                        hoverFraction: hoverFraction, overrideFraction: scrubFraction)
         layoutTrack()
         refreshPreview()
     }
@@ -744,7 +743,7 @@ final class HairlineView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        fill.backgroundColor = NSColor(TubeStyle.accent).cgColor
+        fill.backgroundColor = NSColor(TubeStyle.progress).cgColor
         // Only the width animates (the layer's implicit ease), so each second's step creeps rather than ticks.
         fill.actions = ["position": NSNull(), "anchorPoint": NSNull()]
         layer?.addSublayer(fill)

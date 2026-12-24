@@ -180,7 +180,7 @@ struct GridCard: Equatable {
         let track = bar ?? {
             let track = CALayer(), fill = CALayer()
             for layer in [track, fill] { layer.delegate = StillLayers.shared }
-            track.backgroundColor = CGColor(gray: 0, alpha: 0.45); fill.backgroundColor = paint.accent
+            track.backgroundColor = CGColor(gray: 0, alpha: 0.45); fill.backgroundColor = paint.progress
             track.addSublayer(fill); picture.addSublayer(track); bar = track
             return track
         }()
@@ -298,7 +298,7 @@ final class StillLayers: NSObject, CALayerDelegate, @unchecked Sendable {   // h
 /// The grid's colours and glyphs for one appearance.
 @MainActor struct GridPaint {
     struct Glyph { let image: CGImage?; let size: CGSize }
-    let placeholder: CGColor, canvas: CGColor, accent: CGColor, ring: CGColor, pickedRing: CGColor, edge: CGColor
+    let placeholder: CGColor, canvas: CGColor, progress: CGColor, ring: CGColor, pickedRing: CGColor, edge: CGColor
     let shadowOpacity: Float
     let checked: Glyph, unchecked: Glyph, missing: Glyph, play: Glyph
     let wash: CGColor
@@ -327,7 +327,7 @@ final class StillLayers: NSObject, CALayerDelegate, @unchecked Sendable {   // h
         }
         placeholder = color(NSColor(TubeStyle.placeholder))
         canvas = color(NSColor(TubeStyle.canvas))
-        accent = color(NSColor(TubeStyle.accent))
+        progress = color(NSColor(TubeStyle.progress))
         ring = color(.keyboardFocusIndicatorColor)
         pickedRing = color(.controlAccentColor.withAlphaComponent(0.55))
         edge = color(NSColor(TubeStyle.edge))

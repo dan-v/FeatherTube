@@ -106,7 +106,7 @@ private struct SidebarPageLabel: View {
         Label {
             Text(title).lineLimit(1)
         } icon: {
-            // In the system accent (grey in an inactive window), as Finder's and Mail's are, in a 20 pt box as tall as a channel's avatar, so page and
+            // In the accent (grey in an inactive window), as Finder's and Mail's are, in a 20 pt box as tall as a channel's avatar, so page and
             // channel rows share one rhythm.
             // Outlines throughout: the sidebar fills some symbols on its own (Home, Latest) and not others. 13 pt, so the widest
             // (Home) still fits the box: at 15 several overflowed it and sat off-centre against the label.

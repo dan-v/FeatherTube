@@ -102,7 +102,7 @@ final class LivePillView: NSView {
         label.setFrameOrigin(NSPoint(x: 12, y: ((bounds.height - label.frame.height) / 2).rounded()))
     }
     private func restyle() {
-        dot.backgroundColor = (behind ? NSColor.secondaryLabelColor : NSColor(TubeStyle.accent)).cgColor
+        dot.backgroundColor = (behind ? NSColor.secondaryLabelColor : NSColor(TubeStyle.progress)).cgColor
         label.textColor = behind ? .secondaryLabelColor : .labelColor
         toolTip = behind ? "Go to live (End)" : "Live"
         setAccessibilityLabel(behind ? "Go to live" : "Live")
