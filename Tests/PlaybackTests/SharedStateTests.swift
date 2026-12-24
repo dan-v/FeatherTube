@@ -65,6 +65,29 @@ private struct Refusing: MediaSource {
         return .trusted(["high.mp4": file, "low.mp4": file, "audio.m4a": file])
     }
 
+    // MARK: A card's preview
+
+    /// VoiceOver pressed one card while the pointer rested on another: it opened from where the other's preview was, with its picture.
+    @Test func aPreviewGoesOnlyWithItsOwnCard() async throws {
+        let server = DistantServer.trusted(["v.mp4": try await FragmentedMedia.video(width: 320, height: 180, seconds: 10, bitRate: 200_000, frameRate: 10).data,
+                                            "a.m4a": try await FragmentedMedia.audio(seconds: 10).data])
+        let video: [String: Any] = ["format_id": "v", "url": server.url("v.mp4").absoluteString, "width": 320, "height": 180, "fps": 10,
+                                    "vcodec": "avc1.64001e", "acodec": "none", "ext": "mp4", "protocol": "http", "tbr": 200]
+        let audio: [String: Any] = ["format_id": "a", "url": server.url("a.m4a").absoluteString, "vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a", "protocol": "http", "tbr": 128]
+        var stream = try Resolver.decodeStream(JSONSerialization.data(withJSONObject: ["title": "Ten seconds", "duration": 10, "requested_formats": [video, audio]]))
+        stream.formatSummaries = try JSONDecoder().decode([AdaptiveVideoFormat].self, from: JSONSerialization.data(withJSONObject: [video, audio]))
+        let app = AppModel.quiet(), preview = app.hoverPreview, hovered = FeedVideo.sample(1), pressed = FeedVideo.sample(2)
+        let grid = GridView(app: app, page: nil, drawings: CardDrawings(), pictures: GridPictures(cached: { _, _ in nil }, load: { _, _, _ in nil }, prefetch: { _, _ in }))
+        let pointer = try #require(grid.pointer), owner = pointer.intent.owner
+        pointer.intent.enter(hovered, plays: false)
+        preview.start(owner: owner, cachedStream: stream, cacheKey: "")
+        await until({ preview.handoff(owner: owner, capturePicture: false) != nil }, "there's one to hand over")
+        pointer.play(pressed)
+        #expect(app.playback.currentVideo == pressed && app.playback.startup.details["hover_preview_position"] == nil)
+        #expect(preview.owner == nil, "it's over")
+        await finish(app.playback)
+    }
+
     // MARK: The session
 
     @Test func whatsSavedHoldsNoOtherSitesCookies() async throws {
