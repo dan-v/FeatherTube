@@ -1,0 +1,160 @@
+{
+ "playabilityStatus": {
+  "liveStreamability": {
+   "liveStreamabilityRenderer": {
+    "broadcastId": "1",
+    "pollDelayMs": "15000",
+    "videoId": "4t4AQ15yj1M"
+   }
+  },
+  "playableInEmbed": true,
+  "status": "OK"
+ },
+ "storyboards": {
+  "playerLiveStoryboardSpecRenderer": {
+   "spec": "https://i.ytimg.com/sb/4t4AQ15yj1M/storyboard_live_90_3x3_b1/M$M.jpg?rs=AOn4CLCGOyGouaowy0INlLaYztt2KhQwMg#159#90#3#3|"
+  }
+ },
+ "streamingData": {
+  "adaptiveFormats": [
+   {
+    "bitrate": 2187400,
+    "fps": 30,
+    "height": 720,
+    "itag": 136,
+    "maxDvrDurationSec": 43200,
+    "mimeType": "video/mp4; codecs=\"avc1.4D401F\"",
+    "projectionType": "RECTANGULAR",
+    "quality": "hd720",
+    "qualityLabel": "720p",
+    "qualityOrdinal": "QUALITY_ORDINAL_720P",
+    "targetDurationSec": 5,
+    "url": "https://rr1---sn-test.googlevideo.com/videoplayback?itag=136&source=yt_live_broadcast&requiressl=yes&mime=video%2Fmp4&gir=yes&c=VISIONOS&id=o-TEST&sig=TEST",
+    "width": 1280
+   },
+   {
+    "bitrate": 772630,
+    "fps": 30,
+    "height": 360,
+    "highReplication": true,
+    "itag": 134,
+    "maxDvrDurationSec": 43200,
+    "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+    "projectionType": "RECTANGULAR",
+    "quality": "medium",
+    "qualityLabel": "360p",
+    "qualityOrdinal": "QUALITY_ORDINAL_360P",
+    "targetDurationSec": 5,
+    "url": "https://rr1---sn-test.googlevideo.com/videoplayback?itag=134&source=yt_live_broadcast&requiressl=yes&mime=video%2Fmp4&gir=yes&c=VISIONOS&id=o-TEST&sig=TEST",
+    "width": 640
+   },
+   {
+    "bitrate": 192223,
+    "fps": 15,
+    "height": 144,
+    "itag": 160,
+    "maxDvrDurationSec": 43200,
+    "mimeType": "video/mp4; codecs=\"avc1.42C00B\"",
+    "projectionType": "RECTANGULAR",
+    "quality": "tiny",
+    "qualityLabel": "144p",
+    "qualityOrdinal": "QUALITY_ORDINAL_144P",
+    "targetDurationSec": 5,
+    "url": "https://rr1---sn-test.googlevideo.com/videoplayback?itag=160&source=yt_live_broadcast&requiressl=yes&mime=video%2Fmp4&gir=yes&c=VISIONOS&id=o-TEST&sig=TEST",
+    "width": 256
+   },
+   {
+    "audioChannels": 2,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "audioSampleRate": "22050",
+    "bitrate": 64000,
+    "itag": 139,
+    "maxDvrDurationSec": 43200,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "projectionType": "RECTANGULAR",
+    "quality": "tiny",
+    "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN",
+    "targetDurationSec": 5,
+    "url": "https://rr1---sn-test.googlevideo.com/videoplayback?itag=139&source=yt_live_broadcast&requiressl=yes&mime=audio%2Fmp4&gir=yes&c=VISIONOS&id=o-TEST&sig=TEST"
+   },
+   {
+    "audioChannels": 2,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "audioSampleRate": "44100",
+    "bitrate": 144000,
+    "highReplication": true,
+    "itag": 140,
+    "maxDvrDurationSec": 43200,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "projectionType": "RECTANGULAR",
+    "quality": "tiny",
+    "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN",
+    "targetDurationSec": 5,
+    "url": "https://rr1---sn-test.googlevideo.com/videoplayback?itag=140&source=yt_live_broadcast&requiressl=yes&mime=audio%2Fmp4&gir=yes&c=VISIONOS&id=o-TEST&sig=TEST"
+   }
+  ],
+  "aspectRatio": 1.7777778,
+  "expiresInSeconds": "21540",
+  "hlsManifestUrl": "https://manifest.googlevideo.com/api/manifest/hls_variant/id/TEST/sig/TEST?id=o-TEST&sig=TEST",
+  "serverAbrStreamingUrl": "https://rr1---sn-test.googlevideo.com/videoplayback?source=yt_live_broadcast&requiressl=yes&c=VISIONOS&id=o-TEST&sig=TEST"
+ },
+ "videoDetails": {
+  "allowRatings": true,
+  "author": "Lofi Girl",
+  "channelId": "UCSJ4gkVC6NrvII8umztf0Ow",
+  "isCrawlable": true,
+  "isLive": true,
+  "isLiveContent": true,
+  "isLiveDvrEnabled": true,
+  "isLowLatencyLiveStream": false,
+  "isOwnerViewing": false,
+  "isPrivate": false,
+  "isTvfilmVideo": false,
+  "isUnpluggedCorpus": false,
+  "keywords": [
+   "lofi girl christmas",
+   "lofi girl christmas music",
+   "lofi girl radio",
+   "christmas lofi",
+   "christmas lofi music",
+   "cozy christmas music",
+   "lofi girl winter mix",
+   "lofi hip hop christmas",
+   "cozy holiday playlist",
+   "christmas study music",
+   "lofi girl festive mix",
+   "relaxing christmas beats",
+   "winter lofi mix",
+   "cozy fireplace lofi",
+   "lofi girl christmas ambience",
+   "holiday chill lofi",
+   "christmas background music",
+   "peaceful holiday playlist",
+   "xmas chill lofi",
+   "cozy winter vibes",
+   "christmas music",
+   "christmas"
+  ],
+  "latencyClass": "MDE_STREAM_OPTIMIZATIONS_RENDERER_LATENCY_NORMAL",
+  "lengthSeconds": "0",
+  "liveChunkReadahead": 2,
+  "shortDescription": "Some Christmas memories stay with us forever. This year, Lofi Girl takes a trip down memory lane!\nWearing  the same outfit she once wore when she first received her headphones, she's surrounded by familiar decorations, treasured toys, and little reminders of a Christmas she'll always hold close to her heart.\nWith comforting melodies and a touch of festive nostalgia, let this record bring back the Christmas magic memories while creating new ones to cherish for years to come.\n\n🎼 | Listen on Spotify, Apple music and more\n→  https://lnk.to/Christmas_lofi02\n\n🌎 | Lofi Girl on all social media\n→  https://fanlink.tv/lofigirl-social\n\n👕 | Lofi Girl merch\n→  https://bit.ly/Iofigirl-shop\n\n🎭 | Create your lofi avatar now\n→  https://lofigirl.com/generator/\n\n💬 | Join the Lofi Girl community\n→   https://bit.ly/lofigirl-discord\n→   https://bit.ly/lofigirl-reddit\n\n🎨 | Art & animation by Lofi Studio \nProduction: Léonore Kuszel, Camille Bougerol\nArt Direction & Supervision: Julien Maret, Laura Vuillerme \nBG : Margaux Peltat, Laura Vuillerme\nAnimation: Anais Mirliaz\nAssist, clean & color: Jasmine Nacer-Cherif, Léa Savinel\nCompositing: Ashley Sfeir\n\nThis live stream blends soothing Christmas melodies with cozy lofi beats, wrapping you in a warm festive atmosphere perfect for:\n\n🎄 Getting into the holiday spirit\n📚 Studying or working with calm focus\n☕ Relaxing by the fireplace\n💭 Reflecting and unwinding\n🌙 Enjoying quiet winter nights\n\nFeaturing:\n🎧 Lofi Girl’s festive beats\n❄️ Warm and dreamy ambience\n🕯️ Calm instrumental harmonies\n🎹 Peaceful holiday melodies\n\n🎧 Streaming 24/7 – your soundtrack for a cozy and peaceful Christmas.\n\n🧡All visuals and music in this video are 100% crafted by talented human artists, without the use of AI. We’re committed to delivering genuine, hand-made creations for our audience to enjoy.",
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "height": 180,
+     "url": "https://i.ytimg.com/vi/4t4AQ15yj1M/mqdefault.jpg?v=6aea0b77",
+     "width": 320
+    },
+    {
+     "height": 720,
+     "url": "https://i.ytimg.com/vi/4t4AQ15yj1M/hq720.jpg?v=6aea0b77",
+     "width": 1280
+    }
+   ]
+  },
+  "title": "christmas lofi radio 🎄 cozy ambience to relax to",
+  "videoId": "4t4AQ15yj1M",
+  "viewCount": "1267942"
+ }
+}

@@ -1,0 +1,140 @@
+{
+ "files": {
+  "captions.vtt": {
+   "bytes": 20457,
+   "compressed": false,
+   "uncompressed": 20457
+  },
+  "channel-about.json": {
+   "bytes": 8627,
+   "compressed": true,
+   "uncompressed": 32774
+  },
+  "channel-live.json": {
+   "bytes": 8354,
+   "compressed": true,
+   "uncompressed": 65011
+  },
+  "channel-oldest.json": {
+   "bytes": 3699,
+   "compressed": true,
+   "uncompressed": 24210
+  },
+  "channel-playlists.json": {
+   "bytes": 9137,
+   "compressed": true,
+   "uncompressed": 103115
+  },
+  "channel-popular.json": {
+   "bytes": 3976,
+   "compressed": true,
+   "uncompressed": 25045
+  },
+  "channel-search-continuation.json": {
+   "bytes": 6290,
+   "compressed": true,
+   "uncompressed": 68145
+  },
+  "channel-search.json": {
+   "bytes": 9998,
+   "compressed": true,
+   "uncompressed": 101282
+  },
+  "channel-videos-continuation.json": {
+   "bytes": 5307,
+   "compressed": true,
+   "uncompressed": 24357
+  },
+  "channel-videos.json": {
+   "bytes": 9395,
+   "compressed": true,
+   "uncompressed": 58847
+  },
+  "comments-continuation.json": {
+   "bytes": 23138,
+   "compressed": false,
+   "uncompressed": 23138
+  },
+  "comments-replies.json": {
+   "bytes": 20970,
+   "compressed": false,
+   "uncompressed": 20970
+  },
+  "comments.json": {
+   "bytes": 12397,
+   "compressed": true,
+   "uncompressed": 84443
+  },
+  "next-live.json": {
+   "bytes": 19371,
+   "compressed": true,
+   "uncompressed": 134554
+  },
+  "next.json": {
+   "bytes": 22238,
+   "compressed": true,
+   "uncompressed": 196914
+  },
+  "player-bot-check.json": {
+   "bytes": 182,
+   "compressed": false,
+   "uncompressed": 182
+  },
+  "player-live.json": {
+   "bytes": 6947,
+   "compressed": false,
+   "uncompressed": 6947
+  },
+  "player-visionos.json": {
+   "bytes": 15650,
+   "compressed": false,
+   "uncompressed": 15650
+  },
+  "playlist.json": {
+   "bytes": 8368,
+   "compressed": true,
+   "uncompressed": 69679
+  },
+  "search-continuation.json": {
+   "bytes": 17730,
+   "compressed": true,
+   "uncompressed": 161362
+  },
+  "search-extras.json": {
+   "bytes": 24802,
+   "compressed": true,
+   "uncompressed": 205116
+  },
+  "search-playlists.json": {
+   "bytes": 25019,
+   "compressed": true,
+   "uncompressed": 218130
+  },
+  "search.json": {
+   "bytes": 17546,
+   "compressed": true,
+   "uncompressed": 159985
+  },
+  "suggestions.txt": {
+   "bytes": 595,
+   "compressed": false,
+   "uncompressed": 595
+  }
+ },
+ "ids": {
+  "channel": "UCYO_jab_esuFRV4b17AJtAw",
+  "channelHandle": "@3blue1brown",
+  "channelTitle": "3Blue1Brown",
+  "liveChannel": "UCSJ4gkVC6NrvII8umztf0Ow",
+  "liveVideo": "4t4AQ15yj1M",
+  "nextVideo": "aircAruvnKk",
+  "playerChannel": "UCAuUUnT6oDeKwE6v1NGQxug",
+  "playerDuration": "740",
+  "playerTitle": "How to stay calm when you know you'll be stressed | Daniel Levitin | TED",
+  "playerVideo": "8jPQjjsBbIc",
+  "playlist": "PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab",
+  "suggestQuery": "3blue1brown"
+ },
+ "note": "Anonymous, cookie-less answers, scrubbed and trimmed by scripts/record_fixtures.py.",
+ "recorded": 1794746030
+}
