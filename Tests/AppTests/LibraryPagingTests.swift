@@ -53,8 +53,7 @@ extension LibraryTests {
         await until({ next.isWaiting })
         library.refresh(recommended: true)
         await give([.sample(2)], to: feeds.home, for: library)
-        next.give(FeedPage(videos: [.sample(99)], more: nil))
-        try await Task.sleep(for: .milliseconds(5))
+        await next.giveLate(FeedPage(videos: [.sample(99)], more: nil))
         #expect(library.homeVideos == [.sample(2)])
     }
 

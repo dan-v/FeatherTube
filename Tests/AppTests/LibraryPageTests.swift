@@ -65,8 +65,7 @@ extension LibraryTests {
         library.selection = .latest
         library.loadSelectedPageIfNeeded()
         await until({ feeds.latest.asked == 4 })
-        feeds.latest.give([upload(3)])
-        try await Task.sleep(for: .milliseconds(10))
+        await feeds.latest.giveLate([upload(3)])
         #expect(!library.videos.contains { $0.title == "Video 3" }, "a quiet answer doesn't land over a newer request")
         await give([upload(4), upload(2, minutesAgo: 40)], to: feeds.latest, for: library)
         #expect(library.videos.contains { $0.title == "Video 4" })
@@ -155,8 +154,7 @@ extension LibraryTests {
         await until({ feeds.channel.isWaiting })
         library.openChannel(visited)
         #expect(feeds.cancelled == 1 && !library.refreshing)
-        feeds.channel.fail()
-        try await Task.sleep(for: .milliseconds(5))
+        await feeds.channel.failLate()
         #expect(library.selectedChannel == pictured && library.pageError == nil)
         #expect(account.writes.isEmpty)
 
@@ -191,8 +189,7 @@ extension LibraryTests {
         library.selection = .home; library.loadSelectedPageIfNeeded()
         await until({ feeds.home.isWaiting }, "without waiting for the old request to stop")
         #expect(feeds.cancelled == 1 && library.refreshing)
-        feeds.latest.fail()
-        try await Task.sleep(for: .milliseconds(5))
+        await feeds.latest.failLate()
         #expect(library.refreshing && library.pageError == nil && library.error == nil)
         await give([.sample(3)], to: feeds.home, for: library)
         #expect(library.homeVideos == [.sample(3)])
@@ -268,8 +265,7 @@ extension LibraryTests {
         await until({ feeds.searches == ["first"] })
         library.search(query: "second")
         await until({ feeds.searches == ["first", "second"] })
-        feeds.search.give([.sample(4)])
-        try await Task.sleep(for: .milliseconds(5))
+        await feeds.search.giveLate([.sample(4)])
         #expect(feeds.cancelled == 1 && library.searchResults.isEmpty && library.refreshing)
         await give([.sample(5)], to: feeds.search, for: library)
         #expect(library.searchResults == [.sample(5)] && library.searchQuery == "second")
@@ -314,8 +310,7 @@ extension LibraryTests {
         let cancelled = feeds.cancelled
         library.search(query: "dogs")
         #expect(feeds.cancelled == cancelled + 1 && !library.refreshing && library.searchResults == [.sample(2)])
-        feeds.search.give([.sample(3)])
-        try await Task.sleep(for: .milliseconds(5))
+        await feeds.search.giveLate([.sample(3)])
         #expect(library.searchQuery == "dogs" && library.searchResults == [.sample(2)])
         clock.now += 16 * 60
         library.search(query: "cats")
@@ -349,8 +344,7 @@ extension LibraryTests {
         await give([.sample(2)], to: feeds.search, for: library)
         library.setFeedScrolled(true)
         await until({ extras.isWaiting })
-        extras.give(.parse([:]))
-        try await Task.sleep(for: .milliseconds(5))
+        await extras.giveLate(.parse([:]))
         #expect(library.searchExtras == nil)
     }
 

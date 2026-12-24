@@ -75,8 +75,7 @@ import TubeCore
         list.change(.sample(1), subscribed: true); list.change(.sample(1), subscribed: false); list.sync()
         await until({ account.subscriptionWrites.isWaiting && feeds.subscriptions.isWaiting })
         list.reset(); list.belong(to: "another", fingerprint: nil)
-        account.subscriptionWrites.give(()); feeds.subscriptions.give([.sample(2)])
-        try await Task.sleep(for: .milliseconds(5))
+        await account.subscriptionWrites.giveLate(()); await feeds.subscriptions.giveLate([.sample(2)])
         #expect(told == 0 && list.channels.isEmpty && !list.syncing && list.changing.isEmpty && account.writes.count == 1)
     }
 

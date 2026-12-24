@@ -27,14 +27,25 @@ struct Refused: Error {}
 final class Answer<Value: Sendable> {
     private var waiting: [CheckedContinuation<Value, any Error>] = []
     private(set) var asked = 0
+    private var had = 0
     func callAsFunction() async throws -> Value {
         asked += 1
+        defer { had += 1 }   // whoever asked goes on from here in the same turn
         return try await withCheckedThrowingContinuation { waiting.append($0) }
     }
     var isWaiting: Bool { !waiting.isEmpty }
     /// Answers the oldest question.
     func give(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(returning: value) }
     func fail(_ error: any Error = Refused(), sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(throwing: error) }
+    /// For an answer that's to change nothing: returns once whoever asked has had it and gone on.
+    func giveLate(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) async { await answerLate(.success(value), sourceLocation) }
+    func failLate(_ error: any Error = Refused(), sourceLocation: SourceLocation = #_sourceLocation) async { await answerLate(.failure(error), sourceLocation) }
+    private func answerLate(_ answer: Result<Value, any Error>, _ sourceLocation: SourceLocation) async {
+        guard let asker = next(sourceLocation) else { return }
+        let before = had
+        asker.resume(with: answer)
+        await until({ had > before }, sourceLocation: sourceLocation)
+    }
     private func next(_ sourceLocation: SourceLocation) -> CheckedContinuation<Value, any Error>? {
         if waiting.isEmpty { Issue.record("Nobody has asked", sourceLocation: sourceLocation); return nil }
         return waiting.removeFirst()
@@ -126,6 +137,10 @@ func until(_ condition: () -> Bool, _ what: Comment = "", sourceLocation: Source
     }
     Issue.record("Timed out. \(what)", sourceLocation: sourceLocation)
 }
+
+/// For seeing that nothing was asked for: what has begun on the main actor goes as far as it can without an answer. Each turn given up
+/// lets everything that waits for one have it.
+@MainActor func settled() async { for _ in 0..<20 { await Task.yield() } }
 
 extension AppModel {
     /// The whole app's model with nothing behind it: no network, no Keychain, files of its own.

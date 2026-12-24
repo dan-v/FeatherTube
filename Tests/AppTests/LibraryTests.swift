@@ -70,7 +70,7 @@ import TubeCore
         library.flush()
         let asked = feeds.latest.asked, relaunched = self.library()
         relaunched.loadSelectedPageIfNeeded()
-        try await Task.sleep(for: .milliseconds(20))
+        await settled()
         #expect(feeds.latest.asked == asked)
         #expect(relaunched.videos.count == 2)
     }
@@ -303,13 +303,12 @@ import TubeCore
         await until({ library.freshVideos.count == 1 })
         clock.now += 1_799
         library.refreshFresh()
-        try await Task.sleep(for: .milliseconds(5))
+        await settled()
         #expect(picks.asked == 1)
         clock.now += 1
         library.refreshFresh()
         await until({ picks.isWaiting })
-        picks.fail()
-        try await Task.sleep(for: .milliseconds(5))
+        await picks.failLate()
         #expect(library.freshVideos == [.sample(1)] && library.heldFresh == nil)
     }
 

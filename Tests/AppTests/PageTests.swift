@@ -48,8 +48,7 @@ import TubeCore
         page.more = { try await new() }
         page.loadMore()
         await until({ new.isWaiting })
-        old.fail()
-        try? await Task.sleep(for: .milliseconds(5))
+        await old.failLate()
         #expect(page.loadingMore && page.moreError == nil, "the new list's page is still on its way")
         new.give(next([1], more: false))
         await until({ !page.loadingMore })
