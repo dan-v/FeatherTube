@@ -472,7 +472,7 @@ final class PlayerModel {
     private func publish() {
         let facts = facts()
         let playing = facts.av == .playing
-        if isPlaying != playing { isPlaying = playing }
+        if isPlaying != playing { isPlaying = playing; itemObservers?.bufferWidening?.playing = playing }
         watchReports.sync(playing: playing && !facts.seeking, wanted: facts.wantsToPlay, position: player.currentTime().seconds)
         let next = facts.phase
         if phase != next { phase = next }
@@ -1250,18 +1250,12 @@ final class PlayerModel {
     private func scheduleBufferWidening(for item: AVPlayerItem) {
         guard let observers = itemObservers else { return }
         guard currentURL?.isFileURL == false, !audioOnlyInstalled else { observers.bufferWidening = nil; return }
-        observers.bufferWidening = Task { [weak self, weak observers, weak item] in
-            var played = 0
-            while played < 10 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let self, observers?.isCurrent == true else { return }
-                if self.isPlaying { played += 1 }
-            }
-            guard let self, let item, observers?.isCurrent == true, !self.audioOnlyInstalled else { return }
+        observers.bufferWidening = PlayedFor(.seconds(10)) { [weak observers, weak item] in
             let network = NetworkConditions.shared.current
-            guard !network.expensive, !network.constrained, item.preferredForwardBufferDuration < Self.watchingBuffer else { return }
-            item.preferredForwardBufferDuration = Self.watchingBuffer
+            guard let item, observers?.isCurrent == true, !network.expensive, !network.constrained else { return }
+            item.preferredForwardBufferDuration = max(item.preferredForwardBufferDuration, Self.watchingBuffer)
         }
+        observers.bufferWidening?.playing = isPlaying
     }
 
     private func removeItemObservers(preservingPreparationFor url: URL? = nil) {

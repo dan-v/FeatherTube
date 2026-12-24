@@ -30,8 +30,8 @@ import AVFoundation
     private var checkpoints: Any?
     private var queuePreparation: Any?
     private var cancelled = false
-    /// Widens the buffer once the item has played a while (`PlayerModel.scheduleBufferWidening`); a new one replaces it.
-    var bufferWidening: Task<Void, Never>? { didSet { oldValue?.cancel() } }
+    /// Widens the buffer once the item has played a while (`PlayerModel.scheduleBufferWidening`).
+    var bufferWidening: PlayedFor?
 
     init(item: AVPlayerItem, player: AVPlayer, deliver: @escaping (Event, AVPlayerItem) -> Void) {
         self.item = item; self.player = player; self.deliver = deliver
