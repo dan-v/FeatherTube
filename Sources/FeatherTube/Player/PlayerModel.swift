@@ -337,7 +337,8 @@ final class PlayerModel {
     @ObservationIgnored private lazy var sponsors: SponsorBlock = {
         let block = SponsorBlock(player: player, seek: { [weak self] seconds, completion in
             guard let self else { return }
-            self.seek(to: self.loop.landing(skippingFrom: self.seekTarget ?? self.player.currentTime().seconds, to: seconds), completion: completion)
+            let landing = self.loop.landing(skippingFrom: self.seekTarget ?? self.player.currentTime().seconds, to: seconds)
+            self.seek(to: landing, keepingRewindCaptions: self.captions.rewindLasts(to: landing), completion: completion)
         }) { [weak self] label in self?.skipNotice.show(label) }
         block.categories = { [weak self] in self?.skipCategories ?? ["sponsor"] }
         block.position = { [weak self] in self.map { $0.seekTarget ?? $0.player.currentTime().seconds } ?? .nan }
@@ -1448,7 +1449,7 @@ final class PlayerModel {
         guard position.isFinite, position > 0.15 else { return }
         let configured = preferences.integer(forKey: CaptionPreference.rewindKey)
         let seconds = CaptionPreference.rewindOptions.contains(configured) ? configured : CaptionPreference.defaultRewindSeconds
-        let target = max(0, position - Double(seconds))
+        let target = steppingBack(Double(seconds), from: position)
         let rewindID = captions.beginRewindCaptions(until: position)
         seek(to: target, keepingRewindCaptions: true) { [weak self] finished in
             if let rewindID { self?.captions.finishRewindSeek(id: rewindID, succeeded: finished) }
@@ -1530,7 +1531,11 @@ final class PlayerModel {
     func skip(by seconds: Double) {
         let position = seekTarget ?? player.currentTime().seconds
         guard position.isFinite else { return }
-        seek(to: seconds < 0 ? SponsorRanges.steppingBack(-seconds, from: position, over: sponsorSpans.filter(\.skips).map(\.range)) : position + seconds)
+        seek(to: seconds < 0 ? steppingBack(-seconds, from: position) : position + seconds)
+    }
+
+    private func steppingBack(_ seconds: Double, from position: Double) -> Double {
+        SponsorRanges.steppingBack(seconds, from: position, over: sponsorSpans.filter(\.skips).map(\.range))
     }
 
     /// The playhead is at the end, whether or not the player has said so.

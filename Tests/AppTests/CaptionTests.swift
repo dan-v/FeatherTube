@@ -143,6 +143,27 @@ import TubeCore
         player.pause()
     }
 
+    /// It goes back past the segment, as the ±10 buttons do, and the captions last until where it began.
+    @Test func rewindingWithCaptionsOverASkippedSegment() async throws {
+        let video = FeedVideo.sample(9_016), model = PlayerModel.quiet(preferences: defaults) { _ in .minute() }
+        SponsorBlock.cache[video.id] = [try JSONDecoder().decode(SponsorSegment.self, from: Data(#"{"category":"sponsor","actionType":"skip","segment":[15,28]}"#.utf8))]
+        defer { SponsorBlock.cache[video.id] = nil }
+        model.sponsorBlockEnabled = true
+        defaults.set(10, forKey: CaptionPreference.rewindKey)
+        model.openVideo(video, startAt: 30)
+        await until({ model.phase == .playing && model.seekTarget == nil && model.sponsorSpans.contains { $0.skips } })
+        model.togglePlayback()
+        model.captions.setTracks([try track(saying: "first")])
+        let began = model.seconds
+        model.rewindWithCaptions()
+        #expect(model.seekTarget.map { abs($0 - (began - 23)) < 0.1 } == true && model.captions.selected == "en")
+        await until({ model.seekTarget == nil })
+        model.togglePlayback()
+        await until({ model.captions.selected == nil })
+        #expect(model.seconds >= began - 0.1)
+        model.stop()
+    }
+
     @Test func theSystemsSettingTurnsThemOnOnceTheVideoPlays() async throws {
         await openMinute(at: 1.5)
         captions.settings = SystemCaptionSettings(display: { .alwaysOn }, languages: { ["en"] }, appearance: { .standard })

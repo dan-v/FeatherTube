@@ -140,6 +140,9 @@ final class CaptionPlayback {
         }
     }
 
+    /// A segment skipped on the way back to where the rewind began doesn't end its captions.
+    func rewindLasts(to seconds: Double) -> Bool { rewindID != nil && seconds < rewindReturnTime.seconds }
+
     func endRewindCaptions(id: UUID? = nil) {
         guard let active = rewindID, id == nil || id == active else { return }
         clearRewindBoundary()
