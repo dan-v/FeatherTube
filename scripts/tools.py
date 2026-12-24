@@ -48,11 +48,9 @@ def verified_download(repo, tag, name, checksum_name):
     base = f"https://github.com/{repo}/releases/download/{tag}/"
     print(f"Downloading {repo} {tag}: {name}", flush=True)
     data = fetch(base + name)
-    checksum_lines = fetch(base + checksum_name).decode().splitlines()
-    expected = next(line.split()[0] for line in checksum_lines
-                    if line.split()[-1].lstrip("*") == name)
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise RuntimeError(f"Checksum mismatch: {name}")
+    published = {line.split()[-1].lstrip("*"): line.split()[0] for line in fetch(base + checksum_name).decode().splitlines() if line.strip()}
+    if name not in published: sys.exit(f"error: {checksum_name} has no checksum for {name}.")
+    if hashlib.sha256(data).hexdigest() != published[name]: sys.exit(f"error: {name} isn't what {checksum_name} says was published.")
     return data
 
 
@@ -79,7 +77,7 @@ def unpack(archive, directory):
     with zipfile.ZipFile(io.BytesIO(archive)) as package:
         for item in package.infolist():
             target = (directory / item.filename).resolve()
-            if not target.is_relative_to(directory.resolve()): raise RuntimeError("Invalid release archive path")
+            if not target.is_relative_to(directory.resolve()): sys.exit(f"error: The archive wants to write outside its folder: {item.filename}")
             package.extract(item, directory)
             mode = (item.external_attr >> 16) & 0o777
             if mode: target.chmod(mode)

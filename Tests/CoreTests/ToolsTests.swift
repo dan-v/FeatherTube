@@ -25,7 +25,8 @@ import Testing
                 for path, text in files.items():
                     item = zipfile.ZipInfo(path); item.external_attr = 0o755 << 16; package.writestr(item, text)
             github[f"https://api.github.com/repos/{repo}/releases/latest"] = json.dumps({"tag_name": tag}).encode()
-            github[base + name], github[base + sums] = data.getvalue(), f"{hashlib.sha256(data.getvalue()).hexdigest()}  {name}\n".encode()
+            github[base + name] = data.getvalue()
+            github[base + sums] = f"{'0' * 64}  {name}.sig\n{hashlib.sha256(data.getvalue()).hexdigest()}  {name}\n".encode()
 
         starts = '#!/bin/sh\n[ "$FEATHERTUBE_SERVE" = 1 ] && [ -d "$4/plugins/yt_dlp_plugins" ] && echo \'{"id": null, "ready": true}\'\n'
         solves = '#!/bin/sh\ncase $(cat) in *"a library"*"a solver"*) echo \'{"ok":true}\';; *) echo \'{"ok":false}\';; esac\n'
@@ -62,6 +63,23 @@ import Testing
             assert tool.read_text() == published
         assert len(downloads()) == 4, asked
         """)
+    }
+
+    @Test func aDownloadThatIsntWhatWasPublishedIsRefused() throws {
+        try python(#"""
+        before, base = t.installed(), "https://github.com/yt-dlp/yt-dlp/releases/download/2/"
+        def published(files={"yt-dlp_macos": starts, **solver}):
+            publish_helper("2", files)
+            return github[base + "yt-dlp_macos.zip"], github[base + "SHA2-256SUMS"]
+        archive, sums = published()
+        github[base + "yt-dlp_macos.zip"] = archive + b"and more"; refused("isn't what SHA2-256SUMS says was published", t.install)
+        github[base + "yt-dlp_macos.zip"] = archive
+        github[base + "SHA2-256SUMS"] = sums.replace(b"  yt-dlp_macos.zip\n", b"  yt-dlp_osx.zip\n"); refused("has no checksum for yt-dlp_macos.zip", t.install)
+        published({"yt-dlp_macos": starts, "../deno": "not Deno", **solver}); refused("outside its folder: ../deno", t.install)
+        assert t.installed() == before; t.verify()
+        published(); github[base + "SHA2-256SUMS"] = b"\n" + sums.replace(b"  ", b" *")
+        t.install(); assert json.loads(t.VERSIONS.read_text())["yt-dlp"] == "2"
+        """#)
     }
 
     /// What a new release renamed, moved or broke is said, and the tools that work stay.
