@@ -1,0 +1,110 @@
+import Foundation
+import TubeCore
+
+/// Tells YouTube about real watching, signed in, with **Add videos I watch to my YouTube history** on in Settings (the default), so
+/// the account's history, resume positions and recommendations follow what you watch here, as they would on YouTube's own
+/// players. Signed out it does nothing at all. Nothing runs on a timer: requests leave at a pause, a stop or the end. With the
+/// account's watch history paused on YouTube, nothing is sent. Every failure is silent, and what it would have said isn't retried.
+@MainActor
+final class WatchReporter {
+    static let settingKey = WatchHistorySetting.key
+
+    /// On unless turned off; whoever set the old off-by-default setting keeps that choice. Registered, not written, so a reset
+    /// or a never-touched preference keeps following the default.
+    static func registerDefault(_ defaults: UserDefaults = .standard) {
+        let previous = defaults.object(forKey: WatchHistorySetting.previousKey) as? Bool
+        defaults.register(defaults: [settingKey: WatchHistorySetting.initialValue(previous: previous)])
+    }
+
+    /// The tracking addresses cost one read, made only when there's something to report, and at most once per watch.
+    private final class Lookup {
+        var task: Task<WatchTracking?, Never>?
+    }
+    private struct Watch {
+        let videoID: String, session: UUID, duration: Double?, began: Date
+        let cpn = WatchReport.newCPN()
+        let lookup = Lookup()
+        var ledger = WatchLedger()
+        var playing = false, finished = false
+    }
+
+    private let tracking: @MainActor (String) async -> WatchTracking?
+    private let send: @MainActor (URL) async -> Void
+    private let enabled: @MainActor () -> Bool
+    private let signedIn: @MainActor () -> Bool
+    private let historyPaused: @MainActor () async -> Bool?
+    private let developmentSession: @MainActor () -> Bool
+    private let session: @MainActor () -> UUID
+    private let now: @MainActor () -> Date
+    private var watch: Watch?
+    private var lastSend: Task<Void, Never>?
+
+    init(tracking: @escaping @MainActor (String) async -> WatchTracking? = { await YouTubeAccount.watchTracking(videoID: $0) },
+         send: @escaping @MainActor (URL) async -> Void = { await YouTubeAccount.sendWatchPing($0) },
+         enabled: @escaping @MainActor () -> Bool = { UserDefaults.standard.bool(forKey: WatchReporter.settingKey) },
+         signedIn: @escaping @MainActor () -> Bool = { PremiumSession.read() != nil },
+         historyPaused: @escaping @MainActor () async -> Bool? = { await YouTubeAccount.watchHistoryPaused() },
+         developmentSession: @escaping @MainActor () -> Bool = { PremiumSession.watchPingsBlocked },
+         session: @escaping @MainActor () -> UUID = { PremiumSession.generation },
+         now: @escaping @MainActor () -> Date = { Date() }) {
+        self.tracking = tracking; self.send = send; self.enabled = enabled; self.signedIn = signedIn; self.historyPaused = historyPaused
+        self.developmentSession = developmentSession; self.session = session; self.now = now
+    }
+
+    /// Off costs one preference read. `wanted` false is the person's pause rather than a stall or a seek.
+    func sync(playing: Bool, wanted: Bool, position: @autoclosure () -> Double) {
+        guard watch != nil else { return }
+        guard enabled() else { watch?.ledger = WatchLedger(); watch?.playing = false; return }   // turned off: what it knew goes
+        if playing != watch?.playing {
+            watch?.playing = playing
+            watch?.ledger.playing(playing, at: position())
+        }
+        if !playing && !wanted { report(leaving: false) }
+    }
+
+    /// A new item is about to go in. A quality switch or a recovery goes on being the same watch, and so does Try Again on a video that never ended.
+    func itemChanging(to videoID: String?, duration: Double? = nil, continuing: Bool, position: @autoclosure () -> Double) {
+        sync(playing: false, wanted: true, position: position())
+        if continuing || (videoID != nil && watch?.videoID == videoID && watch?.finished == false) { return }
+        report(leaving: true)
+        watch = videoID.map { Watch(videoID: $0, session: session(), duration: duration, began: now()) }
+    }
+
+    func ended(position: @autoclosure () -> Double) {
+        sync(playing: false, wanted: true, position: position())
+        report(leaving: true)
+        watch?.finished = true
+    }
+
+    func released(position: @autoclosure () -> Double) {
+        sync(playing: false, wanted: true, position: position())
+        report(leaving: true)
+        watch = nil
+    }
+
+    /// For checks: everything already handed over has been sent.
+    func settled() async { await lastSend?.value }
+
+    private func allowed(_ expected: UUID) -> Bool { enabled() && signedIn() && !developmentSession() && session() == expected }
+
+    private func report(leaving: Bool) {
+        guard let current = watch, allowed(current.session), let report = watch?.ledger.report(leaving: leaving) else { return }
+        let previous = lastSend, lookup = current.lookup, id = current.videoID, cpn = current.cpn, expected = current.session
+        let moment = WatchReport.Moment(length: current.duration, elapsed: now().timeIntervalSince(current.began), leaving: leaving)
+        // In order, one at a time, and each checks again: the setting or the account can change while they wait.
+        lastSend = Task { [weak self] in
+            await previous?.value
+            guard let self, self.allowed(expected) else { return }
+            // Paused on YouTube: the account asked for nothing to be added, so nothing is said. Unknown goes ahead; YouTube
+            // itself keeps a paused history out.
+            if await self.historyPaused() == true { return }
+            let loader = self.tracking
+            if lookup.task == nil { lookup.task = Task { @MainActor in await loader(id) } }
+            guard let tracking = await lookup.task?.value else { return }
+            for url in report.urls(tracking: tracking, cpn: cpn, at: moment) {
+                guard self.allowed(expected) else { return }
+                await self.send(url)
+            }
+        }
+    }
+}
