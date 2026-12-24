@@ -56,6 +56,87 @@ import TubeCore
     }
 }
 
+/// When a list asks for its next page: as its end comes within a screen of view, however it got there.
+@MainActor @Suite struct NextPageTests {
+    let feeds = FakeFeeds(), next = Answer<FeedPage>()
+    private func videos(_ numbers: Range<Int>) -> [FeedVideo] { numbers.map { .sample($0) } }
+
+    /// Home with 100 videos and a page after them, in a window `size` big.
+    private func home(_ size: CGSize) async -> PageStage {
+        let next = next
+        feeds.homeMore = { try await next() }
+        let app = AppModel.quiet(feeds: feeds)
+        app.library.selection = .home
+        app.library.refreshCurrent()
+        await until({ feeds.home.isWaiting })
+        feeds.home.give(videos(0..<100))
+        await until({ app.library.homeVideos.count == 100 })
+        let stage = PageStage(app, size: size)
+        await stage.settled()
+        #expect(stage.grid?.endInView == false && next.asked == 0)
+        return stage
+    }
+    /// Longer than anything here takes to ask.
+    private func aMoment(_ stage: PageStage) async {
+        for _ in 0..<10 { stage.layOut(); try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    /// On a big display a refreshed Home ends within a screen of view from its first half on, while its request still runs.
+    @Test func aRefreshedListAsksOnceItsOwnRequestIsOver() async {
+        let stage = await home(CGSize(width: 2340, height: 1388)), app = stage.app
+        app.library.refreshCurrent()
+        await until({ feeds.home.isWaiting })
+        feeds.homePart?(videos(200..<235))
+        await until({ stage.layOut(); return stage.grid?.videos.count == 35 })
+        await aMoment(stage)
+        #expect(stage.grid?.endInView == true && next.asked == 0, "one request at a time")
+        feeds.home.give(videos(200..<270))
+        await until({ stage.layOut(); return next.isWaiting }, "its end is still in view")
+    }
+
+    @Test func aListRefusedBecauseAVideoCoversItAsksWhenThatIsLeft() async {
+        let stage = await home(CGSize(width: 1040, height: 800)), app = stage.app
+        app.play(.sample(1))
+        #expect(app.expandedPlayer)
+        stage.scroll?.scrollPage(to: .greatestFiniteMagnitude)
+        await aMoment(stage)
+        #expect(stage.grid?.endInView == true && next.asked == 0, "nobody is reading it")
+        app.goBack()
+        await until({ stage.layOut(); return next.isWaiting })
+    }
+
+    @Test func aListRefusedBecauseAnotherPageIsReadAsksOnceThatIsOver() async {
+        let stage = await home(CGSize(width: 1040, height: 800)), library = stage.app.library
+        library.selection = .latest
+        library.refreshCurrent()
+        await until({ stage.layOut(); return feeds.latest.isWaiting })
+        library.selection = .home
+        await stage.settled()
+        stage.scroll?.scrollPage(to: .greatestFiniteMagnitude)
+        await aMoment(stage)
+        #expect(stage.grid?.endInView == true && next.asked == 0, "one request at a time")
+        feeds.latest.give([])
+        await until({ stage.layOut(); return next.isWaiting })
+    }
+
+    /// In the scroll itself, one page at a time, and no further than a screen beyond view.
+    @Test func aListIsReadAsFarAsItIsScrolled() async {
+        let stage = await home(CGSize(width: 1040, height: 800)), next = next
+        for from in [100, 200, 300] {
+            let asked = next.asked
+            stage.scroll?.scrollPage(to: .greatestFiniteMagnitude)
+            #expect(stage.app.library.loadingMore)
+            for _ in 0..<20 { stage.scroll?.scrollPage(to: stage.offset - 5); stage.layOut(); await Task.yield() }
+            await until({ next.isWaiting })
+            #expect(next.asked == asked + 1)
+            next.give(FeedPage(videos: videos(from..<from + 100), more: { try await next() }))
+            await until({ stage.layOut(); return stage.grid?.videos.count == from + 100 })
+            await aMoment(stage)
+            #expect(next.asked == asked + 1 && stage.grid?.endInView == false)
+        }
+    }
+}
+
 /// What a failed page looks like: the network's symbol only when the network failed.
 @MainActor @Suite struct FailedPageTests {
     @Test func theSymbolFollowsWhatWentWrong() {

@@ -316,8 +316,10 @@ private struct FeedPageView: View {
     }
 
     private func scrolled(_ view: GridView) {
+        guard library.selection == route else { return }
+        askForMore()
         let away = view.pageOffset > 120
-        guard library.selection == route, away != grid.away else { return }
+        guard away != grid.away else { return }
         grid.away = away
         library.setFeedScrolled(away)
     }
@@ -347,7 +349,18 @@ private struct FeedPageView: View {
         return library.hasMore(page) ? More(list: library.page(page)) { library.loadMore(page, retry: $0) } : nil
     }
 
-    /// The next page is fetched when the grid's end comes within a screen of view, so it's usually there before you are.
+    /// The next page is fetched while the grid's end is within a screen of view, so it's usually there before you are. Refused, because
+    /// another page is being read or a video covers this one, it's asked for again on the next scroll or once that's over.
+    ///
+    /// Asked of the grid, not the placeholders under it, whose last place can be from before a page arrived: trusting that loaded a big
+    /// channel page after page, to its first video.
+    private func askForMore() {
+        if grid.view?.endInView == true, !app.expandedPlayer, let more { more.load(false) }
+    }
+    /// How SwiftUI asks: once the new rows are laid out. Its callbacks can also run inside the scroll's own request, before that is noted
+    /// as under way, and would make a second one.
+    private func askSoon() { DispatchQueue.main.async { askForMore() } }
+
     @ViewBuilder private func moreFooter(_ more: More) -> some View {
         if more.list.moreError != nil || more.list.manualContinuation {
             continuationControl(more)
@@ -356,18 +369,21 @@ private struct FeedPageView: View {
             skeletonRow
                 .onGeometryChange(for: Bool.self, of: { proxy in
                     proxy.frame(in: .named("feed-scroll")).minY < 2 * (proxy.bounds(of: .named("feed-scroll"))?.height ?? 0)
-                }) { near in if near && !app.expandedPlayer { more.load(false) } }
-                // Asked of the grid, not this view, whose last geometry can be from before a page arrived: trusting that loaded a big
-                // channel page after page, to its first video.
-                .onChange(of: more.list.loadingMore) { _, busy in
-                    guard !busy else { return }
-                    DispatchQueue.main.async { loadIfEndInView(more) }   // after the new rows' layout
-                }
-                .onChange(of: library.requestsIdled) { _, _ in loadIfEndInView(more) }
+                }) { near in if near { askSoon() } }
+                .modifier(OnceFree(list: more.list, then: askSoon))
         }
     }
-    private func loadIfEndInView(_ more: More) {
-        if grid.view?.endInView == true && !app.expandedPlayer { more.load(false) }
+
+    /// Runs `then` once nothing a next page waits for is left. Read here, so opening and leaving a video doesn't redraw the page.
+    private struct OnceFree: ViewModifier {
+        let list: Page, then: () -> Void
+        @Environment(AppModel.self) private var app
+
+        func body(content: Content) -> some View {
+            content
+                .onChange(of: list.loadingMore || app.library.refreshing || app.expandedPlayer) { _, waits in if !waits { then() } }
+                .onChange(of: app.library.requestsIdled) { _, _ in then() }
+        }
     }
 
     @ViewBuilder private var skeletonRow: some View {

@@ -181,10 +181,10 @@ final class GridView: NSView {
 
     /// How far the whole page is scrolled, clear of the toolbar.
     var pageOffset: CGFloat { enclosingScrollView?.pageOffset ?? 0 }
-    /// The page's end is in view or less than a screen below it.
+    /// The last card is in view or less than a screen below it.
     var endInView: Bool {
-        guard let scroll = enclosingScrollView, let page = scroll.documentView else { return false }
-        return page.frame.height - scroll.contentView.bounds.maxY < scroll.contentView.bounds.height
+        guard let screen = enclosingScrollView?.contentView.bounds.height else { return false }
+        return layoutMap.height - visible.maxY < screen
     }
 
     private func scrollPage(to offset: CGFloat, animated: Bool = false) { glides(to: enclosingScrollView?.scrollPage(to: offset, animated: animated)) }

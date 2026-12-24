@@ -54,13 +54,18 @@ final class FakeFeeds: FeedResolving {
     private(set) var cancelled = 0
     /// The page after Home's first, and a playlist's first page.
     var homeMore: (@MainActor () async throws -> FeedPage)?, playlist: (@MainActor () async throws -> FeedPage)?
+    /// Shows a first part of Home while its answer is awaited.
+    private(set) var homePart: (@MainActor ([FeedVideo]) -> Void)?
 
     func cancel() { cancelled += 1 }
     func subscriptionVideos(since: Date?) async throws -> [FeedVideo] { latestSince.append(since); return try await latest() }
     func subscriptionVideos() async throws -> [FeedVideo] { try await subscriptionVideos(since: nil) }
     func watchLaterPage() async throws -> FeedPage { FeedPage(videos: try await watchLater(), more: nil) }
     func accountHistory() async throws -> FeedPage { FeedPage(videos: try await history(), more: nil) }
-    func homePage(progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage { FeedPage(videos: try await home(), more: homeMore) }
+    func homePage(progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage {
+        homePart = progress
+        return FeedPage(videos: try await home(), more: homeMore)
+    }
     func accountSubscriptions() async throws -> [Channel] { try await subscriptions() }
     func channelFeed(for channel: Channel) async throws -> ChannelFeed { channelsRead.append(channel.id); return try await self.channel() }
     func channelSearchPage(channel: Channel, query: String) async throws -> FeedPage { throw Refused() }
