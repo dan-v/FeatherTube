@@ -62,8 +62,9 @@ struct CookielessSource: MediaSource {
             guard let reply = LivePlayer.helperReply(answer: answer, manifest: whole ?? hour, videoID: videoID, height: ask.choice.height) else { throw SourceFailure(.live) }
             return try decoded(reply, ask)
         case .miss(let miss):
-            // Paid: the end of it signed out. Signed in the account may have the membership or Premium this can't see.
-            if let message = miss.finalMessage, PaidContent.isFinal(signedIn: ask.signedIn, fromAccount: false) { throw Unplayable(message: message) }
+            // Paid: the end of it signed out. Signed in the account may have the membership or Premium this can't see. A stream that
+            // just ended has nothing for an account either.
+            if let message = miss.finalMessage, miss == .justEnded || PaidContent.isFinal(signedIn: ask.signedIn, fromAccount: false) { throw Unplayable(message: message) }
             throw SourceFailure(.video(miss.label))
         }
     }

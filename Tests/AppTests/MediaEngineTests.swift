@@ -160,6 +160,15 @@ private final class FakeMedia: Sendable {
         #expect(media.requests(of: "WEB_REMIX").isEmpty)
     }
 
+    /// Nobody has its files yet, an account or the helper no more than the rest.
+    @Test func aStreamThatJustEndedIsSaidToHave() async throws {
+        var ended = playable("TVHTML5", title: "A stream", loggedIn: true)
+        ended["videoDetails"] = ["videoId": Self.video, "title": "A stream", "lengthSeconds": "0", "isPostLiveDvr": true]
+        media.give("tv_samsung", .json(ended)); media.give("VISIONOS", .json(ended))
+        let error = await #expect(throws: AppFailure.self) { try await resolve(ask(signedIn: true), engine()) }
+        #expect(error.map { FailureMessage.Kind(message: $0.localizedDescription) } == .justEnded)
+    }
+
     @Test func aSessionYouTubeNoLongerTakesSkipsTheAccountsOthers() async throws {
         media.give("tv_samsung", .json(playable("TVHTML5", loggedIn: false)))
         media.give("VISIONOS", .json(playable("VISIONOS", n: false, title: "A title")))
