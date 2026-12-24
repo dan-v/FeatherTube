@@ -31,7 +31,7 @@ enum TubeStyle {
     static let duration = metaEmphasis.monospacedDigit()
     /// Buttons and readouts that change while you look at them (times, counts).
     static let control = TextStyle.control.font
-    /// Duration badges, stack counts.
+    /// Keys, and the duration on a small picture.
     static let badge = TextStyle.badge.font
     /// `.primary` at `alpha`, or at `increased` under Increase Contrast. For the faint fills and edges a view draws itself;
     /// the system's own styles (.secondary, .tertiary) already follow it.
@@ -74,7 +74,6 @@ enum Motion {
     /// `snappy`'s fade would still slide it.
     static var move: Animation? { reduced ? nil : spring }
     private static let spring = Animation.spring(response: 0.32, dampingFraction: 1)
-    static var scroll: Animation? { move }
     /// Hover and press: quick enough to feel attached to the pointer.
     static var hover: Animation { reduced ? fast : .spring(response: 0.22, dampingFraction: 1) }
     /// Overlays, controls and whole pages coming and going.

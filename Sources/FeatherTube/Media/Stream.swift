@@ -57,6 +57,13 @@ struct Stream: Decodable {
         }
     }
 
+    /// One of Premium's formats is there to play, whichever it plays.
+    var listsPremium: Bool {
+        (formatSummaries ?? []).contains { format in
+            format.has_drm != true && ChosenTracks.Track(format).map { $0.isPremium || $0.isPremiumAudio } == true
+        }
+    }
+
     /// The video and audio this stream plays, described from its rendition lines.
     var chosenTracks: ChosenTracks {
         let summaries = formatSummaries ?? []

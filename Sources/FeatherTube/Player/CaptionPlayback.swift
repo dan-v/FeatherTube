@@ -40,12 +40,12 @@ final class CaptionPlayback {
     @ObservationIgnored private var endedAt: Double?
     private var jump: NSObjectProtocol?
     private var load: Task<Void, Never>?
-    private static let session: URLSession = {
+    private static let session: ReplaceableSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 15
-        return URLSession(configuration: configuration)
+        return ReplaceableSession(configuration)
     }()
 
     init(player: AVPlayer, settings: SystemCaptionSettings = .live, defaults: UserDefaults = .standard) {
@@ -214,7 +214,7 @@ final class CaptionPlayback {
     }
 
     static func fetchCues(for track: CaptionTrack) async throws -> [CaptionCue] {
-        let (data, response) = try await Self.session.data(from: track.url)
+        let (data, response) = try await Self.session.data(for: URLRequest(url: track.url))
         if let response = response as? HTTPURLResponse, response.statusCode != 200 { throw HTTPFailure(status: response.statusCode) }
         try Task.checkCancellation()
         let cues = await Task.detached(priority: .userInitiated) { WebVTT.parse(String(decoding: data, as: UTF8.self)) }.value

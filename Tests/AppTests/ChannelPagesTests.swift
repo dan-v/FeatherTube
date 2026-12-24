@@ -52,8 +52,7 @@ import TubeCore
         await until({ first.isWaiting })
         first.give(FeedPage(videos: [.sample(5)], more: nil))
         await until({ !list.refreshing })
-        second.give(FeedPage(videos: [.sample(2)], more: nil))
-        try? await Task.sleep(for: .milliseconds(5))
+        await second.giveLate(FeedPage(videos: [.sample(2)], more: nil))
         #expect(list.videos == [.sample(5)] && !list.loadingMore)
     }
 

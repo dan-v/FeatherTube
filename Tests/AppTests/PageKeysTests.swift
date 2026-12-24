@@ -21,8 +21,8 @@ import TubeCore
         return app
     }
 
-    static func press(_ code: UInt16, _ characters: String = "", held: Bool = false) -> NSEvent {
-        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+    static func press(_ code: UInt16, _ characters: String = "", held: Bool = false, in window: NSWindow? = nil) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0, context: nil,
                          characters: characters, charactersIgnoringModifiers: characters, isARepeat: held, keyCode: code)!
     }
 
@@ -36,7 +36,7 @@ import TubeCore
         defer { window.close() }
         await until({ window.firstResponder is GridKeys.KeyView })
         let keys = try #require(window.firstResponder as? GridKeys.KeyView)
-        func chosen() -> String? { app.keyboardActive ? app.library.channels.first { $0.id == app.keyboardSelection }?.title : nil }
+        func chosen() -> String? { app.library.channels.first { $0.id == app.ringed }?.title }
         // Every session hears what another suite's says of the account, and Escape would put that away first.
         while app.dismissNotice() {}
 
@@ -73,13 +73,36 @@ import TubeCore
         #expect(app.library.selection == .search() && app.library.searchQuery == "lathes again")
     }
 
+    /// The page under it is dimmed, and its own list is longer than the sheet.
+    @Test func whatScrollsAPageScrollsTheShortcutsWhileTheyAreOpen() throws {
+        let app = AppModel.quiet()
+        app.showingShortcuts = true
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.identifier = NSUserInterfaceItemIdentifier(MainWindow.id)
+        window.contentView = NSHostingView(rootView: ShortcutSheetLayer().environment(app))
+        func layOut() { window.contentView?.layoutSubtreeIfNeeded() }
+        layOut()
+        func scrolls(in view: NSView?) -> [NSScrollView] { view.map { ($0 as? NSScrollView).map { [$0] } ?? $0.subviews.flatMap(scrolls) } ?? [] }
+        let list = try #require(scrolls(in: window.contentView).first)
+        func after(_ code: UInt16, _ characters: String = "") -> CGFloat { NSApp.sendEvent(Self.press(code, characters, in: window)); return list.pageOffset }
+        #expect(list.lastOffset > 200)
+        #expect(after(125) == 60 && after(126) == 0, "the arrows")
+        #expect(after(49, " ") > 100 && after(116) == 0, "Space and Page Up")
+        #expect(after(119) == list.lastOffset && after(115) == 0, "End and Home")
+        #expect(after(0, "j") == 0 && app.showingShortcuts)
+        _ = after(53)
+        #expect(!app.showingShortcuts)
+        layOut()
+    }
+
     @Test func escapePutsTheNoticeAwayThenTheRing() {
         let app = AppModel.quiet()
         while app.dismissNotice() {}
         app.playbackLibrary.error = "Something"; app.library.error = "Something else"
-        app.keyboardActive = true
+        app.ringed = "a card"
         #expect(app.notice == "Something else" && app.clearNoticeOrRing())
-        #expect(app.notice == "Something" && app.clearNoticeOrRing() && app.notice == nil && app.keyboardActive)
-        #expect(app.clearNoticeOrRing() && !app.keyboardActive && !app.clearNoticeOrRing())
+        #expect(app.notice == "Something" && app.clearNoticeOrRing() && app.notice == nil && app.ringed != nil)
+        #expect(app.clearNoticeOrRing() && app.ringed == nil && !app.clearNoticeOrRing())
     }
 }

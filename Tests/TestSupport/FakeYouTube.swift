@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 import TubeCore
 @testable import FeatherTube
@@ -27,14 +27,25 @@ struct Refused: Error {}
 final class Answer<Value: Sendable> {
     private var waiting: [CheckedContinuation<Value, any Error>] = []
     private(set) var asked = 0
+    private var had = 0
     func callAsFunction() async throws -> Value {
         asked += 1
+        defer { had += 1 }   // whoever asked goes on from here in the same turn
         return try await withCheckedThrowingContinuation { waiting.append($0) }
     }
     var isWaiting: Bool { !waiting.isEmpty }
     /// Answers the oldest question.
     func give(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(returning: value) }
     func fail(_ error: any Error = Refused(), sourceLocation: SourceLocation = #_sourceLocation) { next(sourceLocation)?.resume(throwing: error) }
+    /// For an answer that's to change nothing: returns once whoever asked has had it and gone on.
+    func giveLate(_ value: Value, sourceLocation: SourceLocation = #_sourceLocation) async { await answerLate(.success(value), sourceLocation) }
+    func failLate(_ error: any Error = Refused(), sourceLocation: SourceLocation = #_sourceLocation) async { await answerLate(.failure(error), sourceLocation) }
+    private func answerLate(_ answer: Result<Value, any Error>, _ sourceLocation: SourceLocation) async {
+        guard let asker = next(sourceLocation) else { return }
+        let before = had
+        asker.resume(with: answer)
+        await until({ had > before }, sourceLocation: sourceLocation)
+    }
     private func next(_ sourceLocation: SourceLocation) -> CheckedContinuation<Value, any Error>? {
         if waiting.isEmpty { Issue.record("Nobody has asked", sourceLocation: sourceLocation); return nil }
         return waiting.removeFirst()
@@ -54,13 +65,18 @@ final class FakeFeeds: FeedResolving {
     private(set) var cancelled = 0
     /// The page after Home's first, and a playlist's first page.
     var homeMore: (@MainActor () async throws -> FeedPage)?, playlist: (@MainActor () async throws -> FeedPage)?
+    /// Shows a first part of Home while its answer is awaited.
+    private(set) var homePart: (@MainActor ([FeedVideo]) -> Void)?
 
     func cancel() { cancelled += 1 }
     func subscriptionVideos(since: Date?) async throws -> [FeedVideo] { latestSince.append(since); return try await latest() }
     func subscriptionVideos() async throws -> [FeedVideo] { try await subscriptionVideos(since: nil) }
     func watchLaterPage() async throws -> FeedPage { FeedPage(videos: try await watchLater(), more: nil) }
     func accountHistory() async throws -> FeedPage { FeedPage(videos: try await history(), more: nil) }
-    func homePage(progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage { FeedPage(videos: try await home(), more: homeMore) }
+    func homePage(progress: @escaping @MainActor ([FeedVideo]) -> Void) async throws -> FeedPage {
+        homePart = progress
+        return FeedPage(videos: try await home(), more: homeMore)
+    }
     func accountSubscriptions() async throws -> [Channel] { try await subscriptions() }
     func channelFeed(for channel: Channel) async throws -> ChannelFeed { channelsRead.append(channel.id); return try await self.channel() }
     func channelSearchPage(channel: Channel, query: String) async throws -> FeedPage { throw Refused() }
@@ -120,6 +136,15 @@ func until(_ condition: () -> Bool, _ what: Comment = "", sourceLocation: Source
         try? await Task.sleep(for: .milliseconds(1))
     }
     Issue.record("Timed out. \(what)", sourceLocation: sourceLocation)
+}
+
+/// For seeing that nothing was asked for: what has begun on the main actor goes as far as it can without an answer. Each turn given up
+/// lets everything that waits for one have it.
+@MainActor func settled() async { for _ in 0..<20 { await Task.yield() } }
+
+extension NSView {
+    /// The first view of this kind in it, itself included: what SwiftUI made of a page.
+    func first<T: NSView>(_ type: T.Type) -> T? { self as? T ?? subviews.lazy.compactMap { $0.first(type) }.first }
 }
 
 extension AppModel {

@@ -21,6 +21,8 @@ extension Resolver: FeedResolving {
                 // The helper would only say the same thing ten seconds later.
                 if rejected.certain { throw error }
             }
+            // The list the helper brings looks like any other, so this is the one place it can be seen.
+            FailureLog.note("Reading \(kind) without the helper", error)
             return nil
         }
     }
@@ -67,27 +69,29 @@ extension Resolver: FeedResolving {
         // Direct signed-in read first; any failure or implausibly short result uses the helper as before.
         let back = since.map { $0.timeIntervalSince1970 - 3600 }
         if let page = try await direct("latest", { try await YouTubeAccount.browseFeed("FEsubscriptions", limit: 100, pages: 10, reachingBack: back) }),
-           page.recognized, !page.videos.isEmpty { return page.videos }
-        return try await helperSubscriptionVideos(recommended: false)
+           !page.videos.isEmpty { return page.videos }
+        // The helper is told how many before it starts: a hundred cover a day, and after longer it's all that Latest keeps.
+        let days = since.map { Date().timeIntervalSince($0) / 86_400 } ?? 0
+        return try await helperSubscriptionVideos(recommended: false, limit: days > 1 ? FeedMerge.limit : 100)
     }
 
-    private func helperSubscriptionVideos(recommended: Bool) async throws -> [FeedVideo] {
+    private func helperSubscriptionVideos(recommended: Bool, limit: Int = 100) async throws -> [FeedVideo] {
         FeedDiagnostics.record(recommended ? "helper.home" : "helper.latest")
-        return Self.parseVideos(try await accountListing(["--flat-playlist", "--playlist-end", "100", "--extractor-args", "youtubetab:approximate_date",
+        return Self.parseVideos(try await accountListing(["--flat-playlist", "--playlist-end", String(limit), "--extractor-args", "youtubetab:approximate_date",
                                                           "--dump-single-json", "--", recommended ? "https://www.youtube.com/feed/recommended" : "https://www.youtube.com/feed/subscriptions"]))
     }
 
     func homePage(progress: @escaping YouTubeAccount.Progress) async throws -> FeedPage {
         if let first = try await direct("home", { try await YouTubeAccount.browseFeed("FEwhat_to_watch", limit: 300, pages: 2, progress: progress) }),
-           first.recognized, !first.videos.isEmpty { return Self.feedPage(first, path: "browse", search: false) }
+           !first.videos.isEmpty { return Self.feedPage(first, path: "browse", search: false) }
         return FeedPage(videos: try await helperSubscriptionVideos(recommended: true), more: nil)
     }
 
     func searchPage(query: String, filter: SearchFilter, progress: @escaping YouTubeAccount.Progress) async throws -> FeedPage {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, query.count <= 300 else { throw AppFailure(message: "Enter a search of 300 characters or fewer.") }
-        // A recognized response with no results is the answer; only an unknown layout falls back to the helper.
-        if let first = try await direct("search", { try await YouTubeAccount.search(query, limit: 300, pages: 2, filter: filter, progress: progress) }), first.recognized {
+        // No results is an answer; only a form the reader doesn't know falls back to the helper.
+        if let first = try await direct("search", { try await YouTubeAccount.search(query, limit: 300, pages: 2, filter: filter, progress: progress) }) {
             return Self.feedPage(first, path: "search", search: true)
         }
         // The helper can't apply these, and unfiltered results under a filter would be wrong.
@@ -114,7 +118,7 @@ extension Resolver: FeedResolving {
     }
 
     func watchLaterPage() async throws -> FeedPage {
-        if let first = try await direct("watch_later", { try await YouTubeAccount.accountList(watchLater: true, limit: 2000, pages: 1) }), first.recognized {
+        if let first = try await direct("watch_later", { try await YouTubeAccount.accountList(watchLater: true) }) {
             return Self.feedPage(first, path: "browse", search: false, account: true)
         }
         return try await helperWatchLaterPage()
@@ -135,9 +139,8 @@ extension Resolver: FeedResolving {
     }
 
     func accountHistory() async throws -> FeedPage {
-        // A recognized empty list is real; only a layout the reader doesn't know goes to the helper. Up to four pages at
-        // first (none cut short, so the continuation follows on from the last video), then more as History is scrolled.
-        if let page = try await direct("history", { try await YouTubeAccount.accountList(watchLater: false, limit: 2000, pages: 4) }), page.recognized {
+        // An empty list is real; only a form the reader doesn't know goes to the helper.
+        if let page = try await direct("history", { try await YouTubeAccount.accountList(watchLater: false) }) {
             return Self.feedPage(page, path: "browse", search: false, account: true)
         }
         FeedDiagnostics.record("helper.history")
@@ -164,7 +167,7 @@ extension Resolver: FeedResolving {
     }
 
     func accountSubscriptions() async throws -> [Channel] {
-        if let direct = try await direct("subscriptions", { try await YouTubeAccount.subscriptions() }), let channels = direct, !channels.isEmpty { return channels }
+        if let channels = try await direct("subscriptions", { try await YouTubeAccount.subscriptions() }), !channels.isEmpty { return channels }
         FeedDiagnostics.record("helper.subscriptions")
         return (try await accountListing(["--flat-playlist", "--playlist-end", "1000", "--dump-single-json", "--", "https://www.youtube.com/feed/channels"]).entries ?? []).compactMap { entry in
             guard let id = entry.id, let title = entry.title,

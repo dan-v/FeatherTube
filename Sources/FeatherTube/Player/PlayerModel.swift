@@ -21,6 +21,8 @@ final class PlayerModel {
     func retryRelated() { details.retryRelated() }
     @ObservationIgnored private(set) lazy var captions = CaptionPlayback(player: player, defaults: preferences)
     @ObservationIgnored private let watchReports: WatchReporter
+    /// YouTube is still being told of something that was watched.
+    var reportsWatch: Bool { watchReports.unsent > 0 }
     /// A watch finished by the app's rule: the end, or left in the outro. The position is where it stopped.
     @ObservationIgnored var onWatchFinished: ((_ video: FeedVideo, _ reachedEnd: Bool, _ position: Double) -> Void)?
     @ObservationIgnored private var sessionChanging = false
@@ -495,13 +497,18 @@ final class PlayerModel {
     }
 
     func openVideo(_ video: FeedVideo, revealPlayer: Bool = true, trigger: OpenTrigger = .user, startAt: Double? = nil, preview: CarriedPreview? = nil, origin: StartOrigin = StartOrigin()) {
-        if currentVideo?.id == video.id, player.currentItem?.status == .readyToPlay, !state.ended, !loading {
+        if isUp(video.id) {
             if revealPlayer && !floatingPlayerOpen { showingPlayer = true }
             if let startAt { seek(to: startAt) }
             preview?.stop()
             return
         }
         startOpen(video.url.absoluteString, video: video, revealPlayer: revealPlayer, trigger: trigger, startAt: startAt, preview: preview, origin: origin, continuing: false)
+    }
+
+    /// This video is in and fine: neither over nor failed, with nothing opening over it. Asked for again, it's only shown.
+    private func isUp(_ id: String?) -> Bool {
+        id != nil && currentVideo?.id == id && player.currentItem?.status == .readyToPlay && !itemIsFailed && !state.ended && !loading
     }
 
     // MARK: Listening
@@ -525,8 +532,12 @@ final class PlayerModel {
 
     /// `patience`: how long to wait for the files' indexes.
     private func prepareMedia(_ stream: Stream, patience: TimeInterval) async throws -> PreparedMedia {
-        if audioOnly, let audio = stream.listeningAudio { return try await NativeMedia.audioOnlyItem(audio, duration: stream.duration) }
-        return try await NativeMedia.item(for: stream, adaptive: qualityOverride == nil, patience: patience)
+        let sound = audioOnly ? stream.listeningAudio : nil
+        let prepared = if let sound { try await NativeMedia.audioOnlyItem(sound, duration: stream.duration) }
+            else { try await NativeMedia.item(for: stream, adaptive: qualityOverride == nil, patience: patience) }
+        // Audio Only was switched while it was made: once more, as it's wanted now.
+        guard (audioOnly && stream.listeningAudio != nil) == (sound != nil) else { return try await prepareMedia(stream, patience: patience) }
+        return prepared
     }
 
     // MARK: A-B loop
@@ -588,7 +599,8 @@ final class PlayerModel {
         }
         let seconds = place
         guard seconds.isFinite, seconds >= 1 || completed else { return }
-        library?.recordWatch(video, seconds: seconds, completed: completed, settled: settled)
+        // Stopped there by a failure, not by the person: near the end, that isn't watched.
+        library?.recordWatch(video, seconds: seconds, completed: completed, settled: settled && !itemIsFailed)
     }
 
     /// Opens a video this app already holds again, for a switch or a recovery rather than a person's choice. `continuing`: it
@@ -596,22 +608,30 @@ final class PlayerModel {
     /// `recoveryReason`: what led to a network recovery (a stream that couldn't be prepared, a playing item that failed with its
     /// last error codes, the network back or a stall), for the startup log.
     private func reopen(_ url: URL, video: FeedVideo?, revealPlayer: Bool = true, trigger: OpenTrigger, continuing: Bool, recoveryReason: String? = nil) {
-        let start = OpenPlan.reopenStart(url, hasItem: player.currentItem != nil, openingStart: pipeline.openingStart)
         startOpen(url.absoluteString, video: video, revealPlayer: revealPlayer, trigger: trigger,
-                  startAt: start, continuing: continuing, recoveryReason: recoveryReason)
+                  startAt: startAskedFor(url), continuing: continuing, recoveryReason: recoveryReason)
+    }
+
+    /// The start this video was asked for with, while it still holds (`OpenPlan.reopenStart`).
+    private func startAskedFor(_ url: URL) -> Double? {
+        OpenPlan.reopenStart(url, currentURL: currentURL, hasItem: player.currentItem != nil, openingStart: pipeline.openingStart)
+    }
+
+    /// The same open again, after it failed: what it asked for still holds, its start and the play or pause it answers to.
+    private func openAgain(_ request: OpenRequest, trigger: OpenTrigger, recoveryReason: String? = nil) {
+        startOpen(request.url.absoluteString, video: request.video, revealPlayer: request.revealPlayer, trigger: trigger,
+                  startAt: request.linkStart, continuing: request.switching, recoveryReason: recoveryReason, answering: request.revision)
     }
 
     func open(_ text: String, video: FeedVideo? = nil, revealPlayer: Bool = true, trigger: OpenTrigger = .user, startAt: Double? = nil) {
         startOpen(text, video: video, revealPlayer: revealPlayer, trigger: trigger, startAt: startAt, continuing: false)
     }
 
-    private func startOpen(_ text: String, video: FeedVideo?, revealPlayer: Bool, trigger: OpenTrigger, startAt: Double?,
-                           preview: CarriedPreview? = nil, origin: StartOrigin = StartOrigin(), continuing: Bool, recoveryReason: String? = nil) {
+    private func startOpen(_ text: String, video: FeedVideo?, revealPlayer: Bool, trigger: OpenTrigger, startAt: Double?, preview: CarriedPreview? = nil,
+                           origin: StartOrigin = StartOrigin(), continuing: Bool, recoveryReason: String? = nil, answering: UInt64? = nil) {
         guard let url = VideoLink.canonicalURL(text) else { preview?.stop(); error = "Enter a YouTube video link or video ID. Shorts links are disabled."; return }
-        let id = VideoLink.videoID(in: url)
         let plan = OpenPlan.make(trigger: trigger, continuing: continuing, switchUnderway: switchingQuality, url: url, currentURL: currentURL,
-                                 hasItem: player.currentItem != nil,
-                                 sameVideoReady: id != nil && currentVideo?.id == id && player.currentItem?.status == .readyToPlay && !state.ended && !loading,
+                                 hasItem: player.currentItem != nil, sameVideoReady: isUp(VideoLink.videoID(in: url)),
                                  linkTime: startAt ?? VideoLink.startTime(text), floatingOpen: floatingPlayerOpen)
         let resolve: OpenPlan.Resolve
         switch plan {
@@ -624,7 +644,7 @@ final class PlayerModel {
         }
         AudioWarmup.begin(); warmingAudio = true
         if trigger.keepsOpeningStart { pipeline.openingStart = (startAt ?? VideoLink.startTime(text)).map { (url, $0) } }
-        let switching = resolve.switching, revision = takeSelection(of: url, resolve)
+        let switching = resolve.switching, revision = takeSelection(of: url, resolve) ?? answering
         if let preview { carry(preview, video) }
         beginStartup(origin, trigger: trigger, recoveryReason: recoveryReason)
         showOpening(url, video: video, revealPlayer: revealPlayer)
@@ -634,8 +654,8 @@ final class PlayerModel {
     }
 
     /// Takes the player for this open, as its plan says: any earlier open stops, and a different video lets go of what belonged
-    /// to the old one. Returns the selection revision this open answers to.
-    private func takeSelection(of url: URL, _ plan: OpenPlan.Resolve) -> UInt64 {
+    /// to the old one. Returns the selection revision this open answers to, if it has one of its own.
+    private func takeSelection(of url: URL, _ plan: OpenPlan.Resolve) -> UInt64? {
         cancelResolution()
         // What the playing video has, before the new one's defaults replace it. A click after a click that's still opening finds those.
         if plan.keepsFloatingSelection, let currentURL, pipeline.requestedURL == currentURL || pipeline.keptSelection?.url != currentURL {
@@ -645,8 +665,9 @@ final class PlayerModel {
         if plan.newVideo {
             // A two-finger scrub left half-done (its fingers' end never came) isn't the next video's.
             if gestureScrub != nil { gestureScrub = nil }
-            endCarried(); recovery.forgetRecoveries(); clearLoop()
+            endCarried(); clearLoop()
         }
+        if plan.forgetsRecoveries { recovery.forgetRecoveries() }
         // Switching videos clears the old one at once instead of leaving its frame and details up while the
         // new one resolves. The floating player keeps playing until the switch, so its window never goes blank.
         if plan.releasesItem { releaseCurrentItem(preservingPreparationFor: url) }
@@ -684,11 +705,10 @@ final class PlayerModel {
     /// Fixes what this open asked for, under the current ticket. The new resolver is the pipeline's, so cancelling stops it, and
     /// a stream prefetched for this video is claimed for it.
     private func makeOpenRequest(_ url: URL, text: String, video: FeedVideo?, revealPlayer: Bool, trigger: OpenTrigger,
-                                 startAt: Double?, switching: Bool, revision: UInt64) -> OpenRequest {
+                                 startAt: Double?, switching: Bool, revision: UInt64?) -> OpenRequest {
         let height = qualityOverride ?? maxHeight, resolver = pipeline.makeResolver(), av1 = allowsAV1(url)
         let linkStart = startAt ?? VideoLink.startTime(text)   // a shared link's timestamp wins over the saved position
-        let selection = OpenSelection(url: url, video: video, av1: av1, linkStart: linkStart, switching: switching, recovering: trigger.isRecovery,
-                                      revision: revision, ticket: pipeline.ticket)
+        let selection = OpenSelection(url: url, video: video, av1: av1, linkStart: linkStart, switching: switching, revision: revision, ticket: pipeline.ticket)
         let releasePrefetch = switching ? nil : PlaybackPrefetch.claimForPlayback(
             Resolver.playbackCacheKey(url, height: height, av1: av1)
         )
@@ -762,21 +782,28 @@ final class PlayerModel {
         pendingTitle = stream.title(orOpenedAs: pendingTitle)
     }
 
-    /// Prepares the stream's item, resolving once more when a reused stream can't be prepared. Nil when a newer open took over.
+    /// Prepares the stream's item, resolving once more when a reused stream can't be prepared, and when a source's files are refused
+    /// (`refusals` so far): the next source answers then. Nil when a newer open took over.
     private func prepareItem(_ stream: inout Stream, source: Resolver.PlaybackSource,
-                             _ request: OpenRequest, _ progress: inout OpenProgress) async throws -> PreparedMedia? {
+                             _ request: OpenRequest, _ progress: inout OpenProgress, refusals: Int = 0) async throws -> PreparedMedia? {
         let url = request.url, height = request.height, av1 = request.av1, resolver = request.resolver
-        // Slow servers are given up on early while there's another try to come. The last one waits as long as a read may take.
-        let patience = recovery.canClaim(url.absoluteString) ? IndexedMedia.startLimit : IndexedMedia.readLimit
+        // Slow servers are given up on early while there's another try to come. The last one, or the only one, as over a picture that
+        // plays on, waits as long as a read may take.
+        let patience = recovery.canClaim(url.absoluteString) && failureFacts(request).waitsForNetwork ? IndexedMedia.startLimit : IndexedMedia.readLimit
         do { return try await prepareMedia(stream, patience: patience) }
-        catch where source.reusesStream
-            && !(error is CancellationError) && !FailureMessage.isConnectionFailure(error) {
-            // Cached and joined streams may have expired or be bound to a previous network.
+        catch where !(error is CancellationError) && !FailureMessage.isConnectionFailure(error) {
+            // One size refused while another plays isn't its source's doing.
+            let refused = refusals < 2 && error as? FragmentIndex.Failure == .refused && (!request.switching || request.trigger.isRecovery)
+                && NativePremium.refusedAtStart(stream)
+            guard refused || source.reusesStream else { throw error }
             try Task.checkCancellation()
             guard pipeline.isCurrent(request.ticket) else { return nil }
             Resolver.evictPlayback(url, height: height, av1: av1)
-            startup.details["reuse_failed"] = true
-            recovery.noteRecovery(url.absoluteString)
+            if refused { startup.details["refused_source"] = stream.source } else {
+                // Cached and joined streams may have expired or be bound to a previous network.
+                startup.details["reuse_failed"] = true
+                recovery.noteRecovery(url.absoluteString)
+            }
             startup.record("reuse_retry_started")
             stream = try await resolver.playback(url, height: height, av1: av1)
             try Task.checkCancellation()
@@ -785,42 +812,52 @@ final class PlayerModel {
             startup.record("reuse_retry_resolved")
             if let audioOverride, let selected = stream.selecting(height: height, av1: av1, audioID: audioOverride) { stream = selected }
             progress.codec = stream.vcodec ?? ""
-            return try await prepareMedia(stream, patience: IndexedMedia.readLimit)
+            return try await prepareItem(&stream, source: .resolved, request, &progress, refusals: refused ? refusals + 1 : refusals)
         }
+    }
+
+    /// What's in can't play on: it failed, or its addresses ran out.
+    private var itemIsFailed: Bool { player.currentItem.map { $0 === recovery.failedItem } == true }
+
+    /// What a failure of this open would find the player doing (`FailureRoute.open`).
+    private func failureFacts(_ request: OpenRequest) -> FailureRoute.OpenFailure {
+        var facts = FailureRoute.OpenFailure()
+        facts.switching = request.switching
+        facts.keptSelectionPlaysOn = pipeline.keptSelection.map { $0.url == currentURL && $0.url != request.url } == true && player.currentItem != nil
+        facts.hasItem = player.currentItem != nil
+        facts.itemIsFailed = itemIsFailed
+        facts.ended = state.ended; facts.wantsToPlay = wantsToPlay; facts.queue = request.trigger == .queue
+        facts.superseded = request.revision != state.intent.revision
+        return facts
     }
 
     /// A failed open retries with H.264, resolves once more, or waits for the network, and otherwise says why.
     /// False when the open doesn't end here: a newer one took over, a retry replaced it, or the network is asked first.
     private func handleOpenFailure(_ error: Error, _ request: OpenRequest, _ progress: OpenProgress) -> Bool {
-        let url = request.url, video = request.video, revealPlayer = request.revealPlayer
-        let resolvedCodec = progress.codec
+        let url = request.url, video = request.video, resolvedCodec = progress.codec
         guard !Task.isCancelled, pipeline.isCurrent(request.ticket) else { return false }
         change { $0.openFailed() }
         if case .lengths(let picture, let sound)? = error as? IndexedPlaylists.Failure {
             startup.details["mismatched_lengths"] = ["picture": picture, "sound": sound]
         }
-        var failure = FailureRoute.OpenFailure()
+        var failure = failureFacts(request)
         failure.decoding = PlaybackRecovery.isDecodeFailure(error)
         failure.av1Retryable = recovery.canRetryWithoutAV1(codec: resolvedCodec, url: url)
         failure.connectionFailure = FailureMessage.isConnectionFailure(error)
+        failure.refused = FailureMessage.Kind(message: FailureMessage.summary(error.localizedDescription)).videoSpecific
         failure.resolved = !resolvedCodec.isEmpty
-        failure.switching = request.switching
-        failure.keptSelectionPlaysOn = pipeline.keptSelection.map { $0.url == currentURL && $0.url != url } == true && player.currentItem != nil
-        failure.hasItem = player.currentItem != nil
-        failure.itemIsFailed = player.currentItem != nil && player.currentItem === recovery.failedItem
-        failure.ended = state.ended; failure.wantsToPlay = wantsToPlay; failure.queue = request.trigger == .queue
         let route = FailureRoute.open(failure, claimable: recovery.canClaim(url.absoluteString))
         if !request.resolver.playbackTimings.isEmpty { startup.details["resolver_timing"] = request.resolver.playbackTimings }
         switch route {
         case .retryWithoutAV1:
             // An AV1 stream that resolved but could not be prepared: this video retries once with H.264.
-            retryWithoutAV1(url: url, video: video, revealPlayer: revealPlayer)
+            giveUpAV1(url)
+            openAgain(request, trigger: .codecFallback)
             return false
         case .reresolve:
             recovery.noteRecovery(url.absoluteString)
             evictStream(url, height: request.height)
-            reopen(url, video: video, revealPlayer: revealPlayer, trigger: .networkRecovery, continuing: request.switching,
-                   recoveryReason: "prepare: " + FailureMessage.logReason(error.localizedDescription))
+            openAgain(request, trigger: .networkRecovery, recoveryReason: "prepare: " + FailureMessage.logReason(error.localizedDescription))
             return false
         case .show(let shown):
             showOpenFailure(error, unreachable: !failure.decoding && failure.connectionFailure, shown, url: url, video: video)
@@ -856,6 +893,12 @@ final class PlayerModel {
         // The stage says what went wrong; the title under it stays the video's, or nothing when it isn't known.
         if player.currentItem == nil { title = video?.title ?? "" }
         if playbackFailure != nil { endCarried() }
+        if let video, FailureMessage.Kind(message: summary).videoSpecific { library?.noteRefused(id: video.id) }
+        // Up Next goes on past it, unless that's the one to stop after.
+        if shown.goesOn, let video, !queueAhead.stops(at: video.id), let next = library?.nextVideo {
+            openVideo(next, revealPlayer: false, trigger: .queue)
+            if self.error == nil { self.error = FailureMessage.skipped(DockMenu.short(video.title), because: summary) }
+        }
     }
 
     private typealias Resolution = (stream: Stream, source: Resolver.PlaybackSource)
@@ -885,6 +928,9 @@ final class PlayerModel {
             if opened.channelTitle.isEmpty { opened.channelTitle = stream.channel ?? stream.uploader ?? (stream.lean ? "" : "YouTube") }
             return opened
         }
+        // A live stream that's over comes back as its recording. That has its own times, and nothing says when the broadcast began: it
+        // starts from the beginning, where the end of the stream would have counted as watched.
+        let continuing = switching && live == isLiveStream
         if isLiveStream != live { isLiveStream = live }
         if !switching {
             pipeline.openingStart = nil; pipeline.keptSelection = nil
@@ -902,9 +948,9 @@ final class PlayerModel {
                                 record: library?.state.record(for: video.id), duration: stream.duration ?? video.duration)
         } : nil
         let saved = resume?.seconds
-        let carried = switching ? place : nil, moment = switching ? liveMoment : nil
+        let carried = continuing ? place : nil, moment = continuing ? liveMoment : nil
         if !switching {
-            if !selection.recovering { change { $0.accept(requestedAt: selection.revision) } }
+            change { $0.accept(requestedAt: selection.revision) }
             captions.setTracks(stream.captionTracks, spokenLanguage: stream.spokenLanguage)
         } else {
             captions.renewTracks(stream.captionTracks)
@@ -920,7 +966,7 @@ final class PlayerModel {
         loudnessGain = Loudness.gain(stream.loudness(listening: incoming.listening))
         install(prepared.item, resources: prepared.resources, resumeAt: carried.flatMap { $0.isFinite ? $0 : nil } ?? selection.linkStart ?? saved,
                 exact: switching || selection.linkStart != nil,
-                continuingSession: switching, liveMoment: moment)
+                continuingSession: continuing, liveMoment: moment)
         details.opened(id, stream, info: WatchInfo(stream, listedAt: video?.timestamp), sameVideo: switching)
         if sponsorBlockEnabled, let id { sponsors.start(videoID: id, duration: stream.duration) }
         if !switching { resumeNotice.show(saved.map { Resumed(position: $0, fromAccount: resume?.fromAccount == true) }) }
@@ -946,7 +992,7 @@ final class PlayerModel {
         removeItemObservers()
         watchReports.itemChanging(to: currentURL?.isFileURL == true ? nil : currentVideo?.id, duration: currentVideo?.duration,
                                   continuing: continuingSession, position: player.currentTime().seconds)
-        if !continuingSession { library?.beginWatchSession(videoID: currentVideo?.id) }
+        if !continuingSession { library?.beginWatchSession(videoID: currentVideo?.id); leavingUpNext = currentVideo?.id }
         change { $0.itemInstalled(continuing: continuingSession) }
         startup.installed(item)
         // With a tenth of the bytes, audio can buffer further ahead and leave the network alone for longer.
@@ -954,10 +1000,7 @@ final class PlayerModel {
         // Play the creator's stereo mix as-is, like the website: AVPlayer otherwise spatializes stereo for AirPods
         // and other headphones (a virtual room with head tracking), which sounds roomy and moves with your head.
         item.allowedAudioSpatializationFormats = []
-        let queuedVideoID = currentVideo?.id
-        itemObservers = PlayerItemObservers(item: item, player: player) { [weak self] event, item in
-            self?.itemEvent(event, item, queuedVideoID: queuedVideoID)
-        }
+        itemObservers = PlayerItemObservers(item: item, player: player) { [weak self] event, item in self?.itemEvent(event, item) }
         let previousResources = mediaResources
         mediaResources = resources
         startupProbe.follow(item)
@@ -1033,17 +1076,17 @@ final class PlayerModel {
         carried = nil
     }
 
-    /// What the installed item says, while it's still the player's (`PlayerItemObservers` drops the rest). `queuedVideoID` is
-    /// the video it was installed for, which Up Next confirms once it's ready.
-    private func itemEvent(_ event: PlayerItemObservers.Event, _ item: AVPlayerItem, queuedVideoID: String?) {
+    /// The video that went in, until an item of it is ready: only then does it leave Up Next. Put there again while it plays, it stays.
+    @ObservationIgnored private var leavingUpNext: String?
+
+    /// What the installed item says, while it's still the player's (`PlayerItemObservers` drops the rest).
+    private func itemEvent(_ event: PlayerItemObservers.Event, _ item: AVPlayerItem) {
         switch event {
         case .status:
             if item.status == .failed { failCurrent(item.error?.localizedDescription ?? "The stream could not be played.", underlying: item.error) }
             else {
                 if item.status == .readyToPlay { goToAwaitedMoment(item); watchTimes(of: item); scheduleBufferWidening(for: item); noteNoVideoSurface() }
-                if item.status == .readyToPlay, let queuedVideoID {
-                    library?.confirmQueuedPlayback(id: queuedVideoID)
-                }
+                if item.status == .readyToPlay, let id = leavingUpNext { leavingUpNext = nil; library?.confirmQueuedPlayback(id: id) }
                 publish()
             }
         case .presentationSize(let size):
@@ -1119,23 +1162,21 @@ final class PlayerModel {
     private func finishVideo(_ item: AVPlayerItem, _ finish: PlaybackEnd.Finish) {
         if finish.consumesStops { queueAhead.ended(currentVideo?.id) }
         saveProgress(completed: true)
+        watchReports.ended(position: item.currentTime().seconds)   // ahead of the pause, which would be reported as one
         change { $0.finished(pausing: finish.pauses) }
         captions.endRewindCaptions()
         captions.videoEnded()
         if finish.pauses { player.pause() }   // after a stall on the last frame the player still has a rate
         publish()
-        watchReports.ended(position: item.currentTime().seconds)
         if currentURL?.isFileURL != true, let currentVideo { onWatchFinished?(currentVideo, true, item.currentTime().seconds) }
         guard finish.continues, currentVideo != nil, let next = library?.nextVideo else { return }
         openVideo(next, revealPlayer: false, trigger: .queue)
     }
 
-    /// Marks the video as AV1-incompatible and reopens it on H.264 from the saved position. Once per video (`canRetryWithoutAV1`).
-    private func retryWithoutAV1(url: URL, video: FeedVideo?, revealPlayer: Bool = true) {
+    /// This video plays H.264 from now on. Once per video (`canRetryWithoutAV1`).
+    private func giveUpAV1(_ url: URL) {
         recovery.noteAV1Failed(url)
         startup.record("av1_fallback")
-        // A codec retry for the installed video has the same position/intent guarantees as a quality change.
-        reopen(url, video: video, revealPlayer: revealPlayer, trigger: .codecFallback, continuing: player.currentItem != nil && currentURL == url)
     }
 
     /// A recovery resolves only the failed video afresh, at the chosen or the default height (`PlaybackRecovery.evict`).
@@ -1152,7 +1193,7 @@ final class PlayerModel {
         pipeline.failedSelection = nil   // Try Again is for this one now, not for a click that failed over it
         if change({ $0.dropHold() }) { surfaces.host?.releaseFrame() }
         guard let url = currentURL, !url.isFileURL else { showFailure(message); return }
-        saveProgress(settled: false)   // stopped here by the failure, not by the person: near the end, that isn't watched
+        saveProgress()
         let item = player.currentItem
         Task { [weak self] in
             let errors = await item?.recentErrors ?? []
@@ -1170,7 +1211,10 @@ final class PlayerModel {
                                  av1Retryable: recovery.canRetryWithoutAV1(codec: installed?.codec ?? "", url: url), wantsToPlay: wantsToPlay,
                                  lostConnection: PlaybackRecovery.lostConnection(underlying, message: message, errors: errors),
                                  claimable: recovery.canClaim(key)) {
-        case .retryWithoutAV1: retryWithoutAV1(url: url, video: currentVideo)
+        case .retryWithoutAV1:
+            // With the same position and play or pause, as a quality change keeps them.
+            giveUpAV1(url)
+            reopen(url, video: currentVideo, revealPlayer: showingPlayer, trigger: .codecFallback, continuing: true)
         case .waitForNetwork:
             // Resolving with no network would fail and spend the recovery, so first ask whether there is one. The answer takes milliseconds.
             waitForNetwork(url, video: currentVideo) { [weak self] in self?.showFailure(FailureMessage.unreachable) }
@@ -1179,12 +1223,14 @@ final class PlayerModel {
             evictStream(url)
             reopen(url, video: currentVideo, revealPlayer: showingPlayer, trigger: .networkRecovery, continuing: true,
                    recoveryReason: "item: " + FailureMessage.logReason(message) + " " + statuses.filter { $0 != 0 }.map(String.init).joined(separator: ","))
-        case .show: showFailure(message)
+        case .show:
+            evictStream(url)   // however it's opened next, that isn't what it gets
+            showFailure(message)
         }
     }
 
     private func showFailure(_ message: String) {
-        saveProgress(settled: false)
+        saveProgress()
         startup.fail(message)
         change { $0.failed(FailureMessage.summary(message, signedIn: signedIn())) }; player.pause(); endCarried()
         publish()
@@ -1271,9 +1317,10 @@ final class PlayerModel {
         recovery.cancelWait()
     }
 
-    /// For `onWatchFinished`, stopping in the outro. Reaching the end has already said so; another account's list isn't this watch's.
+    /// For `onWatchFinished`, stopping in the outro. Reaching the end has already said so, a failure isn't stopping, and another
+    /// account's list isn't this watch's.
     private func watchLeft() {
-        guard !state.ended, !sessionChanging, currentURL?.isFileURL != true,
+        guard !state.ended, !itemIsFailed, !sessionChanging, currentURL?.isFileURL != true,
               let currentVideo, player.currentItem != nil else { return }
         onWatchFinished?(currentVideo, false, player.currentTime().seconds)
     }
@@ -1337,7 +1384,7 @@ final class PlayerModel {
         } else {
             evictStream(url)
             guard player.currentItem != nil, url == currentURL else {
-                open(url.absoluteString, video: video)
+                open(url.absoluteString, video: video, startAt: startAskedFor(url))
                 return
             }
             // From where it stopped, its last picture held, as a recovery does.
@@ -1452,7 +1499,7 @@ final class PlayerModel {
     /// The loop is kept in the stream's own times.
     var loopOnTimeline: ABLoop { loop.isOff ? loop : loop.shifted(by: -timelineStart) }
 
-    /// Plays the queue's next video: where the current one is when something's open, otherwise as a click would. Set by the app.
+    /// Plays the queue's next video (`AppModel.playNext`). Set by the app.
     @ObservationIgnored var playNextInQueue: (() -> Bool)?
 
     /// `,` and `.`: one frame back or forward, pausing first, as on YouTube. Streamed items often can't `step(byCount:)`: a seek.
@@ -1508,8 +1555,9 @@ final class PlayerModel {
     /// The Mac going to sleep: paused, as a person would (waking shouldn't start a video out loud), and where it is saved.
     func pauseForSleep() {
         saveProgress()
-        guard hasSelection, wantsToPlay, phase != .failed else { return }
-        togglePlayback()
+        guard change({ $0.sleep() }) == .pause else { return }
+        player.pause(); carried?.pause()
+        publish()
     }
 
     func undoSponsorSkip() { sponsors.undo(); skipNotice.show(nil) }

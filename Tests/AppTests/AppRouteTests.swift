@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 import TubeCore
 @testable import TestSupport
@@ -65,6 +66,35 @@ extension NavigationTests {
         #expect(library.searchQuery == "@sample" && navigator.searchText == "@sample")
     }
 
+    /// Nothing says it's being looked up, so whatever you go on to meanwhile isn't taken away again.
+    @Test func aChannelsLinkIsDroppedByWhatYouDoNext() async throws {
+        let app = app(), navigator = app.navigator, library = app.library
+        var answer: CheckedContinuation<Channel, any Error>?
+        navigator.lookUpChannel = { _ in try await withCheckedThrowingContinuation { answer = $0 } }
+        navigator.open(.search(query: "one"))
+        let link = try #require(Route(youTubeLink: "https://youtu.be/00000000001"))
+        for (what, next) in [("another search", { library.search(query: "two") }), ("other filters", { library.filterSearch(SearchFilter(uploaded: .week)) }),
+                             ("Back", app.goBack), ("a video", { app.play(.sample(1)) }), ("a video's link", { app.open(link) })] as [(String, () -> Void)] {
+            answer = nil
+            #expect(app.followLink("https://www.youtube.com/@sample") == nil)
+            await until({ answer != nil })
+            next()
+            answer?.resume(returning: .sample(3))
+            try await Task.sleep(for: .milliseconds(20))
+            #expect(library.selection == .search(), "\(what)")
+        }
+        #expect(app.expandedPlayer)
+        app.playback.stop()
+    }
+
+    /// Settings lists every channel with a speed of its own, and you needn't follow one to give it that.
+    @Test func aChannelYouOnlyWatchedHasItsName() {
+        let app = app(), video = FeedVideo.sample(1, channel: .sample(7))
+        #expect(app.channel(forID: video.channelID) == nil)
+        app.playbackLibrary.recordWatch(video, seconds: 60)
+        #expect(app.channel(forID: video.channelID)?.title == Channel.sample(7).title)
+    }
+
     /// With made-up trackpad events in a window that's never shown.
     @Test(.enabled(if: NSEvent.isSwipeTrackingFromScrollEventsEnabled)) func twoFingersSidewaysGoBackAndForward() throws {
         let app = app()
@@ -92,6 +122,21 @@ extension NavigationTests {
         #expect(app.library.selection == .channels)
         try fingers(60, 0); try fingers(40, 200)
         #expect(app.library.selection == .channels, "a short swipe and a scroll down stay")
+    }
+
+    /// The picture's own sideways swipe scrubs, from its top edge to its bottom one.
+    @Test func aSwipeOverThePictureTurnsNoPage() {
+        struct Picture: NSViewRepresentable {
+            func makeNSView(context: Context) -> PlayerContainer { PlayerContainer() }
+            func updateNSView(_ view: PlayerContainer, context: Context) {}
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: VStack(spacing: 0) { Picture().frame(height: 420); Color.gray }.ignoresSafeArea())
+        window.contentView?.layoutSubtreeIfNeeded()
+        func mayStart(below top: Double) -> Bool { NavigationGestures.mayStart(in: window, at: NSPoint(x: 400, y: window.frame.height - top)) }
+        #expect([5, 210, 415].allSatisfy { !mayStart(below: $0) })
+        #expect([425, 595].allSatisfy(mayStart), "under it, the page turns")
     }
 
     @Test func theGoMenusPagesAreInTheSidebarsOrder() {

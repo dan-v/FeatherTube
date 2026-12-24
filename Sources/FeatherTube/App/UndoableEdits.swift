@@ -1,8 +1,8 @@
 import Foundation
 import TubeCore
 
-/// Every change ⌘Z takes back: to Up Next, to what the feeds and History show, to Watch Later. Each is undone by its opposite, made the
-/// same way, so ⇧⌘Z makes it again.
+/// Every change ⌘Z takes back: to Up Next, to what the feeds and History show, to Watch Later, to subscriptions. Each is undone by its
+/// opposite, made the same way, so ⇧⌘Z makes it again.
 @MainActor final class UndoableEdits {
     private let playbackLibrary: PlaybackLibrary, personal: PersonalLibrary, library: Library
     private let undoManager: @MainActor () -> UndoManager?
@@ -16,6 +16,8 @@ import TubeCore
         undoManager()?.registerUndo(withTarget: self, handler: undo)
         undoManager()?.setActionName(name)
     }
+    /// After a restore, or as another account: the lists aren't the ones these changes were made to.
+    func forget() { undoManager()?.removeAllActions(withTarget: self) }
 
     // MARK: The feeds
 
@@ -87,18 +89,32 @@ import TubeCore
         made(name) { $0.arrangeQueue(before, name: name) }
     }
 
-    // MARK: Watch Later and History
+    // MARK: The account's lists
 
     /// ⌘Z does the opposite even before YouTube has answered (the account's write is followed by another), and only in the account it
-    /// was made in.
-    func setWatchLater(_ video: FeedVideo, saved: Bool) {
-        let account = PremiumSession.generation
+    /// was made in. A video still listed is one YouTube didn't remove: there's nothing to put back.
+    func setWatchLater(_ video: FeedVideo, saved: Bool, name: String? = nil) {
+        let account = PremiumSession.generation, name = name ?? (saved ? "Save to Watch Later" : "Remove from Watch Later")
         library.setWatchLater(video: video, saved: saved)
-        made(saved ? "Save to Watch Later" : "Remove from Watch Later") {
-            guard PremiumSession.generation == account else { return }
-            $0.setWatchLater(video, saved: !saved)
+        made(name) {
+            guard PremiumSession.generation == account, saved || !$0.library.wantsInWatchLater(video.id) else { return }
+            $0.setWatchLater(video, saved: !saved, name: name)
         }
     }
+
+    /// As Watch Later's, and only while the channel is still followed, or not, as this left it: one that YouTube refused changed nothing.
+    /// A card knows less of a channel than the list does, which is how it goes back.
+    func setSubscribed(_ channel: Channel, _ subscribed: Bool, name: String? = nil) {
+        let account = PremiumSession.generation, name = name ?? (subscribed ? "Subscribe" : "Unsubscribe")
+        let channel = library.channel(forID: channel.id) ?? channel
+        library.changeSubscription(channel, subscribed: subscribed)
+        made(name) {
+            guard PremiumSession.generation == account, $0.library.wantsToFollow(channel.id) == subscribed else { return }
+            $0.setSubscribed(channel, !subscribed, name: name)
+        }
+    }
+
+    // MARK: History
 
     /// ⌘Z puts back exactly what was there: how far in you were, or, for a video you'd never played, no entry in History at all.
     func toggleWatched(_ video: FeedVideo) {

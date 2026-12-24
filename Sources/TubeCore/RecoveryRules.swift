@@ -75,8 +75,10 @@ public enum FailureRoute: Equatable, Sendable {
         public var restoresKept = false
         /// The failed item is still in and reports ready and waiting: paused, or it would be a spinner for good.
         public var stopsFailedItem = false
-        public init(rollsBack: Bool = false, restoresKept: Bool = false, stopsFailedItem: Bool = false) {
-            self.rollsBack = rollsBack; self.restoresKept = restoresKept; self.stopsFailedItem = stopsFailedItem
+        /// YouTube won't play the queue's next video: it goes on to the one after.
+        public var goesOn = false
+        public init(rollsBack: Bool = false, restoresKept: Bool = false, stopsFailedItem: Bool = false, goesOn: Bool = false) {
+            self.rollsBack = rollsBack; self.restoresKept = restoresKept; self.stopsFailedItem = stopsFailedItem; self.goesOn = goesOn
         }
     }
 
@@ -86,6 +88,8 @@ public enum FailureRoute: Equatable, Sendable {
         public var decoding = false, av1Retryable = false
         /// The error says the connection failed.
         public var connectionFailure = false
+        /// YouTube won't play this one, whatever is tried (`FailureMessage.Kind.videoSpecific`).
+        public var refused = false
         /// The stream had resolved (its codec is known) before the failure.
         public var resolved = false
         /// The open was a switch of the video playing.
@@ -97,20 +101,27 @@ public enum FailureRoute: Equatable, Sendable {
         public var wantsToPlay = false
         /// The open was the queue's next video (`OpenTrigger.queue`).
         public var queue = false
+        /// Play or pause was asked for since.
+        public var superseded = false
         public init() {}
+
+        /// The queue was moving on from a video that's over.
+        private var movingOn: Bool { queue && ended }
+        /// Should it not connect, the network is asked about and it's tried again: playback was wanted (or the queue was moving on), with
+        /// nothing else playing. Otherwise this is its only try.
+        public var waitsForNetwork: Bool { (wantsToPlay || movingOn) && (!hasItem || itemIsFailed || movingOn) }
     }
 
     /// In this order: AV1's fallback; a resolved stream that failed for any reason but the connection, resolved
-    /// afresh if the window allows (`claimable`, read only then); a wait for the network when it couldn't connect and playback was
-    /// wanted (or the queue was moving on) with nothing else playing; otherwise shown.
+    /// afresh if the window allows (`claimable`, read only then); a wait for the network when it couldn't connect
+    /// (`OpenFailure.waitsForNetwork`); otherwise shown.
     public static func open(_ f: OpenFailure, claimable: @autoclosure () -> Bool) -> FailureRoute {
         if f.decoding && f.av1Retryable { return .retryWithoutAV1 }
         let unreachable = !f.decoding && f.connectionFailure
         if !f.decoding && !unreachable && f.resolved && claimable() { return .reresolve }
-        let queueAdvance = f.queue && f.ended
-        let waits = unreachable && (f.wantsToPlay || queueAdvance) && (!f.hasItem || f.itemIsFailed || queueAdvance)
-        let shown = Shown(rollsBack: f.switching, restoresKept: f.keptSelectionPlaysOn, stopsFailedItem: f.hasItem && f.itemIsFailed)
-        return waits ? .waitForNetwork(shown) : .show(shown)
+        let shown = Shown(rollsBack: f.switching, restoresKept: f.keptSelectionPlaysOn, stopsFailedItem: f.hasItem && f.itemIsFailed,
+                          goesOn: f.queue && f.refused && !f.superseded)
+        return unreachable && f.waitsForNetwork ? .waitForNetwork(shown) : .show(shown)
     }
 
     /// The playing item failed (a stream, not a file). In this order: AV1's fallback; a lost connection while playback was wanted

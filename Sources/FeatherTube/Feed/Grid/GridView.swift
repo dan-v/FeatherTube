@@ -41,17 +41,19 @@ final class GridView: NSView {
     /// making cards larger and smaller again, ends where it began.
     private var reflowing: ScrollPlace?
     private var placing = false
+    /// Where the page is gliding to, until it's there.
+    private var glide: (offset: CGFloat, ends: TimeInterval)?
     private let pull = PullGesture()
     private var pinched: CGFloat = 0
 
-    /// Without an app it only draws, for the tests. `keys` off: the arrow keys' ring belongs to another grid.
-    init(app: AppModel? = nil, keys: Bool = true, drawings: CardDrawings = .shared, pictures: GridPictures = GridPictures()) {
+    /// Without an app it only draws, for the tests. Without a `page` the arrow keys' ring belongs to another grid.
+    init(app: AppModel? = nil, page: PageMemory? = nil, drawings: CardDrawings = .shared, pictures: GridPictures = GridPictures()) {
         self.drawings = drawings; self.pictures = pictures
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         self.app = app
-        if let app { pointer = GridPointer(grid: self, app: app); ring = keys ? GridRing(grid: self, app: app) : nil }
+        if let app { pointer = GridPointer(grid: self, app: app); ring = page.map { GridRing(grid: self, app: app, page: $0) } }
     }
     required init?(coder: NSCoder) { nil }
     deinit { if let scrollWatch { NotificationCenter.default.removeObserver(scrollWatch) } }
@@ -109,6 +111,7 @@ final class GridView: NSView {
         if let scrollWatch { NotificationCenter.default.removeObserver(scrollWatch) }
         scrollWatch = nil
         guard window != nil else { return }
+        needsLayout = true   // it can have been laid out already, when it couldn't go to its place yet
         repaint()
         guard let clip = enclosingScrollView?.contentView else { return }
         pull.watch(enclosingScrollView!, offset: { [weak self] in self?.pageOffset ?? 0 }, pulled: { [weak self] in self?.pointer?.hooks.refresh?() })
@@ -143,12 +146,11 @@ final class GridView: NSView {
     }
 
     /// The part of this view on screen, clear of the toolbar, in its own coordinates.
-    var visible: CGRect {
-        guard let scroll = enclosingScrollView else { return .zero }
-        var rect = convert(scroll.contentView.bounds, from: scroll.contentView)
-        let inset = min(rect.height, scroll.contentInsets.top)
-        rect.origin.y += inset; rect.size.height -= inset
-        return rect
+    var visible: CGRect { enclosingScrollView?.sight(of: self) ?? .zero }
+    /// What that will be once a glide under way ends. A key held down is ahead of the page.
+    var resting: CGRect {
+        guard let glide, glide.ends > ProcessInfo.processInfo.systemUptime else { return visible }
+        return visible.offsetBy(dx: 0, dy: glide.offset - pageOffset)
     }
 
     private func still(_ change: () -> Void) {
@@ -180,22 +182,23 @@ final class GridView: NSView {
 
     /// How far the whole page is scrolled, clear of the toolbar.
     var pageOffset: CGFloat { enclosingScrollView?.pageOffset ?? 0 }
-    /// The page's end is in view or less than a screen below it.
+    /// The last card is in view or less than a screen below it.
     var endInView: Bool {
-        guard let scroll = enclosingScrollView, let page = scroll.documentView else { return false }
-        return page.frame.height - scroll.contentView.bounds.maxY < scroll.contentView.bounds.height
+        guard let screen = enclosingScrollView?.contentView.bounds.height else { return false }
+        return layoutMap.height - visible.maxY < screen
     }
 
-    private func scrollPage(to offset: CGFloat, animated: Bool = false) { enclosingScrollView?.scrollPage(to: offset, animated: animated) }
+    private func scrollPage(to offset: CGFloat, animated: Bool = false) { glides(to: enclosingScrollView?.scrollPage(to: offset, animated: animated)) }
+    func glides(to offset: CGFloat?) { glide = offset.map { ($0, ProcessInfo.processInfo.systemUptime + Motion.fadeSeconds) } }
 
-    func turn(_ turn: PageTurn) { enclosingScrollView?.turn(turn, keeping: layoutMap.metrics.header) }
+    func turn(_ turn: PageTurn) { glides(to: enclosingScrollView?.turn(turn, keeping: layoutMap.metrics.header)) }
 
     /// Scrolls the least that shows a card whole, clear of the pinned header. The first row brings what's above the grid with it.
     func reveal(_ index: Int) {
-        let view = visible
-        guard let offset = layoutMap.offset(revealing: index, in: view.minY...max(view.minY, view.maxY), margin: Space.s12) else { return }
+        let view = resting
+        guard let offset = layoutMap.offset(revealing: index, in: view.rows, margin: Space.s12) else { return }
         let first = offset < view.minY && index < layoutMap.metrics.columns
-        scrollPage(to: first ? 0 : pageOffset + offset - view.minY, animated: abs(offset - view.minY) < view.height)
+        scrollPage(to: first ? 0 : pageOffset + offset - visible.minY, animated: abs(offset - view.minY) < view.height)
     }
 
     /// Where the page is: the first card still in view and how far past its top. Nil at the top.
@@ -241,10 +244,7 @@ final class GridView: NSView {
     }
     /// Whether this is what the pointer is on there. Moves are told to every view under the pointer: to a feed hidden by the video
     /// playing over it, and to cards under a panel.
-    func receives(_ point: CGPoint) -> Bool {
-        guard let content = window?.contentView, let frame = content.superview else { return false }
-        return content.hitTest(frame.convert(point, from: self))?.isDescendant(of: self) == true
-    }
+    func receives(_ point: CGPoint) -> Bool { window?.view(under: convert(point, to: nil))?.isDescendant(of: self) == true }
     private func point(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
     override func mouseEntered(with event: NSEvent) { pointer?.moved(to: point(event)) }
     override func mouseMoved(with event: NSEvent) { pointer?.moved(to: point(event)) }

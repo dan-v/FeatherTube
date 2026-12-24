@@ -105,6 +105,9 @@ final class Resolver {
         if leanFailures >= 3, Date().timeIntervalSince(leanFailedAt) > 10 * 60 { leanFailures = 0 }
         return leanFailures < 3
     }
+    /// What one helper process may take, once its turn at the pacer has come.
+    static var limit: TimeInterval = 60
+    static let tookTooLong = "YouTube took too long to answer. Try again."
     private var process: Process?
     private(set) var playbackTimings: [String: Double] = [:]
     /// This run's direct read was told the session no longer signs in, so an empty helper listing isn't an empty feed.
@@ -134,7 +137,7 @@ final class Resolver {
     func cancel() { if let process { Self.terminate(process) } }
 
     /// The bundled helper's version (from versions.json), so caches never outlive the helper that wrote them.
-    static let helperVersion: String = {
+    nonisolated static let helperVersion: String = {
         let urls = [Bundle.main.resourceURL?.appendingPathComponent("versions.json"),
                     URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/.tools/versions.json")].compactMap { $0 }
         for url in urls {
@@ -188,7 +191,7 @@ final class Resolver {
                 try PremiumSession.check(epoch)
                 if authenticated, Self.sessionRejected(reply.err) {
                     WarmResolver.shared.stop()
-                    throw AppFailure(message: FailureMessage.Kind.sessionRejected.message)
+                    throw SessionRejected()
                 }
                 guard reply.status == 0 else {
                     let detail = String(reply.err.suffix(1800))
@@ -199,7 +202,7 @@ final class Resolver {
             } catch let unavailable as WarmResolver.WarmUnavailable {
                 try Task.checkCancellation()
                 // One deadline for the click: a resolve that just timed out shouldn't wait a minute more one-shot.
-                if unavailable.timedOut { throw AppFailure(message: "YouTube took too long to answer. Try again.") }
+                if unavailable.timedOut { throw AppFailure(message: Self.tookTooLong) }
             }
         }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(PrivateScratch.name("resolver"))
@@ -256,7 +259,7 @@ final class Resolver {
         let timeout = DispatchWorkItem { [weak child] in
             if let child { Self.terminate(child) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: timeout)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.limit, execute: timeout)
         defer { timeout.cancel() }
         return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
@@ -299,9 +302,10 @@ final class Resolver {
             }.joined(separator: "\n")
         }
         if status != 0, RequestPacer.isThrottle(message: detail) { await RequestPacer.youTube.throttled() }
-        if authenticated && Self.sessionRejected(detail) { throw AppFailure(message: FailureMessage.Kind.sessionRejected.message) }
+        if authenticated && Self.sessionRejected(detail) { throw SessionRejected() }
         guard status == 0 else {
-            throw AppFailure(message: String(detail.suffix(1800)).isEmpty ? "YouTube didn’t answer. Try again." : String(detail.suffix(1800)),
+            let late = ProcessInfo.processInfo.systemUptime - helperStart >= Self.limit
+            throw AppFailure(message: late ? Self.tookTooLong : detail.isEmpty ? "YouTube didn’t answer. Try again." : String(detail.suffix(1800)),
                              causes: Self.causes(status: status, said: detail))
         }
         if authenticated { Self.noteAuthenticatedRun() }
@@ -332,10 +336,13 @@ final class Resolver {
         ["cookies are no longer valid", "cookies have expired", "unable to log in", "not logged in"].contains(where: detail.lowercased().contains)
     }
 
+    /// Per helper version: the plugin enables a player cache that upstream doesn't version.
+    nonisolated static func helperCache(in caches: URL = AppFolders.caches) -> URL {
+        caches.appendingPathComponent("Resolver").appendingPathComponent(helperVersion)
+    }
+
     /// Options every helper run shares, one-shot or warm.
     static func sharedArguments(executable: URL) -> [String] {
-        // Per helper version: the plugin enables a player cache that upstream doesn't version.
-        let cache = AppFolders.caches.appendingPathComponent("Resolver").appendingPathComponent(helperVersion)
         var runtime: [String] = []
         let denoCandidates = [executable.deletingLastPathComponent().appendingPathComponent("deno"),
                               Bundle.main.resourceURL?.appendingPathComponent("deno"),
@@ -343,7 +350,7 @@ final class Resolver {
         if let bundledDeno = denoCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) {
             runtime = ["--js-runtimes", "deno:\(bundledDeno.path)"]
         }
-        return ["--cache-dir", cache.path, "--socket-timeout", "10", "--retries", "1"] + runtime
+        return ["--cache-dir", helperCache().path, "--socket-timeout", "10", "--retries", "1"] + runtime
     }
 
     static func playbackCacheKey(_ url: URL, height: Int, av1: Bool) -> String {
@@ -385,8 +392,8 @@ final class Resolver {
         } catch {
             try Task.checkCancellation()
             try PremiumSession.check(epoch)
-            // A paid video's answer won't change for asking again.
-            if FailureMessage.Kind(message: FailureMessage.summary(error.localizedDescription)) == .paid { throw error }
+            // What was just said of the video itself won't change for asking again.
+            if PlaybackPrefetch.failsOnlyThisVideo(error) { throw error }
             let retry = try await resolvePlayback(url, height: height, av1: av1)
             PlaybackPrefetch.noteResolved()
             return (retry, .joinFailed)
@@ -399,8 +406,8 @@ final class Resolver {
         return (stream, .resolved)
     }
 
-    /// Every playback resolve, a click's, a hover's or look-ahead's. A private or removed video's failure is kept
-    /// (`UnavailableVideoStore`), so the feeds leave it out; a success clears it.
+    /// Every playback resolve, a click's, a hover's or look-ahead's. What a failure says of the video is kept
+    /// (`UnavailableVideoStore`), so the feeds leave out one that's gone; a success clears it.
     func resolvePlayback(_ url: URL, height: Int, av1: Bool) async throws -> Stream {
         do {
             let stream = try await resolvePlaybackOnce(url, height: height, av1: av1)
@@ -450,7 +457,7 @@ final class Resolver {
         }
         let stream = answer.stream
         try PremiumSession.check(epoch)
-        if stream.isShort { throw AppFailure(message: "Shorts are disabled.") }
+        if stream.isShort { throw AppFailure(message: FailureMessage.Kind.short.message) }
         let media = [stream.url].compactMap { $0 } + (stream.requested_formats ?? []).map(\.url)
             + (stream.formatSummaries ?? []).compactMap(\.url)
         // One without the account's formats is reused for ten minutes, not the hour: the next resolve may have them.
@@ -500,10 +507,12 @@ final class Resolver {
             if FailureMessage.isConnectionFailure(error) { throw error }
             // The account's own refusal: the full read would hear the same, and it says nothing about the lean read.
             switch FailureMessage.Kind(message: FailureMessage.summary(error.localizedDescription)) {
-            case .paid, .privateVideo, .membersOnly, .ageRestricted, .regionBlocked, .upcoming: throw error
+            case .paid, .privateVideo, .membersOnly, .ageRestricted, .regionBlocked, .upcoming, .sessionRejected: throw error
             default: break
             }
             Self.leanFailures += 1
+            // The full read would take as long again.
+            if error.localizedDescription == Self.tookTooLong { throw error }
             throw error as? SourceFailure ?? SourceFailure(.video("helper"))
         }
     }
@@ -530,7 +539,7 @@ struct HelperSource: MediaSource {
     enum Read { case lean, full }
     let resolver: Resolver, url: URL, read: Read
     var name: String { read == .lean ? "helper_lean" : "helper_full" }
-    /// They're the account's, but say nothing of the account's path in this process (`PremiumHealth`).
+    /// They're the account's, but their failures say nothing of its path in this process (`PremiumHealth`).
     let asksAccount = false
 
     func wanted(_ ask: MediaAsk, after failures: [SourceFailure]) -> Bool { read == .full || ask.signedIn }

@@ -104,7 +104,7 @@ private struct ChannelSettings: View {
 
     private var listed: [Channel] {
         let ids = Set(app.playback.channelsWithRates.filter(Channel.isValidID))
-        let known = ids.map { id in app.library.channel(forID: id) ?? Channel(id: id, title: id) }
+        let known = ids.map { id in app.channel(forID: id) ?? Channel(id: id, title: id) }
         return (known + added.filter { !ids.contains($0.id) }).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
@@ -155,7 +155,7 @@ private struct DataSettings: View {
     @State private var dailyCopyTrouble: String?
 
     private func restore() {
-        outcome = app.personal.importBackup(playback: app.playbackLibrary, library: app.library, merge: mergeBackup, beforeRestore: app.playback.stop) ?? outcome
+        outcome = app.personal.importBackup(playback: app.playbackLibrary, library: app.library, merge: mergeBackup, beforeRestore: app.prepareForRestore) ?? outcome
         app.playback.reloadPreferences()
     }
 
@@ -256,16 +256,9 @@ private struct AccountSettings: View {
                     Label { Text(error).textSelection(.enabled) } icon: { Image(systemName: "exclamationmark.circle") }
                         .font(TubeStyle.meta).foregroundStyle(.secondary)
                 }
-                // The one outage that otherwise goes unseen: playback works, just without the account's Premium formats.
-                if session.connected, let since = NativePremium.unreadablePlayerSince {
-                    Label {
-                        Text("YouTube changed its player on \(since.formatted(date: .abbreviated, time: .omitted)). Videos still play, without Premium’s formats, until the app is updated.")
-                            .textSelection(.enabled)
-                    } icon: { Image(systemName: "exclamationmark.triangle") }
-                        .font(TubeStyle.meta).foregroundStyle(.secondary)
-                } else if session.connected, let broken = NativePremium.health.warning(now: Date()) {
-                    // Any other break of the account's path, seen several videos running: said once it's clear, cleared by the next
-                    // video that gets Premium's formats.
+                // The one outage that otherwise goes unseen: playback works, just without the account's Premium formats. Said once it's
+                // clear, several videos running, and cleared by the next one that gets them.
+                if session.connected, let broken = NativePremium.health.warning(now: Date()) {
                     Label {
                         Text("The last \(broken.count) videos played without Premium’s formats since \(broken.since.formatted(date: .abbreviated, time: .shortened)): \(PremiumHealth.describe(broken.reason)). The app keeps asking, and this goes away once a video gets them again.")
                             .textSelection(.enabled)

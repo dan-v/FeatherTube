@@ -11,22 +11,23 @@ enum NativePremium {
     /// A playback error that says 403 (the HTTP status, or CoreMedia's -12660 "HTTP 403: Forbidden") on a stream one of the
     /// player clients gave: URLs refused partway through, the way YouTube enforces a proof-of-origin token.
     static func noteForbiddenIfTV(_ stream: Stream?, statusCodes: [Int], message: String) {
-        // Run-out addresses answer 403 too, whoever asks. A stream kept from before the last launch doesn't say whose it was.
-        guard let stream, let source = stream.source ?? (stream.servedByTVClient ? PlayerClient.tvSamsung.id : nil), !stream.hasExpired,
+        // The helper's don't say whose they are.
+        guard let stream, let source = stream.source ?? (stream.servedByTVClient ? PlayerSource(.tvSamsung, account: true).name : nil),
               statusCodes.contains(where: { $0 == 403 || $0 == -12660 }) || message.contains("403") else { return }
-        MediaEngine.shared.refusedPartway(source, fromAccount: !stream.withoutAccount && PremiumSession.read() != nil, answered: stream.answeredAt)
+        _ = refused(stream, by: source)
     }
 
-    /// YouTube's current player is one this solver can't read: every signed-in start falls back to formats without Premium's.
-    /// Kept until a player is read again, and said in Settings ▸ Account.
-    nonisolated static let unreadableKey = "nativePremiumUnreadablePlayer"
-    nonisolated static func noteUnreadablePlayer(_ version: String) {
-        UserDefaults.standard.set(["version": version, "date": Date()], forKey: unreadableKey)
+    /// A stream's files refused before anything of them was read. True if it was only just given: that's its source's doing, so
+    /// resolving again asks the next one. One from a while ago may be signed for an address the Mac no longer has.
+    static func refusedAtStart(_ stream: Stream, now: Date = Date()) -> Bool {
+        guard let source = stream.source, now.timeIntervalSince(stream.answeredAt) < 60 else { return false }
+        return refused(stream, by: source)
     }
-    /// Since when, if it's so now.
-    static var unreadablePlayerSince: Date? {
-        guard let entry = UserDefaults.standard.dictionary(forKey: unreadableKey), let date = entry["date"] as? Date else { return nil }
-        return date
+
+    private static func refused(_ stream: Stream, by source: String) -> Bool {
+        // Run-out addresses answer 403 too, whoever asks.
+        guard !stream.hasExpired else { return false }
+        return MediaEngine.shared.refused(source, fromAccount: !stream.withoutAccount && PremiumSession.read() != nil, answered: stream.answeredAt)
     }
 
     /// The path's own answers lately (`PremiumHealth`), kept across launches and said in Settings ▸ Account when it's broken.

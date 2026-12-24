@@ -31,10 +31,10 @@ final class PremiumSession {
     @ObservationIgnored private var attentionObserver: NSObjectProtocol?
     private static let service = "personal.FeatherTube.youtube-session", earlierService = EarlierName.bundleID + ".youtube-session"
     private static let account = "youtube-cookies"
-    /// Any change (a save, a sign-out, a retry) drops `lookedUp`, so the next read asks again.
-    private static var cachedCookies: Data? { didSet { lookedUp = false } }
-    /// The last read had an answer, "none" included: signed out, every check (a dozen around launch) went back to
-    /// the Keychain. An unreadable Keychain isn't an answer.
+    /// Any change (a save, a sign-out, a retry) drops what the last read found, so the next one asks again.
+    private static var cachedCookies: Data? { didSet { lookedUp = false; unreadable = nil } }
+    /// Asked, whatever the answer was: every check (a dozen around launch) went back to the Keychain, and one that asks the person
+    /// put its question up again each time.
     private static var lookedUp = false
     static let localSessionURL = AppFolders.support.appendingPathComponent("Development/youtube-session.cookies.txt")
     /// A private development home always uses its own file: it must never read, replace or delete the real Keychain session.
@@ -52,6 +52,8 @@ final class PremiumSession {
     /// The Keychain answered something other than the item or its absence (a prompt denied after a rebuild, a locked keychain):
     /// whether there's a session isn't known, which isn't the same as signed out. Tried again when the app comes back.
     static private(set) var unreadable: OSStatus?
+    /// When that was.
+    static var answered = ContinuousClock.now
 
     init() {
         for key in PreferenceKey.retired { Self.preferences.removeObject(forKey: key) }
@@ -59,31 +61,31 @@ final class PremiumSession {
         if !connected, let status = Self.unreadable { error = Self.unreadableMessage(status) }
         attentionObserver = NotificationCenter.default.addObserver(forName: .sessionAttention, object: nil, queue: .main) { [weak self] note in
             let message = note.userInfo?["message"] as? String
-            MainActor.assumeIsolated { self?.error = message ?? "Playback can continue, but the updated session could not be saved. Reconnect YouTube in Settings." }
+            MainActor.assumeIsolated { self?.error = message ?? "Playback can continue, but the updated session could not be saved. Sign in again in Settings." }
         }
     }
     static func read() -> Data? {
         guard !Self.preferences.bool(forKey: PreferenceKey.sessionDisconnected) else { return nil }
-        if let cachedCookies { return cachedCookies }
-        if lookedUp { return nil }
-        if usesLocalSession {
-            cachedCookies = try? Data(contentsOf: localSessionURL)
-            lookedUp = true
-            return cachedCookies
-        }
-        var (status, found) = keychainItem(service)
-        if status == errSecItemNotFound {
-            // Saved under the app's earlier name: it moves, so signing out can't leave it behind.
-            (status, found) = keychainItem(earlierService)
-            if let found, saveKeychainItem(found) == errSecSuccess { deleteKeychainItem(earlierService) }
-        }
-        unreadable = status == errSecSuccess || status == errSecItemNotFound ? nil : status
+        if cachedCookies != nil || lookedUp { return cachedCookies }
+        let (status, found) = saved()
         cachedCookies = found
-        lookedUp = unreadable == nil
+        lookedUp = true; answered = .now
+        unreadable = status == errSecSuccess || status == errSecItemNotFound ? nil : status
         return cachedCookies
     }
 
     // MARK: The Keychain
+
+    /// The session as it was saved, or why it can't be had. A test answers in the Keychain's place.
+    static var saved: () -> (OSStatus, Data?) = {
+        if usesLocalSession { return (errSecSuccess, try? Data(contentsOf: localSessionURL)) }
+        let item = keychainItem(service)
+        guard item.0 == errSecItemNotFound else { return item }
+        // Saved under the app's earlier name: it moves, so signing out can't leave it behind.
+        let earlier = keychainItem(earlierService)
+        if let found = earlier.1, saveKeychainItem(found) == errSecSuccess { deleteKeychainItem(earlierService) }
+        return earlier
+    }
 
     private static func keychainQuery(_ service: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]

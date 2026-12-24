@@ -117,11 +117,31 @@ extension LibraryTests {
         library.refreshCurrent()
         await until({ feeds.history.isWaiting })
         library.selectHistorySource(.local)
-        feeds.history.fail()
-        try await Task.sleep(for: .milliseconds(5))
+        await feeds.history.failLate()
         #expect(feeds.cancelled == 1 && !library.canRefreshSelection && !library.refreshing && library.pageError == nil && library.error == nil)
         #expect(library.lastUpdated(for: "history") == nil && library.accountHistoryVideos.count == 2)
         #expect(account.writes.isEmpty)
+    }
+
+    /// What was saved ends at its hundredth video, so a fresh list is read again too: it would end there until it's stale.
+    @Test(arguments: [Route.history, .watchLater]) func aKeptListGoesOnAtTheNextLaunch(_ route: Route) async throws {
+        let library = library(), answer = route == .history ? feeds.history : feeds.watchLater
+        library.selection = route
+        library.selectHistorySource(.youtube)
+        library.loadSelectedPageIfNeeded()
+        await give((1...150).map { upload($0) }, to: answer, for: library)
+        library.flush()
+        clock.now += 600
+        let relaunched = self.library()
+        relaunched.selection = route
+        relaunched.selectHistorySource(.youtube)
+        relaunched.loadSelectedPageIfNeeded()
+        #expect(relaunched.page(route.pageKey).videos.count == 100)
+        await until({ answer.isWaiting })
+        answer.give([upload(1)])
+        await until({ !relaunched.refreshing })
+        relaunched.loadSelectedPageIfNeeded()
+        #expect(!relaunched.refreshing, "and once is enough")
     }
 
     // MARK: Subscriptions
@@ -168,6 +188,35 @@ extension LibraryTests {
         #expect(library.videos.map(\.title) == ["Video 1"])
         await give([upload(1)], to: feeds.latest, for: library)
         #expect(library.lastRefresh != nil && library.channels == [.sample(1)])
+    }
+
+    /// Latest's days were read without the channel. Asked for since the last read alone, only its newest would ever be there.
+    @Test(arguments: ["here", "elsewhere"]) func aChannelJustFollowedIsLookedForInAllOfLatestsDays(_ followed: String) async throws {
+        let library = library()
+        try library.restoreChannels([.sample(1)], merge: false)
+        library.refresh()
+        await give([upload(1)], to: feeds.latest, for: library)
+        library.selection = .watchLater
+        if followed == "here" {
+            library.changeSubscription(.sample(2), subscribed: true)
+            await until({ account.subscriptionWrites.isWaiting })
+            account.subscriptionWrites.give(())
+        } else {
+            library.syncSubscriptions()
+            await until({ feeds.subscriptions.isWaiting })
+            feeds.subscriptions.give([.sample(1), .sample(2)])
+        }
+        await until({ library.channels.count == 2 && library.changingChannels.isEmpty && !library.syncingSubscriptions })
+        library.flush()
+        clock.now += 60
+        let next = self.library(), asked = clock.now
+        next.loadSelectedPageIfNeeded()
+        await give([upload(1), .sample(2, channel: .sample(2), timestamp: asked.timeIntervalSince1970 - 13 * 86_400)], to: feeds.latest, for: next)
+        #expect(feeds.latestSince.last == asked - 14 * 86_400 && next.videos.map(\.title) == ["Video 1", "Video 2"])
+        clock.now += 1_000
+        next.loadSelectedPageIfNeeded()
+        await give([upload(1)], to: feeds.latest, for: next)
+        #expect(feeds.latestSince.last == asked, "once")
     }
 
     /// Subscriptions made elsewhere.

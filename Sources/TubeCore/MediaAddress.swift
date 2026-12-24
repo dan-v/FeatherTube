@@ -25,6 +25,12 @@ public enum MediaAddress {
         return [format, encoded, size, value("dur", in: parts) ?? "", value("xtags", in: parts) ?? ""].joined(separator: "/")
     }
 
+    /// The public address it's signed for: asked for from another, it's refused.
+    public static func viewer(_ url: URL) -> String? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.host?.hasSuffix(domain) == true else { return nil }
+        return value("ip", in: parts)
+    }
+
     private static let domain = ".googlevideo.com"
     private static func value(_ name: String, in parts: URLComponents) -> String? { parts.queryItems?.first { $0.name == name }?.value }
 }

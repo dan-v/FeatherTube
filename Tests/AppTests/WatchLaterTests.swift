@@ -46,8 +46,7 @@ import TubeCore
         // The new account saves the same video before the old answer comes.
         list.set(.sample(1), saved: true)
         await until({ account.writes.count == 2 })
-        account.watchLaterWrites.give(())
-        try await Task.sleep(for: .milliseconds(5))
+        await account.watchLaterWrites.giveLate(())
         #expect(told == 0 && list.page.videos.isEmpty && list.changing.count == 1)
         account.watchLaterWrites.give(())
         await until({ list.changing.isEmpty })

@@ -122,7 +122,7 @@ final class Library {
         change(page)
         if !page.defersUpdates { applyHeldAnswer() }
     }
-    /// The page has scrolled back to where it was (or had nowhere to go): a hold waiting for that ends, at the page's real place.
+    /// The page has scrolled back to where it was (or had nowhere to go), and what it held may wait on or go in.
     func scrollSettled(away: Bool) { placed { $0.settle(away: away) } }
     func setFeedScrolled(_ away: Bool) { placed { $0.setScrolled(away) } }
     /// The New videos pill: what's held goes in now, wherever the page is.
@@ -156,11 +156,14 @@ final class Library {
     var pageNeedsAccount: Bool { canRefreshSelection && selectedPageState.error is SessionRejected }
     var error: String?
     /// When the Latest shown was read: what the sidebar's "updated" says, what its freshness is judged by, and how far back the next
-    /// read must reach, so an answer still waiting for the top of the page doesn't move it. Only an account or sign-in change forgets
-    /// it; a subscription change marks Latest stale instead (`latestStale`).
+    /// read must reach, so an answer still waiting for the top of the page doesn't move it. Only another account forgets it; a new
+    /// sign-in or a subscription change marks Latest stale instead (`latestStale`).
     var lastRefresh: Date? { page("latest").read }
-    /// Latest should be read again whatever its age: the channels followed changed.
+    /// Latest should be read again whatever its age: the channels followed changed, or the sign-in did.
     @ObservationIgnored private var latestStale = false
+    /// One of those channels is new: Latest's days were read without it, so the next read goes over all of them.
+    @ObservationIgnored private var latestLacksChannel = false
+    private var latestReach: Date? { lastRefresh.map { latestLacksChannel ? now().addingTimeInterval(-FeedMerge.keepDays * 86_400) : $0 } }
     /// Channel pages, and playlists, visited last, most recent first: sixteen of each are kept.
     private static let recentPageLimit = 16
     @ObservationIgnored private var recentChannelPages: [String] = []
@@ -214,29 +217,41 @@ final class Library {
         if signedOut { subscriptions.forget() }
     }
 
+    /// Told once an account has come or gone: what was done as the last one is over.
+    @ObservationIgnored var accountChanged: () -> Void = {}
+
     private static let accountPages = ["latest", "home", "watchLater", "history"]
+    /// Everything read with the account is read again when it's next shown, and stays until then. Latest keeps the date of its last read,
+    /// which its next one has to reach back to.
+    private func doubtAccountPages() {
+        for key in Self.accountPages where key != "latest" { page(key).read = nil }
+        latestStale = true
+    }
     /// Everything read with the account.
     private func forgetAccountPages() {
         for key in Self.accountPages { page(key).forgetAnswer() }
         updateChannelFacts()
         freshTask?.cancel(); freshTask = nil; freshVideos = []; freshBuiltAt = nil; heldFresh = nil
-        latestStale = false
+        latestStale = false; latestLacksChannel = false
     }
 
     func invalidateAccount() {
         noteSession()
-        if !signedOut, let key = account.key { subscriptions.belong(to: key, fingerprint: account.fingerprint) }
+        // Someone signing in again finds everything as they left it; another account finds nothing of theirs.
+        let same = if !signedOut, let key = account.key { subscriptions.belong(to: key, fingerprint: account.fingerprint) } else { false }
         connectionTrouble(false)
         requests.backoff = RetryBackoff(); clearPageErrors()
         subscriptions.reset(); watchLater.reset()
         cancelRefresh()
+        quietLatest?.cancel(); quietLatest = nil
         for (key, page) in pages {
             _ = page.takeHeld(); page.forgetPaging()
-            if Playlist.isPage(key) { page.forgetAnswer() }
+            if Playlist.isPage(key), !same { page.forgetAnswer() }
         }
-        forgetAccountPages()
+        if same { doubtAccountPages() } else { forgetAccountPages() }
         searching.forgetAnswers()
         save()
+        accountChanged()
     }
 
     func prepareForRestore() {
@@ -339,6 +354,8 @@ final class Library {
         guard historySource != source else { return }
         historySource = source
         if selection == .history {
+            // Another list, on screen from its own place: an answer for it doesn't wait for the last one's top.
+            resetFeedUpdateHold()
             if source == .local, requests.page == "history" { cancelRefresh() }
             else { loadSelectedPageIfNeeded() }
         }
@@ -438,7 +455,7 @@ final class Library {
             let hasCachedUploads = !videos.isEmpty
             // The response may reflect the feed as it stood when the request began.
             // Leave uploads published while it was in flight eligible on the next refresh.
-            let requestedAt = now(), since = lastRefresh
+            let requestedAt = now(), since = latestReach
             // Fresh for you is built beside the account's Home, not after it: usually it's in first and the two draw together.
             if recommended { refreshFresh() }
             request(page: page, message: recommended ? "Finding recommendations…" : "Finding latest videos…", load: { [weak self, account] resolver, requestID in
@@ -470,7 +487,7 @@ final class Library {
     /// Latest's answer merged into the list on screen.
     private func showLatest(_ fresh: [FeedVideo], requestedAt: Date) {
         videos = FeedMerge.merge(fresh, into: videos, followed: Set(channels.map(\.id)), now: now())
-        page("latest").read = requestedAt; latestStale = false
+        page("latest").read = requestedAt; latestStale = false; latestLacksChannel = false
     }
 
     @ObservationIgnored private var quietLatest: Task<Void, Never>?
@@ -480,11 +497,11 @@ final class Library {
     func refreshLatestQuietly() {
         guard selection != .latest, quietLatest == nil, requests.page != "latest", latestStale || stale(lastRefresh),
               requests.backoff.allows("latest.quiet", now: now()), changingChannels.isEmpty, account.signedIn == true else { return }
-        let revision = subscriptions.revision, before = lastRefresh, requestedAt = now()
+        let revision = subscriptions.revision, before = lastRefresh, since = latestReach, requestedAt = now()
         let resolver = requests.makeResolver()
         quietLatest = Task { [weak self] in
-            let answer = await Result { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await resolver.subscriptionVideos(since: before) } }
-            guard let self else { return }
+            let answer = await Result { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await resolver.subscriptionVideos(since: since) } }
+            guard let self, !Task.isCancelled else { return }
             self.quietLatest = nil
             if case .failure(let error) = answer { FailureLog.note("Latest in the background", error) }
             guard let fresh = try? answer.get(), !fresh.isEmpty else { self.requests.backoff.recordFailure("latest.quiet", now: self.now()); return }
@@ -534,7 +551,7 @@ final class Library {
         cancelRefresh()
         // Pages that failed for want of an account can load now.
         requests.backoff = RetryBackoff(); clearPageErrors()
-        for key in Self.accountPages { page(key).read = nil }
+        doubtAccountPages()
         refreshCurrent()
     }
 
@@ -658,7 +675,8 @@ final class Library {
 
     private func loadAccountVideos(watchLater: Bool, force: Bool) {
         let page = watchLater ? "watchLater" : "history", state = self.page(page)
-        guard force || stale(state.read) || watchLater && !state.paginationInitialized else { return }
+        // One kept from the last launch ends at what was saved, with no next page, however fresh.
+        guard force || stale(state.read) || !state.paginationInitialized else { return }
         let revision = self.watchLater.revision
         request(page: page, message: watchLater ? "Loading Watch Later…" : "Loading YouTube history…",
                 load: { [account] resolver, _ in
@@ -695,6 +713,7 @@ final class Library {
     var syncingSubscriptions: Bool { subscriptions.syncing }
     var changingChannels: Set<String> { subscriptions.changing }
     func isFollowing(_ id: String) -> Bool { subscriptions[id] != nil }
+    func wantsToFollow(_ id: String) -> Bool { subscriptions.wants(id) }
     func changeSubscription(_ channel: Channel, subscribed: Bool) { subscriptions.change(channel, subscribed: subscribed) }
     func syncSubscriptions() { subscriptions.sync() }
     /// Coming back to the app: subscriptions made on a phone or the web reach the sidebar, and Latest's fourteen days, without Manage
@@ -703,8 +722,8 @@ final class Library {
 
     private func heard(_ event: Subscriptions.Event) {
         switch event {
-        case .read(let left, let changed):
-            if changed { markLatestStale() }
+        case .read(let left, let joined):
+            if joined || !left.isEmpty { markLatestStale(lacksChannel: joined) }
             // A subscription sync must not eject a channel being browsed.
             if let shown = left.first(where: { $0.id == selection.channelID }) ?? selectedChannel, !isFollowing(shown.id) { browsedChannel = shown }
             let kept = Set(channels.map(\.id)).union(browsedChannel.map { [$0.id] } ?? [])
@@ -718,7 +737,7 @@ final class Library {
             if channel.avatarURL == nil, let picture = page(channel.id).channel?.avatarURL {
                 subscriptions.update(Channel(id: channel.id, title: channel.title, avatarURL: picture))
             }
-            updateChannelFacts(); markLatestStale(); save()
+            updateChannelFacts(); markLatestStale(lacksChannel: true); save()
         case .changed(let channel, subscribed: false):
             videos.removeAll { $0.channelID == channel.id }
             if selection.channelID == channel.id { browsedChannel = channel }
@@ -735,8 +754,9 @@ final class Library {
 
     /// The channels followed changed: Latest is read again, now if it's the page on screen (once subscriptions settle), or
     /// when it's next opened.
-    private func markLatestStale() {
+    private func markLatestStale(lacksChannel: Bool = false) {
         latestStale = true
+        if lacksChannel { latestLacksChannel = true }
         reloadLatestIfShown()
     }
 
@@ -756,7 +776,7 @@ final class Library {
     /// What the last launch left, less what no longer holds.
     private func show(_ saved: FeedCache.Contents) {
         subscriptions.show(saved)
-        latestStale = saved.latestStale
+        latestStale = saved.latestStale; latestLacksChannel = saved.latestLacksChannel
         func fill(_ key: String, _ limit: Int) {
             guard let kept = saved.pages[key] else { return }
             let page = self.page(key)
@@ -778,7 +798,7 @@ final class Library {
         var contents = FeedCache.Contents()
         subscriptions.save(in: &contents)
         // An answer still waiting for the top of the page isn't in `videos`: the next launch asks for it again.
-        contents.latestStale = latestStale || page("latest").held != nil
+        contents.latestStale = latestStale || page("latest").held != nil; contents.latestLacksChannel = latestLacksChannel
         func keep(_ key: String, _ limit: Int) {
             let page = self.page(key)
             contents.pages[key] = .init(videos: Array(page.videos.prefix(limit)), read: page.read, channel: page.channel, header: page.header)

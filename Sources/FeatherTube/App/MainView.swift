@@ -18,7 +18,7 @@ struct RootView: View {
             // Coming back to the app refreshes a page older than 15 minutes (the same rule as switching to it).
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 app.personal.retryLoading(with: app.playbackLibrary)
-                app.retrySession()
+                app.retrySession(comingBack: true)
                 guard !app.library.signedOut, !app.playback.fullScreenMode else { return }
                 app.library.loadSelectedPageIfNeeded(); app.library.refreshLatestQuietly(); app.library.syncSubscriptionsIfDue()
             }
@@ -94,7 +94,7 @@ private struct LookAhead: View {
 }
 
 /// The ⌘K palette and the dim behind it, built only while open.
-private struct PaletteLayer: View {
+struct PaletteLayer: View {
     @Environment(AppModel.self) private var app
     /// Each opening is a new palette: one reopened while the last is still leaving starts empty instead of reviving it.
     @State private var openings = 0
@@ -115,17 +115,16 @@ private struct PaletteLayer: View {
         }
     }
 
-    private var palette: some View {
-        let library = app.library
+    /// Only what would do something here, as the menus have it enabled. A fixed ID for a title that flips, so it keeps its
+    /// "recently used" place either way.
+    static func commands(_ app: AppModel) -> [PaletteCommand] {
         func keys(_ id: String) -> String? { ShortcutCatalog.keys(id) }
-        // Only what would do something here, as the menus have it enabled. A fixed ID for a title that flips, so it keeps its
-        // "recently used" place either way.
         var commands = Route.goPages.map { page, key in PaletteCommand(page.name ?? "", page.symbol, { app.navigator.selectPage(page) }, keys: "⌘\(key)") }
         commands += AppCommand.allCases.filter { $0 != .palette && $0.applies(app) }.map { command in
             PaletteCommand(command.title(app), command.symbol(app), { command.perform(app) }, id: "cmd:" + command.rawValue, keys: command.keys)
         }
         // The selected card's actions, by name and key, as the grid's keys and the card's menu have them.
-        if app.keyboardActive, let id = app.keyboardSelection, !app.expandedPlayer, let video = app.loadedVideos.first(where: { $0.id == id }) {
+        if let id = app.ringed, !app.expandedPlayer, let video = app.loadedVideos.first(where: { $0.id == id }) {
             let queued = app.playbackLibrary.isQueued(id)
             let detail = "Selected video"
             commands += [
@@ -137,15 +136,22 @@ private struct PaletteLayer: View {
                                id: "sel:watchLater", detail: detail, keys: "W"),
                 PaletteCommand(app.playbackLibrary.isWatched(id) ? "Mark as Unwatched" : "Mark as Watched", "checkmark", { app.triage(video, .watched) },
                                id: "sel:watched", detail: detail, keys: "E"),
-                PaletteCommand("Dismiss", "xmark", { app.triage(video, .dismiss) }, id: "sel:dismiss", detail: detail, keys: "X"),
                 PaletteCommand("Copy Link", "link", { app.copy(video.url) }, id: "sel:copyLink", detail: detail, keys: "Y"),
             ]
+            if app.canDismiss(video) {
+                commands.append(PaletteCommand("Dismiss", "xmark", { app.triage(video, .dismiss) }, id: "sel:dismiss", detail: detail, keys: "X"))
+            }
             if let open = app.channelAction(for: video) {
                 commands.append(PaletteCommand("Open \(video.channelTitle)", "person.crop.circle", open, id: "sel:channel", detail: detail, keys: "C"))
             }
         }
+        return commands
+    }
+
+    private var palette: some View {
+        let library = app.library
         let contents = PaletteContents(channels: library.channels, videos: app.loadedVideos, recents: app.playbackLibrary.history.map(\.video),
-                                       used: app.paletteRecents, recentSearches: app.suggester.recent, commands: commands)
+                                       used: app.paletteRecents, recentSearches: app.suggester.recent, commands: Self.commands(app))
         return CommandPalette(contents: contents,
                               playVideo: { app.play($0) }, queueVideo: { app.edits.enqueue([$0]) },
                               openInFloatingPlayer: { app.playInFloatingPlayer($0) },
@@ -228,7 +234,7 @@ private struct ErrorNotice: View {
                 HStack(alignment: .center, spacing: Space.s8) {
                     Image(systemName: "exclamationmark.triangle.fill").font(Icon.regular).foregroundStyle(TubeStyle.warning)
                     Text(FailureMessage.summary(message)).help(FailureMessage.summary(message)).tubeFont(.body).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    if PremiumSession.unreadable != nil, message == app.session.error { Button("Try Again", action: app.retrySession).pageButtons() }
+                    if PremiumSession.unreadable != nil, message == app.session.error { Button("Try Again") { app.retrySession() }.pageButtons() }
                     Button(action: clear) { Image(systemName: app.unsavedNotice != nil ? "folder" : "xmark") }
                         .buttonStyle(QuietButtonStyle(font: Icon.small)).help(app.unsavedNotice != nil ? "Show in Finder" : "Dismiss")
                         .accessibilityLabel(app.unsavedNotice != nil ? "Show the file in Finder" : "Dismiss message")
@@ -245,7 +251,7 @@ private struct ErrorNotice: View {
         .animation(Motion.snappy, value: app.notice)
         .onChange(of: app.notice, initial: true) { _, message in
             guard let message else { return }
-            AccessibilityNotification.Announcement(message).post()
+            AccessibilityNotification.Announcement(FailureMessage.summary(message)).post()
             dismissal?.cancel()
             dismissal = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(10))
@@ -379,7 +385,7 @@ private struct DetailColumn: View {
         .background(SearchDownArrow { window in
             let results = library.selection == .search() && !library.searchQuery.isEmpty && app.navigator.searchText == library.searchQuery
                 && !library.searchResults.isEmpty
-            guard results || app.searchesPage && app.pageHolds(app.navigator.searchText.trimmingCharacters(in: .whitespaces)), app.pageInView else { return false }
+            guard results || app.searchesPage && app.pageHolds(app.navigator.searchText), app.pageInView else { return false }
             window.makeFirstResponder(nil)   // the page takes them (`GridKeys`)
             app.gridEntryRequest &+= 1
             return true
@@ -388,12 +394,7 @@ private struct DetailColumn: View {
             searchFocused = true
         }
         .onSubmit(of: .search) { app.submitSearch() }
-        .onChange(of: library.selection) { old, _ in
-            // History's (or Channels') words narrowed that page; carried to the next page they'd read as its search. Not to a
-            // search, whose words Back, Forward or ⌘K have already put there.
-            if old == .history || old == .channels, library.selection != .search() { app.navigator.searchText = "" }
-            // A new page starts with the pointer in charge: a ring left on (on nothing) would leave every key dead.
-            app.keyboardSelection = nil; app.keyboardActive = false; app.ringIndex = nil
+        .onChange(of: library.selection) { _, _ in
             app.hidePlayer()
             library.loadSelectedPageIfNeeded()
         }

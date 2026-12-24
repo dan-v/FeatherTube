@@ -35,19 +35,17 @@ final class AppModel {
     let suggester = SearchSuggester()
     /// Dismissed videos come back for this session from ⌘K ("Show Dismissed Videos").
     var showDismissed = false
-    /// The card the arrow keys are on, and whether the keyboard is what's driving (draws its ring).
-    var keyboardSelection: String?
-    var keyboardActive = false
-    /// Where the ring was in the page's order when it last moved: when its card leaves (dismissed), the next arrow lands on the card that took its place rather than the page's first. Not observed.
-    @ObservationIgnored var ringIndex: Int?
+    /// The card with the arrow keys' ring, a video or a channel; nil while the pointer drives. Where the arrows go on from after that is
+    /// the page's to remember (`PageMemory.ring`).
+    var ringed: String?
     /// What a key just did where the card doesn't show it, said briefly at the foot of the window (`ConfirmationNotice`).
     private(set) var confirmation: (text: String, id: UUID)?
     func confirm(_ text: String) { confirmation = (text, UUID()) }
     func clearConfirmation(_ id: UUID) { if confirmation?.id == id { confirmation = nil } }
-    /// The card under the pointer, which the grid's keys act on when no card has the ring (`GridKey.target`).
+    /// The card under the pointer, which the grid's keys act on when no card has the ring.
     @ObservationIgnored var hoveredCard: String?
     var searchFocusRequest = 0
-    /// ↓ from the search field onto its results: the grid takes the keys and its ring starts on the first card.
+    /// ↓ from the search field onto its results: the grid takes the keys and its ring starts on the first card in view.
     var gridEntryRequest = 0
     /// Edit ▸ Select Videos: Latest starts (or stops) selecting.
     var selectVideosRequest = 0
@@ -69,6 +67,7 @@ final class AppModel {
         edits = UndoableEdits(playbackLibrary: playbackLibrary, personal: personal, library: library, undoManager: undoManager)
         navigator = Navigator(library: library)
         navigator.uncover = { [weak self] in self?.closePanels(); self?.hidePlayer() }
+        navigator.pageHolds = { [weak self] in self?.pageHolds($0) ?? false }
         gestures.ways = { [weak self] in
             guard let self, !self.playback.fullScreenMode, !self.showingPalette else { return nil }
             return (self.expandedPlayer || self.navigator.canGoBack, !self.expandedPlayer && self.navigator.canGoForward)
@@ -95,6 +94,7 @@ final class AppModel {
         playback.showShortcuts = { [weak self] in self?.showingShortcuts = true }
         playback.toggleUpNext = { [weak self] in self?.showingQueue.toggle() }
         playback.focusSearch = { [weak self] in self?.focusSearch() }
+        playback.playNextInQueue = { [weak self] in self?.playNext() ?? false }
         playback.signIn = { [weak self] in
             guard let self else { return }
             // The sheet is the window's, which full screen covers.
@@ -102,11 +102,13 @@ final class AppModel {
             MainWindow.front { self.session.openSignIn() }
         }
         library.connectionTrouble = { [weak self] trouble in self?.feedNeedsNetwork(trouble) }
-        let cleaner = WatchLaterCleaner(isInWatchLater: { [weak library] in library?.wantsInWatchLater($0) ?? false },
-                                        setWatchLater: { [weak library] in library?.setWatchLater(video: $0, saved: $1) },
-                                        undoManager: undoManager)
+        library.accountChanged = { [weak self] in self?.edits.forget() }
+        let cleaner = WatchLaterCleaner(library: library, edits: edits)
         playback.onWatchFinished = { cleaner.finished($0, reachedEnd: $1, position: $2) }
     }
+
+    /// Before a backup replaces this Mac's lists: what's playing stops, and ⌘Z keeps nothing that would put the old ones back.
+    func prepareForRestore() { playback.stop(); edits.forget() }
 
     /// Held only while a feed page has failed for want of the network.
     @ObservationIgnored private var feedNetworkWait: NetworkWait?
@@ -149,6 +151,7 @@ final class AppModel {
     /// Goes wherever a route points, with its details: a page, or a video at its time.
     func open(_ route: Route) {
         guard route.isWatch else { navigator.open(route); return }
+        navigator.dropLink()
         if let url = route.watchURL { playback.open(url.absoluteString) }
     }
 
@@ -199,15 +202,16 @@ final class AppModel {
 
     /// The page isn't under a video or ⌘K.
     var pageInView: Bool { !expandedPlayer && !showingPalette }
-    /// Unless you've gone on to type somewhere (keys in the grid act on the selected video) or are arrowing through the sidebar.
+    /// Unless you've gone on to type somewhere (keys in the grid act on the selected video), or are arrowing through the sidebar or
+    /// between History's two lists.
     var canFocusGrid: Bool {
-        pageInView && !(mainWindowResponder is NSText) && !(mainWindowResponder is NSTableView)
+        pageInView && !(mainWindowResponder is NSText) && !(mainWindowResponder is NSTableView) && !(mainWindowResponder is NSSegmentedControl)
     }
-    /// History (this Mac's) and Channels, which the search field narrows as you type, with nothing requested.
-    var searchesPage: Bool { (library.selection == .history && library.historySource == .local) || library.selection == .channels }
+    var searchesPage: Bool { navigator.searchesPage }
     /// Whether a page narrowed to these words has anything left on it.
     func pageHolds(_ words: String) -> Bool {
-        library.selection == .channels ? !library.channels(named: words).isEmpty
+        let words = words.trimmingCharacters(in: .whitespaces)
+        return library.selection == .channels ? !library.channels(named: words).isEmpty
             : playbackLibrary.history.contains { FeedListing.matches($0.video, words) }
     }
 
@@ -228,6 +232,12 @@ final class AppModel {
         hidePlayer()
         // Hiding the native responder can make AppKit choose a default control; focus after that transaction.
         DispatchQueue.main.async { [self] in if !playback.showingPlayer { searchFocusRequest &+= 1 } }
+    }
+
+    /// One you follow or have open, or, by its last video's word, one you've watched.
+    func channel(forID id: String) -> Channel? {
+        library.channel(forID: id) ?? playbackLibrary.history.lazy.map(\.video).first { $0.channelID == id && !$0.channelTitle.isEmpty }
+            .map { Channel(id: id, title: $0.channelTitle, avatarURL: $0.avatarURL) }
     }
 
     func channelAction(for video: FeedVideo) -> (() -> Void)? {
@@ -293,10 +303,9 @@ final class AppModel {
 
     func play(_ video: FeedVideo, previewOwner: UUID? = nil, feedHoverEnteredAt: TimeInterval? = nil, pressPreparationAt: TimeInterval? = nil, fromFeedCard: Bool = false) {
         let inputTime = Self.playbackInputTime
-        // Another video than the ring's (from ⌘K, Up Next, the queue): the ring goes, or ⌘K's "Selected video" and the keys would
-        // act on this one with no card on the page showing it. Return on the ring's own card keeps it.
-        if keyboardSelection != video.id { keyboardActive = false }
-        keyboardSelection = video.id
+        navigator.dropLink()
+        // Return on the ring's own card keeps it, for coming back to. Any other way of playing puts the pointer in charge.
+        if ringed != video.id { ringed = nil }
         let sourceFrame = !expandedPlayer && !playback.floatingPlayerOpen ? hero.cardFrame?(video.id) : nil
         // A preview carries on where it is only for a video that starts from the beginning: not one with a position here or, signed in, on the account.
         let resumes = AccountResume.start(localResume: playbackLibrary.resumePosition(for: video.id), account: playback.accountStart(video.id),
@@ -324,6 +333,15 @@ final class AppModel {
         }
         playback.openVideo(video, startAt: preview?.seconds, preview: preview?.carried,
                            origin: StartOrigin(inputTime: inputTime, hoverPreviewPosition: preview?.seconds, hoverSeconds: hoverSeconds, pressLeadSeconds: pressLead))
+    }
+
+    /// The one way to the queue's next video (`PlayerControls.perform(.next)`): the ⏭ discs, ⇧N, the Playback menu and the media key.
+    /// It plays where the current one is (the watch page, full screen, the mini picture or the Floating Player), as the queue's own
+    /// step at the end of a video does; with nothing open, as a click on it would. False when there's none.
+    private func playNext() -> Bool {
+        guard !library.signedOut, let next = playbackLibrary.nextVideo else { return false }
+        if playback.hasSelection { playback.openVideo(next, revealPlayer: false, trigger: .queue) } else { play(next) }
+        return true
     }
 
     /// The picture's own rectangle on the watch page at 16:9, before the page has laid out.
@@ -369,6 +387,34 @@ final class AppModel {
     /// The mini picture's place: the stage shrinks into it and grows out of it.
     private var miniPictureFrame: CGRect { MiniPictureMetrics.frame(in: detailFrame, aspect: playback.videoAspectRatio) }
 
+    // MARK: Sleep and quitting
+
+    /// The Mac is going to sleep, with the main window open or not (Audio Only and the Floating Player play without it).
+    func prepareForSleep() {
+        playback.pauseForSleep()
+        flush()
+    }
+
+    /// Everything stops. True when YouTube still has to be told of a watch or of a change to one of the account's lists, which is worth a
+    /// moment (`QuitWait`): `done` then says when to go.
+    func quit(done: @escaping @MainActor () -> Void) -> Bool {
+        stop()
+        return quitWait.begin(while: { [self] in
+            playback.reportsWatch || !library.changingWatchLater.isEmpty || !library.changingChannels.isEmpty
+        }, done: done)
+    }
+    @ObservationIgnored var quitWait = QuitWait()
+
+    /// The last position is written as playback stops, and must be on disk before the app exits.
+    func stop() {
+        library.cancelRefresh()
+        playback.stop()
+        flush()
+    }
+
+    /// Waits for what's on its way to disk.
+    func flush() { library.flush(); playbackLibrary.flush() }
+
     // MARK: Playlists
 
     /// Play All, Shuffle and Continue from #N: that video now, then the rest of the playlist (shuffled, for Shuffle), then
@@ -384,7 +430,7 @@ final class AppModel {
         let index = videoID.flatMap { id in videos.firstIndex { $0.id == id } } ?? 0
         guard let order = PlaylistTotals.playOrder(videos, from: index, queued: playbackLibrary.queue, limit: limit) else { return }
         edits.arrangeQueue(order.queue, name: shuffle ? "Shuffle Playlist" : "Play Playlist")
-        keyboardActive = false
+        ringed = nil
         play(order.first)
     }
 
@@ -412,8 +458,10 @@ final class AppModel {
     // MARK: A session that couldn't be read
 
     /// The Keychain didn't answer: asked again. A page's Try Again and coming back to the app.
-    func retrySession() {
+    func retrySession(comingBack: Bool = false) {
         guard PremiumSession.unreadable != nil else { return }
+        // Closing the Keychain's own question brings the app to the front too: a declined one would be up again at once.
+        if comingBack, PremiumSession.answered.duration(to: .now) < .seconds(5) { return }
         session.retryUnreadable()
         if PremiumSession.unreadable == nil { library.sessionRead() }
     }
@@ -451,8 +499,8 @@ final class AppModel {
     /// Escape on a page: the notice over it goes first, then the ring.
     func clearNoticeOrRing() -> Bool {
         if dismissNotice() { return true }
-        defer { keyboardActive = false }
-        return keyboardActive
+        defer { ringed = nil }
+        return ringed != nil
     }
 
     // MARK: Card actions
@@ -472,9 +520,12 @@ final class AppModel {
         }
     }
 
-    func changeSubscription(_ channel: Channel, subscribed: Bool) {
-        library.changeSubscription(channel, subscribed: subscribed)
+    /// Dismiss is for where the card goes with it: the feeds, and the videos beside one that's playing.
+    func canDismiss(_ video: FeedVideo) -> Bool {
+        !playbackLibrary.isDismissed(video.id) && (expandedPlayer || !FeedListing.keepsDismissed(library.selection))
     }
+
+    func changeSubscription(_ channel: Channel, subscribed: Bool) { edits.setSubscribed(channel, subscribed) }
 
     /// Saved or removed. What it is now: true for saved.
     @discardableResult

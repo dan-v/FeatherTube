@@ -13,7 +13,7 @@ private struct Canned: MediaSource {
     func answer(_ ask: MediaAsk, _ engine: MediaEngine) async throws -> MediaAnswer {
         guard let reply = ask.videoID.flatMap({ replies[$0] }) else { throw SourceFailure(.video("test")) }
         var stream = try Resolver.decodeStream(reply)
-        stream.lean = true; stream.answeredInProcess = true; stream.withoutAccount = !asksAccount
+        stream.lean = true; stream.answeredInProcess = true; stream.withoutAccount = !asksAccount; stream.source = name
         return MediaAnswer(reply: reply, stream: stream)
     }
 }
@@ -54,6 +54,8 @@ private struct Refusing: MediaSource {
         let stream: [String: Any] = ["title": "A minute", "duration": 60, "url": TestMedia.minute.absoluteString]
         return try! JSONSerialization.data(withJSONObject: stream) + Data("\n[]\n[]\n".utf8)
     }()
+    /// And for a Short no list said was one: upright, and half a minute long.
+    static let short = Data(#"{"title":"A Short","duration":30,"width":360,"height":640,"requested_formats":[{"url":"https://example.invalid/v","vcodec":"avc1"},{"url":"https://example.invalid/a","vcodec":"none"}]}"#.utf8) + Data("\n[]\n[]\n".utf8)
     func url(_ n: Int) -> URL { FeedVideo.sample(n).url }
     func key(_ n: Int, height: Int = 720) -> String { Resolver.playbackCacheKey(url(n), height: height, av1: false) }
     /// A server with files that are all index: enough to prepare a stream, not to play it.
@@ -84,6 +86,72 @@ private struct Refusing: MediaSource {
         #expect(!FileManager.default.fileExists(atPath: PremiumSession.localSessionURL.path))
         session.disconnect()
         #expect(session.error == nil, "removing one that's gone isn't an error")
+    }
+
+    /// What's kept is kept for the account, by its handle: the cookies of each of its sign-ins are new.
+    @Test func theListsFollowWhoeverSignsIn() async throws {
+        #expect(YouTubeAccount.accountKey == YouTubeAccount.sessionFingerprint && YouTubeAccount.accountKey != nil, "without a handle, the sign-in")
+        preferences.set("@somebody", forKey: PreferenceKey.accountHandle)
+        let feeds = FakeFeeds(), library = Library(cacheURL: TestMedia.folder.appending(path: "\(UUID()).sqlite"), makeResolver: { feeds })
+        library.syncSubscriptions()
+        await until({ feeds.subscriptions.isWaiting })
+        feeds.subscriptions.give([.sample(1)])
+        await until({ !library.syncingSubscriptions })
+        let key = YouTubeAccount.accountKey
+        try session.save(Self.cookies("a-newer-sign-in"))
+        #expect(YouTubeAccount.accountKey == key && key?.contains("somebody") == false && library.channels == [.sample(1)])
+        preferences.set("@another", forKey: PreferenceKey.accountHandle)
+        try session.save(Self.cookies("another-account"))
+        #expect(YouTubeAccount.accountKey != key && library.channels.isEmpty && !library.signedOut)
+        session.disconnect()
+        #expect(YouTubeAccount.accountKey == nil && library.signedOut)
+        try session.save(cookies)
+        #expect(!library.signedOut)
+        await finish()
+    }
+
+    /// Answers for the Keychain, which no test may ask.
+    @MainActor private final class StandInKeychain {
+        var answer: (OSStatus, Data?) = (errSecUserCanceled, nil)
+        private(set) var asked = 0
+        private let real = PremiumSession.saved
+        init() { PremiumSession.saved = { [unowned self] in asked += 1; return answer } }
+        func leave() { PremiumSession.saved = real }
+    }
+    /// The app as it is after a launch at which someone declined the Keychain's question.
+    private func launchDeclined() -> (AppModel, StandInKeychain) {
+        session.disconnect()
+        preferences.set(false, forKey: PreferenceKey.sessionDisconnected)
+        let keychain = StandInKeychain(), app = AppModel.quiet()
+        app.library.selection = .channels   // asks for nothing
+        return (app, keychain)
+    }
+
+    /// Each of a dozen checks around launch asked again and put the question back up, and so did closing it, as if the person had come back.
+    @Test func aDeclinedKeychainIsAskedOnce() async {
+        let (app, keychain) = launchDeclined(), account = ConnectedAccount()
+        for _ in 1...10 { #expect(account.signedIn == nil) }
+        #expect(keychain.asked == 1 && app.session.error?.contains("Keychain") == true)
+        app.retrySession(comingBack: true)
+        #expect(keychain.asked == 1)
+        app.retrySession()
+        #expect(keychain.asked == 2, "Try Again doesn't wait")
+        PremiumSession.answered -= .seconds(60)
+        keychain.answer = (errSecSuccess, cookies)
+        app.retrySession(comingBack: true)
+        #expect(keychain.asked == 3 && app.session.connected && app.session.error == nil && account.signedIn == true)
+        keychain.leave()
+        await finish()
+    }
+
+    /// Settings offers both while the Keychain doesn't answer. It went on saying so: signed out, the account's lists stayed on screen, and
+    /// signed in again, a page's Try Again asked the Keychain.
+    @Test(arguments: [true, false]) func signingInOrOutSettlesWhatTheKeychainDidNotAnswer(_ signsIn: Bool) async throws {
+        let (app, keychain) = launchDeclined()
+        if signsIn { try app.session.save(cookies) } else { app.session.disconnect() }
+        #expect(ConnectedAccount().signedIn == signsIn && PremiumSession.unreadable == nil)
+        keychain.leave()
+        await finish()
     }
 
     /// The cookies YouTube has replaced stop working before long, so a new set that can't be kept has to be known about.
@@ -171,13 +239,33 @@ private struct Refusing: MediaSource {
         #expect(youTube.sent.isEmpty)
         leaveYouTube()
 
-        var removed = 0
-        WatchLaterCleaner(isInWatchLater: { _ in true }, setWatchLater: { _, _ in removed += 1 }, undoManager: { nil }, enabled: { true })
-            .finished(.sample(1), reachedEnd: true, position: 600)
+        let app = AppModel.quiet()
+        app.library.page("watchLater").videos = [.sample(1)]
+        WatchLaterCleaner(library: app.library, edits: app.edits, enabled: { true }).finished(.sample(1), reachedEnd: true, position: 600)
         // Never turned on: off.
-        WatchLaterCleaner(isInWatchLater: { _ in true }, setWatchLater: { _, _ in removed += 1 }, undoManager: { nil }, signedIn: { true }, developmentSession: { false })
+        WatchLaterCleaner(library: app.library, edits: app.edits, signedIn: { true }, developmentSession: { false }).finished(.sample(1), reachedEnd: true, position: 600)
+        #expect(app.library.changingWatchLater.isEmpty)
+    }
+
+    /// ⌘Z when another account has signed in meanwhile: the video was taken out of the last one's list.
+    @Test func aChangeIsUndoneOnlyInTheAccountItWasMadeIn() async throws {
+        let account = FakeAccount(), undo = UndoManager(), app = AppModel.quiet(account: account, undo: undo)
+        undo.groupsByEvent = false
+        app.library.page("watchLater").videos = [.sample(1)]
+        undo.beginUndoGrouping()
+        WatchLaterCleaner(library: app.library, edits: app.edits, enabled: { true }, signedIn: { true }, developmentSession: { false })
             .finished(.sample(1), reachedEnd: true, position: 600)
-        #expect(removed == 0)
+        undo.endUndoGrouping()
+        undo.beginUndoGrouping()
+        app.changeSubscription(.sample(2), subscribed: true)
+        undo.endUndoGrouping()
+        await until({ account.watchLaterWrites.isWaiting && account.subscriptionWrites.isWaiting })
+        account.watchLaterWrites.give(()); account.subscriptionWrites.give(())
+        await until({ app.library.changingWatchLater.isEmpty && app.library.changingChannels.isEmpty })
+        try session.save(Self.cookies("another-made-up-cookie"))
+        undo.undo(); undo.undo()
+        #expect(app.library.changingWatchLater.isEmpty && app.library.changingChannels.isEmpty && account.writes.count == 2)
+        await finish()
     }
 
     // MARK: What the account said of a video
@@ -276,10 +364,45 @@ private struct Refusing: MediaSource {
         await finish()
     }
 
+    /// Refused for what it is, and out of the lists from then on.
     @Test func aShortIsRefusedAndNotKept() async throws {
-        helper.answer = Data(#"{"title":"Short","duration":30,"webpage_url":"https://www.youtube.com/shorts/x"}"#.utf8) + Data("\n[]\n[]\n".utf8)
+        helper.answer = Self.short
         let error = await #expect(throws: AppFailure.self) { try await Resolver().resolvePlayback(self.url(8), height: 720, av1: false) }
-        #expect(error?.localizedDescription == "Shorts are disabled." && Resolver.cachedPlayback(key(8)) == nil)
+        #expect(error?.localizedDescription == FailureMessage.Kind.short.message && Resolver.cachedPlayback(key(8)) == nil)
+        #expect(UnavailableVideoStore.shared.goneIDs.contains(FeedVideo.sample(8).id))
+        await finish()
+    }
+
+    /// What a hover was just told of the video is the click's answer too.
+    @Test func aRefusalOfTheVideoIsntAskedForTwice() async {
+        helper.answer = Self.short
+        helper.holds = true
+        PlaybackPrefetch.start(url(9), height: 720, av1: false, fromPointer: true)
+        let click = Resolver()
+        click.qualityOfService = .userInitiated
+        let clicked = Task { try await click.playback(self.url(9), height: 720, av1: false) }
+        await until({ self.helper.runs == 1 && PlaybackPrefetch.state(key(9))?.urgent == true })
+        helper.holds = false
+        let error = await #expect(throws: AppFailure.self) { try await clicked.value }
+        #expect(error?.localizedDescription == FailureMessage.Kind.short.message && helper.runs == 1)
+        await finish()
+    }
+
+    /// A click has one deadline: the full read isn't asked after a lean one that ran out of time.
+    @Test func aHelperThatTakesTooLongIsTheLast() async {
+        Resolver.limit = 0.2
+        defer { Resolver.limit = 60 }
+        helper.holds = true
+        let error = await #expect(throws: AppFailure.self) { try await Resolver().resolvePlayback(self.url(10), height: 720, av1: false) }
+        #expect(error?.message == Resolver.tookTooLong && helper.runs == 1)
+        await finish()
+    }
+
+    /// The full read goes with the same session.
+    @Test func aSessionTurnedDownOnTheLeanReadIsTheLastWord() async {
+        helper.warn("WARNING: [youtube] The provided YouTube account cookies are no longer valid.")
+        let error = await #expect(throws: (any Error).self) { try await Resolver().resolvePlayback(self.url(12), height: 720, av1: false) }
+        #expect(error?.localizedDescription == FailureMessage.Kind.sessionRejected.message && helper.runs == 1)
         await finish()
     }
 
@@ -382,7 +505,74 @@ private struct Refusing: MediaSource {
         await finish(model)
     }
 
+    /// It answers, and its files are refused from the first byte: a token YouTube now wants, or a challenge solved wrongly.
+    @Test func aSourceWhoseFilesAreRefusedIsPassedOver() async {
+        let refusing = indexes(), serving = indexes(), videos = [31, 32].map { FeedVideo.sample($0) }
+        refusing.set { $0.refusing = true }
+        func source(_ name: String, _ server: DistantServer) -> Canned {
+            Canned(name: name, asksAccount: name == "account", replies: Dictionary(uniqueKeysWithValues: videos.map { ($0.id, server.reply()) }))
+        }
+        Resolver.standIns = [source("account", refusing), source("second", refusing), source("third", serving)]
+        let model = PlayerModel.quiet()
+        for (n, video) in videos.enumerated() {
+            model.openVideo(video)
+            await until({ !model.loading && model.player.currentItem != nil && model.currentVideo?.id == video.id }, "it's in")
+            #expect(model.installed?.stream.source == "third" && model.error == nil && helper.runs == 0)
+            // The next click doesn't find out again.
+            #expect((model.startup.details["refused_source"] != nil) == (n == 0))
+            #expect(MediaEngine.shared.offReason("account") == "forbidden" && MediaEngine.shared.offReason("second") == "forbidden")
+        }
+        await finish(model)
+    }
+
+    /// An address from a while ago may be signed for one the Mac no longer has: its source is asked again before anyone is blamed.
+    @Test func anOldAddressRefusedBlamesNobody() async throws {
+        let server = indexes()
+        server.set { $0.refusing = true; $0.allowed = "fresh" }
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [FeedVideo.sample(33).id: server.reply(.init(mark: "fresh=1"))])]
+        let model = PlayerModel.quiet(), video = FeedVideo.sample(33)
+        var old = server.stream()
+        old.source = "account"; old.answeredAt = ago(120)
+        MediaEngine.shared.streams.keep(old, for: Resolver.playbackCacheKey(video.url, height: model.maxHeight, av1: model.allowsAV1(video.url)), until: Date() + 600)
+        model.openVideo(video)
+        await until({ !model.loading && model.player.currentItem != nil })
+        #expect(model.startup.details["reuse_failed"] as? Bool == true && model.installed?.stream.source == "account" && model.error == nil)
+        #expect(!NativePremium.refusedAtStart(try #require(model.installed?.stream), now: Date() + 120) && MediaEngine.shared.offReason("account") == nil)
+        await finish(model)
+    }
+
+    @Test func aSizeRefusedWhileAnotherPlaysBlamesNobody() async {
+        let server = indexes(), video = FeedVideo.sample(34)
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [video.id: server.reply()])]
+        let model = PlayerModel.quiet()
+        model.openVideo(video)
+        await until({ !model.loading && model.player.currentItem != nil })
+        let playing = model.player.currentItem
+        IndexStore.shared.clear()
+        for size in ["low.mp4", "high.mp4"] { server.every(size, .status(403)) }   // the one picked, now and once it's resolved again
+        model.setQuality(180)
+        await until({ !model.loading })
+        #expect(model.player.currentItem === playing && model.qualityOverride == nil && model.error != nil)
+        #expect(MediaEngine.shared.offReason("account") == nil)
+        await finish(model)
+    }
+
     // MARK: Look-ahead
+
+    /// Found out ahead, a refusal costs the click nothing, for this video or the others its source gave.
+    @Test func whatLookAheadIsRefusedTheClickDoesntAskFor() async throws {
+        let refusing = indexes(), serving = indexes(), ids = [1, 2].map { FeedVideo.sample($0).id }
+        refusing.set { $0.refusing = true }
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [ids[0]: refusing.reply(), ids[1]: refusing.reply()]),
+                             Canned(name: "second", asksAccount: false, replies: [ids[0]: serving.reply()])]
+        _ = try await Resolver().resolvePlayback(url(2), height: 720, av1: false)
+        #expect(Resolver.cachedPlayback(key(2)) != nil)
+        PlaybackPrefetch.start(url(1), height: 720, av1: false, fromPointer: true)
+        await until({ PlaybackPrefetch.state(key(1)) == nil })
+        #expect(Resolver.cachedPlayback(key(1)) == nil && Resolver.cachedPlayback(key(2)) == nil)
+        #expect(try await Resolver().playback(url(1), height: 720, av1: false).source == "second")
+        await finish()
+    }
 
     /// Background work joining look-ahead's resolve leaves it in the background; a click doesn't, and makes it a click's.
     @Test func onlyAClickPromotesLookAhead() async {
@@ -412,16 +602,17 @@ private struct Refusing: MediaSource {
 
     /// One private video in Latest's first row had ended every preview after it.
     @Test func onlyAFailureThatIsntTheVideosOwnHoldsUpTheNext() async {
-        func goesOn(after message: String) async -> Bool {
-            Resolver.standIns = [Refusing(message: message)]
+        func goesOn(after source: any MediaSource) async -> Bool {
+            Resolver.standIns = [source]
             PlaybackPrefetch.start(url(1), height: 720, av1: false)
             await until({ PlaybackPrefetch.state(key(1)) == nil })
             PlaybackPrefetch.start(url(2), height: 720, av1: false)
             defer { PlaybackPrefetch.cancelAll(); PlaybackPrefetch.noteResolved() }
             return PlaybackPrefetch.state(key(2)) != nil
         }
-        #expect(await goesOn(after: "Private video. If the owner of this video has granted you access, please sign in."))
-        #expect(await !goesOn(after: "YouTube didn’t answer. Try again."))
+        #expect(await goesOn(after: Refusing(message: "Private video. If the owner of this video has granted you access, please sign in.")))
+        #expect(await goesOn(after: Canned(name: "account", asksAccount: true, replies: [FeedVideo.sample(1).id: Self.short])), "a Short")
+        #expect(await !goesOn(after: Refusing(message: "YouTube didn’t answer. Try again.")))
         await finish()
     }
 

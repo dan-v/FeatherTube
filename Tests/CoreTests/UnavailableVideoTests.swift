@@ -20,6 +20,7 @@ import TubeCore
             #expect(UnavailableVideos.reason(forFailure: raw) == nil, Comment(rawValue: raw))
         }
         #expect(UnavailableVideos.Reason.privateVideo.gone && UnavailableVideos.Reason.removed.gone)
+        #expect(UnavailableVideos.reason(forFailure: FailureMessage.Kind.short.message) == .short && UnavailableVideos.Reason.short.gone, "Shorts are never shown")
         #expect(!UnavailableVideos.Reason.membersOnly.gone && !UnavailableVideos.Reason.ageRestricted.gone && !UnavailableVideos.Reason.regionBlocked.gone)
 
         var known = UnavailableVideos()

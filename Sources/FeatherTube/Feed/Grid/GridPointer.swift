@@ -227,7 +227,8 @@ import TubeCore
     }
 
     func play(_ video: FeedVideo, preparedAt: TimeInterval? = nil) {
-        app.keyboardActive = false
+        grid.ring?.start(from: video.id)
+        app.ringed = nil
         app.play(video, previewOwner: intent.owner, feedHoverEnteredAt: intent.video?.id == video.id ? intent.enteredAt : nil,
                  pressPreparationAt: preparedAt, fromFeedCard: true)
         intent.stop()   // playback has claimed what it wanted of it by now

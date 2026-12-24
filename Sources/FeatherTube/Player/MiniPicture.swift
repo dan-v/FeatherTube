@@ -85,9 +85,9 @@ extension AppModel {
     }
 }
 
-/// The compact chrome over the mini picture (`CompactChromeStyle.mini`), as the Floating Player has it. Built the first time the
-/// picture shows, a turn after, so mounting the mini picture with each video costs an empty view and a Back's first frame
-/// doesn't pay for building it; on screen only while the picture is.
+/// The controls over the mini picture (`MiniChromeView`). Built the first time the picture shows, a turn after, so mounting the mini
+/// picture with each video costs an empty view and a Back's first frame doesn't pay for building it; on screen only while the
+/// picture is.
 private struct MiniChromeLayer: NSViewRepresentable {
     let app: AppModel
     let shown: Bool
@@ -96,9 +96,9 @@ private struct MiniChromeLayer: NSViewRepresentable {
     static func dismantleNSView(_ slot: MiniChromeSlot, coordinator: ()) { slot.dismantle() }
 }
 
-final class MiniChromeSlot: NSView, CompactChromeHost {
+final class MiniChromeSlot: NSView {
     private weak var app: AppModel?
-    private(set) var chrome: CompactChromeView?
+    private(set) var chrome: MiniChromeView?
     private var shown = false
 
     init(app: AppModel) {
@@ -116,8 +116,7 @@ final class MiniChromeSlot: NSView, CompactChromeHost {
         guard shown else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.shown, self.chrome == nil, let app = self.app else { return }
-            let chrome = CompactChromeView(model: app.playback, style: .mini)
-            chrome.host = self
+            let chrome = MiniChromeView(app: app)
             chrome.frame = self.bounds
             chrome.autoresizingMask = [.width, .height]
             self.addSubview(chrome)
@@ -133,12 +132,6 @@ final class MiniChromeSlot: NSView, CompactChromeHost {
     /// Nothing while hidden; on screen, whatever the chrome takes (every press on the picture).
     override func hitTest(_ point: NSPoint) -> NSView? { shown ? super.hitTest(point) : nil }
     override func accessibilityChildren() -> [Any]? { shown ? super.accessibilityChildren() : [] }
-
-    var interacting: Bool { false }
-    func close() { app?.playback.stop() }
-    func returnToPlayer() { app?.returnToPlayer() }
-    /// The disc on a failed video goes to the watch page, where the failure says what can be done.
-    func showFailure() { app?.showPlayer() }
 }
 
 /// The picture: the video's thumbnail, the frame you left (`MiniStill`), and the live video over both while it plays.

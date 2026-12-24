@@ -70,7 +70,7 @@ import TubeCore
         library.flush()
         let asked = feeds.latest.asked, relaunched = self.library()
         relaunched.loadSelectedPageIfNeeded()
-        try await Task.sleep(for: .milliseconds(20))
+        await settled()
         #expect(feeds.latest.asked == asked)
         #expect(relaunched.videos.count == 2)
     }
@@ -125,11 +125,25 @@ import TubeCore
         #expect(library.accountHistoryVideos.count == 1)
     }
 
+    /// Far down this Mac's history, nothing of YouTube's is being read yet.
+    @Test func theOtherHistoryWaitsForNoTop() async {
+        let library = library()
+        library.selection = .history
+        library.setFeedScrolled(true)
+        library.selectHistorySource(.youtube)
+        await give([.sample(1)], to: feeds.history, for: library)
+        #expect(library.accountHistoryVideos == [.sample(1)] && !library.page("history").hasNews)
+    }
+
     // MARK: Signing in and out
+
+    /// As a sign-in or a sign-out is announced.
+    private func sessionChanges() { account.announcements.post(name: .sessionChanged, object: nil) }
 
     /// Latest, Home and the channel list, read with the account and saved.
     private func signedInLibrary() async throws -> Library {
         let library = library()
+        sessionChanges()
         library.refresh()
         await until({ feeds.latest.isWaiting })
         feeds.latest.give([upload(1)])
@@ -173,10 +187,40 @@ import TubeCore
         if signedIn { feeds.watchLater.give([]) }
     }
 
+    /// Days later, over the list that was kept: a read of the newest hundred alone would leave a gap for good.
+    @Test func latestReadsOnFromWhatWasKeptOnceTheKeychainAnswers() async throws {
+        _ = try await signedInLibrary()
+        let read = clock.now
+        clock.now += 4 * 86_400
+        account.signedIn = nil
+        let library = library()
+        library.loadSelectedPageIfNeeded()
+        await until({ library.pageError != nil })
+        account.signedIn = true
+        library.sessionRead()
+        await give([upload(2)], to: feeds.latest, for: library)
+        #expect(feeds.latestSince.last == read && library.videos.map(\.title) == ["Video 2", "Video 1"])
+    }
+
+    @Test func signingInAgainKeepsWhatTheAccountShowed() async throws {
+        let library = try await signedInLibrary(), read = clock.now
+        clock.now += 4 * 86_400
+        account.fingerprint = "a newer session"
+        sessionChanges()
+        #expect(library.channels.count == 2 && library.videos.count == 1 && library.homeVideos.count == 1)
+        library.refreshAfterConnecting()
+        await give([upload(2)], to: feeds.latest, for: library)
+        #expect(feeds.latestSince.last == read && library.videos.map(\.title) == ["Video 2", "Video 1"])
+        library.selection = .home
+        library.loadSelectedPageIfNeeded()
+        await give([.sample(8)], to: feeds.home, for: library)
+        #expect(library.homeVideos.map(\.title) == ["Video 8"], "read again all the same")
+    }
+
     @Test func signingOutForgetsWhatTheAccountShowed() async throws {
         let library = try await signedInLibrary()
         account.signedIn = false
-        library.invalidateAccount()
+        sessionChanges()
         #expect(library.channels.isEmpty && library.videos.isEmpty && library.homeVideos.isEmpty)
         library.flush()
         account.signedIn = true
@@ -201,11 +245,12 @@ import TubeCore
 
     @Test func anotherAccountDoesNotGetTheLastOnesChannels() async throws {
         let library = try await signedInLibrary()
-        library.invalidateAccount()
-        #expect(library.channels.count == 2, "the same account signing in again keeps its list")
         account.key = "another"; account.fingerprint = "another session"
-        library.invalidateAccount()
-        #expect(library.channels.isEmpty)
+        sessionChanges()
+        #expect(library.channels.isEmpty && library.videos.isEmpty && library.homeVideos.isEmpty)
+        library.refreshAfterConnecting()
+        await give([], to: feeds.latest, for: library)
+        #expect(feeds.latestSince.last == .some(nil), "it starts with the newest, as a first read does")
     }
 
     // MARK: Fresh for you
@@ -258,13 +303,12 @@ import TubeCore
         await until({ library.freshVideos.count == 1 })
         clock.now += 1_799
         library.refreshFresh()
-        try await Task.sleep(for: .milliseconds(5))
+        await settled()
         #expect(picks.asked == 1)
         clock.now += 1
         library.refreshFresh()
         await until({ picks.isWaiting })
-        picks.fail()
-        try await Task.sleep(for: .milliseconds(5))
+        await picks.failLate()
         #expect(library.freshVideos == [.sample(1)] && library.heldFresh == nil)
     }
 

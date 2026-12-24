@@ -30,7 +30,7 @@ import Testing
         let cache = FeedCache(url: file)
         var contents = filled()
         cache.save(contents)
-        contents.channels.removeFirst(); contents.channelsAccount = nil
+        contents.channels.removeFirst(); contents.channelsAccount = nil; contents.latestLacksChannel = true
         contents.pages["home"]?.videos.insert(.sample(7), at: 0)
         contents.pages["latest"]?.read = Date(timeIntervalSince1970: 1_800_000_900)
         contents.pages[channel.id] = nil

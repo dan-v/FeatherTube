@@ -25,7 +25,7 @@ struct RelatedGrid: View {
 
     private struct Host: NSViewRepresentable {
         let content: GridContent, app: AppModel
-        func makeNSView(context: Context) -> GridView { GridView(app: app, keys: false) }
+        func makeNSView(context: Context) -> GridView { GridView(app: app) }
         func updateNSView(_ view: GridView, context: Context) { view.show(content) }
         static func dismantleNSView(_ view: GridView, coordinator: ()) { view.end() }
     }

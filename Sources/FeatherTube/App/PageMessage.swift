@@ -115,6 +115,7 @@ extension FailureMessage.Kind {
         case .botCheck: ("YouTube is checking this connection", "Try again in a few minutes.")
         // "This is a paid Peacock broadcast" over "FeatherTube can’t play paid channels, rentals or purchases."
         case .paid: (FailureMessage.paidHeadline(message), FailureMessage.paidTail)
+        case .short: ("This is a Short", "FeatherTube doesn’t play square or vertical videos of three minutes or less.")
         case .other: ("Couldn’t play this video", message)
         }
     }
@@ -130,11 +131,12 @@ extension FailureMessage.Kind {
         case .removed: "nosign"
         case .sessionRejected, .signInNeeded: "person.crop.circle.badge.exclamationmark"
         case .paid: "creditcard"
+        case .short: "rectangle.portrait"
         case .botCheck, .other: "exclamationmark.triangle"
         }
     }
     /// The video's own page can do what this app can't, or at least say why.
-    var offersYouTube: Bool { [.privateVideo, .membersOnly, .ageRestricted, .regionBlocked, .upcoming, .justEnded, .removed, .paid].contains(self) }
+    var offersYouTube: Bool { videoSpecific }
 }
 
 /// A page's filter field: a magnifier, the text and a clear button in a quiet capsule, a pill's height. One look for

@@ -19,6 +19,8 @@ public struct PlayerState: Equatable, Sendable {
     public private(set) var watchRecorded = false
     /// Paused by leaving the page, not by the person.
     public private(set) var pausedByLeaving = false
+    /// The pause a failure made. It's the connection's return to undo while it's the last word: any command since stands instead.
+    private var failurePause: UInt64?
 
     public init() {}
 
@@ -43,7 +45,7 @@ public struct PlayerState: Equatable, Sendable {
         guard selected else { return .none }
         intent.request(!wantsToPlay)
         guard wantsToPlay else { return .pause }
-        guard ended || atEnd() else { return .play }
+        guard isOver(atEnd) else { return .play }
         ended = false
         return .restart
     }
@@ -53,10 +55,13 @@ public struct PlayerState: Equatable, Sendable {
         guard !source.holding, playing != wantsToPlay else { return .none }
         intent.request(playing)
         guard playing else { return .pause }
-        guard ended || atEnd() else { return .play }
+        guard isOver(atEnd) else { return .play }
         ended = false
         return .restart
     }
+
+    /// At its end, whether or not the player has said so. With a seek on its way, the clock still shows where that began.
+    private func isOver(_ atEnd: () -> Bool) -> Bool { ended || !seek.seeking && atEnd() }
 
     /// The page was left, with nowhere else for the picture.
     public mutating func leave() {
@@ -68,14 +73,24 @@ public struct PlayerState: Equatable, Sendable {
     public mutating func comeBack(hasItem: Bool, atEnd: @autoclosure () -> Bool) -> Command {
         guard pausedByLeaving else { return .none }
         pausedByLeaving = false
-        guard hasItem || loading, !ended, !atEnd() else { return .none }
+        guard hasItem || loading, !isOver(atEnd) else { return .none }
         intent.request(true)
         return .play
     }
 
-    /// The network is back and the video is opened again: it plays only where leaving the page wouldn't have paused it.
+    /// The Mac is going to sleep: paused, as a person would. What a failure had paused already stays so too, or it would start out loud
+    /// once the Mac wakes where there's a connection.
+    public mutating func sleep() -> Command {
+        let playing = wantsToPlay
+        intent.request(false)
+        return playing ? .pause : .none
+    }
+
+    /// The network is back and the video is opened again: it plays if nothing but the failure stopped it, and where leaving the page
+    /// wouldn't have paused it.
     public mutating func retryAfterNetwork(away: Bool) {
-        if away { pausedByLeaving = true } else { intent.request(true) }
+        guard wantsToPlay || intent.revision == failurePause else { return }
+        if away { leave() } else { intent.request(true) }
     }
 
     /// The person asked for it, wherever it's shown: leaving isn't why it's paused any more.
@@ -97,10 +112,10 @@ public struct PlayerState: Equatable, Sendable {
         source.newVideo()
     }
 
-    /// The play or pause command an open answers to (`accept`).
-    public mutating func request(_ revision: OpenPlan.Revision) -> UInt64 {
+    /// The play or pause command an open answers to (`accept`); a recovery has none of its own.
+    public mutating func request(_ revision: OpenPlan.Revision) -> UInt64? {
         switch revision {
-        case .unchanged: intent.revision
+        case .unchanged: nil
         case .selection(let keeping): intent.requestSelection(keepingCurrentPlayback: keeping)
         }
     }
@@ -112,7 +127,7 @@ public struct PlayerState: Equatable, Sendable {
     public mutating func openEnded() { loading = false }
 
     /// The stream is ready. A later play or pause wins over an open's own start.
-    public mutating func accept(requestedAt revision: UInt64) { intent.acceptSelection(requestedAt: revision) }
+    public mutating func accept(requestedAt revision: UInt64?) { if let revision { intent.acceptSelection(requestedAt: revision) } }
     public mutating func adopt(switching: Bool) { source.adopt(switching: switching) }
     public mutating func cover(_ captured: Bool) { source.cover(captured) }
     public mutating func install(listening: Bool) { source.install(listening: listening) }
@@ -156,7 +171,8 @@ public struct PlayerState: Equatable, Sendable {
     // MARK: Failing
 
     /// The item playing failed and nothing will replace it.
-    public mutating func failed(_ message: String) { intent.request(false); failure = message }
+    public mutating func failed(_ message: String) { pauseForFailure(); failure = message }
+    private mutating func pauseForFailure() { if wantsToPlay { failurePause = intent.request(false) } }
 
     /// An open failed, before anything is decided about it.
     public mutating func openFailed() { source.openFailed() }
@@ -165,7 +181,7 @@ public struct PlayerState: Equatable, Sendable {
     public mutating func showOpenFailure(_ message: String, _ shown: FailureRoute.Shown, hasItem: Bool) -> Command {
         if shown.rollsBack { source.rollBack() }
         if shown.stopsFailedItem { failed(message); return .pause }
-        if hasItem && ended { intent.request(false) }
+        if hasItem && ended { pauseForFailure() }
         if !hasItem { failure = message }
         return .none
     }

@@ -14,13 +14,13 @@ final class SearchSuggester {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// The words just searched: the field showing them (after Return, a chosen completion, a search from elsewhere) asks nothing.
     @ObservationIgnored private var submitted: String?
-    @ObservationIgnored private let session: URLSession = {
+    @ObservationIgnored private let session: ReplaceableSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 4
-        return URLSession(configuration: configuration)
+        return ReplaceableSession(configuration)
     }()
 
     static var enabled: Bool { UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true }
@@ -36,7 +36,7 @@ final class SearchSuggester {
               let url = SearchSuggestions.url(for: query) else { suggestions = []; return }
         task = Task { [weak self, session] in
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            guard let (data, response) = try? await session.data(from: url), !Task.isCancelled,
+            guard let (data, response) = try? await session.data(for: URLRequest(url: url)), !Task.isCancelled,
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   let body = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return }
             self?.suggestions = SearchSuggestions.parse(body, query: query)

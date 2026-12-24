@@ -35,7 +35,14 @@ final class PlaybackLibrary {
 
     /// Reading this observes the order of history, so History and the palette stay current.
     var history: [WatchRecord] { _ = historyChanges; return state.history }
-    var nextVideo: FeedVideo? { queue.first }
+    /// The first in Up Next, past what YouTube just refused to play.
+    var nextVideo: FeedVideo? { queue.first { !wasRefused($0.id) } }
+    /// When YouTube last said it won't play a video: it's private, for members, not started yet. Some of those answers change, so it's
+    /// asked again after an hour; at the end of every video would only be a wait.
+    private var refusals: [String: Date] = [:]
+    private func wasRefused(_ id: String) -> Bool { refusals[id].map { Date().timeIntervalSince($0) < 3600 } == true }
+    func noteRefused(id: String, at date: Date = Date()) { refusals[id] = date }
+    private func forgetRefusal(of id: String) { if refusals[id] != nil { refusals[id] = nil } }
 
     init(store: HistoryStore) {
         self.store = store
@@ -114,12 +121,14 @@ final class PlaybackLibrary {
 
     /// A failed or cancelled open must not discard a queued video.
     func confirmQueuedPlayback(id: String) {
+        forgetRefusal(of: id)
         if state.takeQueuedVideo(id: id) != nil { saveQueue() }
     }
 
     /// One queue edit (`QueueEdit`); false when it changed nothing, with a message when that's a full queue.
     @discardableResult
     func apply(_ edit: QueueEdit) -> Bool {
+        if case .insert(let video, _) = edit { forgetRefusal(of: video.id) }   // asked for again
         guard state.apply(edit) else {
             if case .insert(let video, _) = edit, !state.isQueued(video.id) { error = Self.full }
             return false

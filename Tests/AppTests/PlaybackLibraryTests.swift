@@ -48,6 +48,23 @@ import TubeCore
         #expect(library.isWatched(first.id), "marking it watched puts it back")
     }
 
+    @Test func whatWasRefusedIsPassedOverForAnHour() {
+        let library = open()
+        library.enqueue(first); library.enqueue(second)
+        library.noteRefused(id: first.id)
+        #expect(library.nextVideo == second && library.queue == [first, second], "it keeps its place")
+        library.noteRefused(id: second.id)
+        #expect(library.nextVideo == nil)
+        library.noteRefused(id: first.id, at: Date() - 3601)
+        #expect(library.nextVideo == first, "a premiere may have started")
+        library.noteRefused(id: first.id)
+        library.apply(.insert(first, at: 0))
+        #expect(library.nextVideo == first, "Play Next asks for it again")
+        library.noteRefused(id: first.id)
+        library.confirmQueuedPlayback(id: first.id); library.enqueue(first)
+        #expect(library.nextVideo == first, "it has played since")
+    }
+
     @Test func aCardsBarFollowsItsRecord() {
         let library = open()
         library.recordWatch(first, seconds: 150)

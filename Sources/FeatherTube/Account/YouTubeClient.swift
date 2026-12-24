@@ -7,7 +7,7 @@ import TubeCore
 final class YouTubeClient {
     private let transport: any Transport
     private var context: AccountContext?
-    private var readingContext: (fingerprint: String, task: Task<AccountContext, Error>)?
+    private var readingContext: (fingerprint: String, demand: RequestDemand, task: Task<AccountContext, Error>)?
 
     init(transport: any Transport) { self.transport = transport }
 
@@ -16,10 +16,10 @@ final class YouTubeClient {
 
     /// Who asks, and what's done when YouTube refuses.
     enum Purpose {
-        /// The account, or nobody when signed out. Tried once more with a fresh context; the helper, which callers fall back to,
-        /// refreshes the session itself.
+        /// The account, or nobody when signed out. Tried once more with a fresh context.
         case read
-        /// The account only. The session is refreshed before the second try.
+        /// The account only. A helper run comes before the second try, since it keeps the cookies YouTube has changed; a read that
+        /// fails falls back to one anyway (`Resolver.direct`).
         case change
         /// Nobody, signed in or not: the answer describes the video rather than the viewer.
         case anonymous
@@ -73,9 +73,9 @@ final class YouTubeClient {
         } catch {
             try PremiumSession.check(epoch)
             try Task.checkCancellation()
-            // A stale context must not outlive a rejection. A lost connection says nothing about it, and dropping it would cost the
-            // home page again on the way back.
-            guard let refusal = error as? HTTPFailure else { throw error }
+            // A stale context must not outlive a rejection. A lost connection says nothing about it, nor does "slow down", and dropping
+            // it would cost the home page again on the way back.
+            guard let refusal = error as? HTTPFailure, !RequestPacer.isThrottle(status: refusal.status) else { throw error }
             self.context = nil
             AccountContext.forget()
             guard !again, [401, 403].contains(refusal.status) else { throw refusal }
@@ -112,15 +112,20 @@ final class YouTubeClient {
     /// Requests that start together (a feed and the channel list, on connecting) share one read of the home page, and it outlives
     /// a page you leave because the next one needs it too.
     private func readContext(_ cookies: SessionCookies, _ fingerprint: String) async throws -> AccountContext {
-        if let readingContext, readingContext.fingerprint == fingerprint { return try await readingContext.task.value }
+        if let readingContext, readingContext.fingerprint == fingerprint {
+            // A quiet refresh may have asked for it, and still be waiting its turn.
+            if RequestDemand.lane == .interactive { await RequestPacer.youTube.promote(readingContext.demand) }
+            return try await readingContext.task.value
+        }
         FeedDiagnostics.record("net.homepage")
         let request = Self.request(URL(string: "https://www.youtube.com/?hl=en")!, cookies: cookies.header), transport = transport
+        let demand = RequestDemand(RequestDemand.lane)
         let task = Task {
-            let page = try await transport.data(for: request)
+            let page = try await RequestDemand.$current.withValue(demand) { try await transport.data(for: request) }
             // A megabyte of page: searched off the main actor.
             return try await Task.detached(priority: .userInitiated) { try AccountContext(homePage: page, fingerprint: fingerprint) }.value
         }
-        readingContext = (fingerprint, task)
+        readingContext = (fingerprint, demand, task)
         defer { if readingContext?.fingerprint == fingerprint { readingContext = nil } }
         return try await task.value
     }

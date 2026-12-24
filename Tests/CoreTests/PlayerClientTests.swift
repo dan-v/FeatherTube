@@ -63,18 +63,36 @@ import Testing
         for _ in 0..<2 { health.failed(SourceFailure(.broken("error")), now: start) }
         #expect(health.offReason(now: start) == nil)
         health.failed(SourceFailure(.broken("error")), now: start)
-        #expect(health.offReason(now: after(9)) == "errors" && health.offReason(now: after(11)) == nil)
+        #expect(health.offReason(now: after(9)) == "error" && health.offReason(now: after(11)) == nil)
         health.failed(SourceFailure(.broken("error")), now: after(11))
         #expect(health.offReason(now: after(11)) == nil, "counted afresh")
+    }
+
+    @Test func aRequestThatFailedSaysWhoseTroubleItIs() {
+        #expect(SourceFailure(request: URLError(.notConnectedToInternet)).reason == .offline)
+        #expect(SourceFailure(request: URLError(.timedOut)).reason == .timedOut)
+        #expect(SourceFailure(request: URLError(.badServerResponse)).reason == .broken("error"))
+        #expect(SourceFailure(request: URLError(.cannotParseResponse), "script").reason == .broken("script"))
+        var silent = SourceHealth()
+        for _ in 0..<3 { silent.failed(SourceFailure(.timedOut), now: start) }
+        #expect(silent.offReason(now: start) == "timed_out")
     }
 
     /// A bad network's errors aren't the source's: they don't outlive it.
     @Test func errorsAreForgottenWithTheNetworkTheyWereOn() {
         var health = SourceHealth()
         for _ in 0..<3 { health.failed(SourceFailure(.broken("error")), now: start) }
-        #expect(health.offReason(now: after(2), networkSince: after(-5)) == "errors" && health.offReason(now: after(2), networkSince: after(1)) == nil)
+        #expect(health.offReason(now: after(2), networkSince: after(-5)) == "error" && health.offReason(now: after(2), networkSince: after(1)) == nil)
         health.failed(SourceFailure(.broken("error")), now: after(2), networkSince: after(1))
         #expect(health.offReason(now: after(2), networkSince: after(1)) == nil, "counted afresh")
+        // Nor are files refused: their addresses are signed for a network. That it's encrypted now is so on any.
+        var refused = SourceHealth(), encrypted = SourceHealth()
+        refused.failed(SourceFailure(.forbidden), now: start)
+        for _ in 0..<2 { encrypted.failed(SourceFailure(.drm), now: start) }
+        #expect(refused.offReason(now: after(2)) == "forbidden" && refused.offReason(now: after(2), networkSince: after(1)) == nil)
+        #expect(encrypted.offReason(now: after(2), networkSince: after(1)) == "drm")
+        refused.failed(SourceFailure(.forbidden), now: after(3), networkSince: after(1))
+        #expect(refused.offReason(now: after(32), networkSince: after(1)) == "forbidden", "refused on this one too")
     }
 
     @Test func whatTurnsItOffAndForHowLong() {

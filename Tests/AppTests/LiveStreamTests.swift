@@ -45,4 +45,23 @@ import TubeCore
         model.stop()
         withExtendedLifetime(server) {}
     }
+
+    /// Paused, and over by the time it's opened again. The moment it was at can't be found in the recording.
+    @Test func aStreamThatBecameARecordingStartsAtItsBeginning() async throws {
+        let server = DistantServer(), stream = try await live(server), library = PlaybackLibrary.empty()
+        var video = FeedVideo.sample(1, duration: nil), asked = 0, ended = 0
+        video.live = true
+        let model = PlayerModel.quiet(library: library) { _ in asked += 1; return asked == 1 ? stream : .minute() }
+        model.onWatchFinished = { _, reachedEnd, _ in if reachedEnd { ended += 1 } }
+        model.openVideo(video)
+        await until({ model.phase == .playing && model.seconds > 1 })
+        #expect(model.isLiveStream)
+        let item = try #require(model.player.currentItem), reopened = ContinuousClock.now
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
+        await until({ model.player.currentItem !== item && model.phase == .playing && model.seconds > 0.2 }, "the recording plays")
+        #expect(!model.isLiveStream && model.isOn(from: 0, since: reopened), "at \(model.seconds)")
+        model.stop()
+        #expect(asked == 2 && ended == 0 && !library.isWatched(video.id))
+        withExtendedLifetime(server) {}
+    }
 }

@@ -49,11 +49,12 @@ System text styles only, so weights and widths match the rest of the Mac. No let
 | `cardMeta` | Callout | The line under a card's title |
 | `control` | Callout, semibold | Labels on the player |
 | `meta` | Subheadline | Dates, counts |
-| `badge` | Footnote, semibold | Durations on pictures |
+| `metaEmphasis` | Subheadline, semibold | Durations and counts on pictures, small headings |
+| `badge` | Footnote, semibold | Durations on small pictures, keys |
 
 ### Space, corners and depth
 
-- Spacing is 2, 4, 6, 8, 12, 16, 24, 32 or 48. A page's gutter is 24.
+- Spacing is 2, 4, 6, 8, 12, 16, 24, 32 or 48. A page's gutter is 24. Cards have two of their own: 20 between columns, and 10 from the picture to its title.
 - Corners are 4 for chips, 6 for controls, 10 for cards, 14 for panels and the stage, all continuous.
 - Depth has three levels: lift (a hovered item), float (over the page) and modal. Each is one shadow and a hairline edge.
 - Glass and material are for floating controls. Content never sits on them.
@@ -88,6 +89,8 @@ System text styles only, so weights and widths match the rest of the Mac. No let
 - Day headers stick to the top and hold no controls.
 - Hovering shows the ••• and, after 450 ms, a silent preview. Only the hovered card has anything extra, and hover never changes a card's size.
 - The keyboard ring is the accent, 2.5 pt wide and 4 pt out from the picture. (The system's focus colour is the accent at half strength, which is lost beside a picture.) It scrolls the page only as far as it must.
+- The arrows start where you are: on from the card they were last on, or at the first whole row in view when that card is out of sight.
+- A page comes back as it was left: where it was scrolled, the card the arrows were on, the stacks opened in it and, by Back or Forward, the words that narrowed it.
 - New videos never push the page while it's scrolled. A **New Videos** button offers them.
 - A playlist is a numbered list of rows, 128 × 72 pictures, with Play All, Shuffle, Continue and Add All to Up Next above it.
 - A channel page has its banner fading into the page, an 88 pt avatar over its edge, and the system's tabs: Videos, Live, Playlists, About.
@@ -117,7 +120,7 @@ The layout of the controls is settled. Don't rearrange it in passing.
 
 - **Mini picture:** the video in a corner of the window, 320 pt wide, when you browse while it plays.
 - **Floating Player:** over other apps and never taking their keys, except ⌃⌥Space, which moves it out of the way. Hold ⌥ to click through it. It lines up with screen edges and can tuck behind one.
-- **Up Next:** a 360 × 480 popover. Rows drag, and move with ⌥↑ and ⌥↓.
+- **Up Next:** a 360 × 480 popover. Rows drag, and move with ⌥↑ and ⌥↓. What YouTube won't play is passed over with a notice, and keeps its place.
 
 ## 6. Loading, empty and failed
 

@@ -35,21 +35,34 @@ func cachedArtwork(_ url: URL, pixels: Int) -> CGImage? {
     return nil
 }
 
+/// What asking for a picture once came to.
+enum PictureAnswer: Sendable {
+    case picture(CGImage)
+    /// The host has no such picture, or what it has isn't one.
+    case gone
+    /// Not this time: a timeout while many pictures queue, a dropped connection, the host throttling, a shared download cancelled by the
+    /// look-ahead just as a card wanted it.
+    case failed
+
+    var image: CGImage? { if case .picture(let image) = self { image } else { nil } }
+}
+
 /// Shared encoded and decoded caches; requests and decoding stay off the UI actor.
-private actor ArtworkStore {
+actor ArtworkStore {
     static let shared = ArtworkStore()
     private let cache = decodedArtwork
-    /// Pictures the host says don't exist (404, 410): asking again won't help, unlike a timeout or a dropped connection.
-    private var gone = Set<String>()
-    func isGone(_ url: URL) -> Bool { gone.contains(url.absoluteString) }
-    fileprivate func markGone(_ url: URL) { if gone.count > 2000 { gone.removeAll() }; gone.insert(url.absoluteString) }
+    /// Pictures the host hasn't got, and when it said so. Not asked for each time their card shows (an old video's hq720 never comes),
+    /// but again after a while: a new upload's are made some minutes after it.
+    private var gone: [URL: Date] = [:]
+    private static let goneFor: TimeInterval = 600
+    private let now: @Sendable () -> Date
     /// In-flight loads and how many views still want each; the last one leaving cancels the download.
-    private var pending: [String: (task: Task<CGImage?, Never>, waiters: Int)] = [:]
+    private var pending: [String: (task: Task<PictureAnswer, Never>, waiters: Int)] = [:]
     /// Video pictures and channel pictures cache apart. Avatars are a few kilobytes and a channel's address changes when its
     /// picture does, so they are kept indefinitely in a store of their own; sharing one small cache, thumbnails (about 100 KB
     /// each) pushed every avatar out within a session, and each was downloaded again.
-    private let session: URLSession
-    private let avatarSession: URLSession
+    private let session: ReplaceableSession
+    private let avatarSession: ReplaceableSession
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpMaximumConnectionsPerHost = 4
@@ -59,65 +72,71 @@ private actor ArtworkStore {
                                            directory: AppFolders.caches.appendingPathComponent("Thumbnails"))
         configuration.requestCachePolicy = .returnCacheDataElseLoad
         configuration.timeoutIntervalForRequest = 15
-        session = URLSession(configuration: configuration)
+        session = ReplaceableSession(configuration)
         let avatars = configuration.copy() as! URLSessionConfiguration
         avatars.urlCache = URLCache(memoryCapacity: 1024 * 1024, diskCapacity: 40 * 1024 * 1024,
                                     directory: AppFolders.caches.appendingPathComponent("Avatars"))
-        avatarSession = URLSession(configuration: avatars)
+        avatarSession = ReplaceableSession(avatars)
+        now = { Date() }
     }
+    /// With a host and a clock of the test's own.
+    init(session: ReplaceableSession, now: @escaping @Sendable () -> Date) { self.session = session; avatarSession = session; self.now = now }
+
     /// `soon`: a card on screen waits for it, so it goes ahead of prefetches and launch's housekeeping.
-    func image(url: URL, pixels: Int, soon: Bool = true) async -> CGImage? {
+    func ask(_ url: URL, pixels: Int, soon: Bool = true) async -> PictureAnswer {
         guard url.scheme == "https", let host = url.host,
-              CardArtwork.hosts.contains(host) || ["yt3.googleusercontent.com", "yt3.ggpht.com"].contains(host) else { return nil }
+              CardArtwork.hosts.contains(host) || ["yt3.googleusercontent.com", "yt3.ggpht.com"].contains(host) else { return .gone }
         // A live frame changes as the stream plays: asked again once its max-age is up, and not kept decoded past this view.
         let live = CardArtwork.isLiveFrame(url)
         let key = artworkKey(url, pixels) as String
         // A larger decode already in memory (a card's) serves a small row too, instead of a second decode.
-        if let cached = cachedArtwork(url, pixels: pixels) { return cached }
-        // The host said this picture doesn't exist (an old video's hq720): not asked again each time its card shows.
-        if gone.contains(url.absoluteString) { return nil }
-        if let entry = pending[key] {
-            pending[key]?.waiters += 1
-            return await wait(for: entry.task, key: key, keeps: !live)
+        if let cached = cachedArtwork(url, pixels: pixels) { return .picture(cached) }
+        if let said = gone[url] {
+            if now().timeIntervalSince(said) < Self.goneFor { return .gone }
+            gone[url] = nil
         }
-        let session = CardArtwork.hosts.contains(host) ? session : avatarSession
-        let task = Task.detached(priority: soon ? .userInitiated : .utility) { () -> CGImage? in
-            let data: Data, response: URLResponse
-            var request = URLRequest(url: url)
-            if live { request.cachePolicy = .useProtocolCachePolicy }
-            do { (data, response) = try await session.data(for: request) } catch {
-                return nil
+        let task = pending[key]?.task ?? download(url, pixels: pixels, live: live, from: CardArtwork.hosts.contains(host) ? session : avatarSession, soon: soon)
+        pending[key] = (task, (pending[key]?.waiters ?? 0) + 1)
+        let answer = await withTaskCancellationHandler { await task.value } onCancel: { Task { await self.leave(key, task: task) } }
+        if pending[key]?.task == task { pending[key] = nil }
+        switch answer {
+        case .picture(let image):
+            if !live, cache.object(forKey: key as NSString) == nil {
+                cache.setObject(ArtworkBox(image), forKey: key as NSString, cost: image.bytesPerRow * image.height)
             }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 404 || status == 410 { await ArtworkStore.shared.markGone(url) }
-            // The cache keeps any answer and this session's policy serves it without asking again, so a 404 (a picture not made
-            // yet: a new upload, a stream before it starts) would stay a 404 across launches. Only pictures are kept.
-            if status != 200 { session.configuration.urlCache?.removeCachedResponse(for: request) }
-            guard status == 200, data.count < 1_000_000, !Task.isCancelled else {
-                return nil
-            }
-            if let image = HardwareJPEG.thumbnail(data, maxPixels: pixels) { return image }
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(source, 0,
-                [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                 kCGImageSourceThumbnailMaxPixelSize: pixels,
-                 kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)
+        case .gone:
+            if gone.count > 2000 { gone.removeAll() }
+            gone[url] = now()
+        case .failed: break
         }
-        pending[key] = (task, 1)
-        return await wait(for: task, key: key, keeps: !live)
+        return answer
     }
 
-    private func wait(for task: Task<CGImage?, Never>, key: String, keeps: Bool = true) async -> CGImage? {
-        let image = await withTaskCancellationHandler { await task.value } onCancel: { Task { await self.leave(key, task: task) } }
-        if pending[key]?.task == task { pending[key] = nil }
-        if keeps, let image, cache.object(forKey: key as NSString) == nil {
-            cache.setObject(ArtworkBox(image), forKey: key as NSString, cost: image.bytesPerRow * image.height)
+    private func download(_ url: URL, pixels: Int, live: Bool, from session: ReplaceableSession, soon: Bool) -> Task<PictureAnswer, Never> {
+        Task.detached(priority: soon ? .userInitiated : .utility) {
+            var request = URLRequest(url: url)
+            if live { request.cachePolicy = .useProtocolCachePolicy }
+            guard let (data, response) = try? await session.data(for: request), !Task.isCancelled else { return .failed }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 200, data.count < 1_000_000, let image = Self.decode(data, pixels: pixels) { return .picture(image) }
+            // The cache keeps any answer and this session's policy serves it without asking again, so a 404 (a picture not made
+            // yet: a new upload, a stream before it starts) would stay a 404 across launches. Only pictures are kept.
+            session.configuration.urlCache?.removeCachedResponse(for: request)
+            return CardArtwork.isGone(status: status) ? .gone : .failed
         }
-        return image
+    }
+
+    private static func decode(_ data: Data, pixels: Int) -> CGImage? {
+        if let image = HardwareJPEG.thumbnail(data, maxPixels: pixels) { return image }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0,
+            [kCGImageSourceCreateThumbnailFromImageAlways: true,
+             kCGImageSourceThumbnailMaxPixelSize: pixels,
+             kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)
     }
 
     /// A view scrolled away before its image arrived; with nobody else waiting, stop downloading and decoding it.
-    private func leave(_ key: String, task: Task<CGImage?, Never>) {
+    private func leave(_ key: String, task: Task<PictureAnswer, Never>) {
         guard let entry = pending[key], entry.task == task else { return }
         if entry.waiters > 1 { pending[key]?.waiters -= 1; return }
         pending[key] = nil
@@ -142,7 +161,7 @@ private actor ArtworkStore {
             let key = artworkKey(url, pixels), id = UUID()
             guard tasks[key] == nil else { continue }
             tasks[key] = (id, Task(priority: .utility) {
-                _ = await ArtworkStore.shared.image(url: url, pixels: pixels, soon: false)
+                _ = await ArtworkStore.shared.ask(url, pixels: pixels, soon: false)
                 await MainActor.run { if tasks[key]?.id == id { tasks[key] = nil } }
             })
         }
@@ -150,24 +169,26 @@ private actor ArtworkStore {
 }
 
 /// For views that need the decoded image itself, such as a storyboard frame cropped from its sheet.
-func loadArtwork(_ url: URL, pixels: Int) async -> CGImage? { await ArtworkStore.shared.image(url: url, pixels: pixels) }
+func loadArtwork(_ url: URL, pixels: Int) async -> CGImage? { await ArtworkStore.shared.ask(url, pixels: pixels).image }
 
-/// A picture, or its fallback. A load can come back empty for a passing reason (a timeout while many pictures queue, a dropped
-/// connection, the host throttling, a shared download cancelled by the look-ahead just as a card wanted it), so it's asked for three
-/// times; one the host says is gone isn't asked for again.
-func loadPicture(_ url: URL, fallback: URL?, pixels: Int) async -> CGImage? {
-    for attempt in 0..<3 {
-        if let image = await ArtworkStore.shared.image(url: url, pixels: pixels) { return image }
-        guard !Task.isCancelled else { return nil }
-        if let fallback, let image = await ArtworkStore.shared.image(url: fallback, pixels: pixels) { return image }
-        guard !Task.isCancelled else { return nil }
-        let gone = await ArtworkStore.shared.isGone(url)
-        let fallbackGone = if let fallback { await ArtworkStore.shared.isGone(fallback) } else { true }
-        if gone && fallbackGone { return nil }
-        if attempt < 2 { try? await Task.sleep(for: .milliseconds(attempt == 0 ? 600 : 2000)) }
-        guard !Task.isCancelled else { return nil }
+/// A picture, or its fallback. Nil when there is neither. What fails for now is asked for again until it comes, never more than a minute
+/// apart, for as long as somebody wants it: a card that leaves the screen cancels this.
+func loadPicture(_ url: URL, fallback: URL?, pixels: Int, from store: ArtworkStore = .shared,
+                 pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async -> CGImage? {
+    var wait = Duration.milliseconds(600)
+    while true {
+        var failed = false
+        for url in [url, fallback].compactMap(\.self) {
+            switch await store.ask(url, pixels: pixels) {
+            case .picture(let image): return image
+            case .gone: break
+            case .failed: failed = true
+            }
+            guard !Task.isCancelled else { return nil }
+        }
+        guard failed, (try? await pause(wait)) != nil, !Task.isCancelled else { return nil }
+        wait = min(wait * 2, .seconds(60))
     }
-    return nil
 }
 
 struct RemoteArtwork: View {
@@ -235,9 +256,6 @@ struct Thumbnail: View {
     /// Decode size: a card asks for `GridMetrics.thumbnailPixels`; small rows (queue, palette) need about half that.
     var pixels = 640
     var clips = true
-    /// The flat colour while it loads. Off for a card drawn over its own resting copy (the hovered card): the resting picture
-    /// shows through until this one's is there, instead of a grey flash.
-    var placeholder = true
 
     static func primaryURL(videoID: String, listing: URL?) -> URL? { CardArtwork.primary(videoID: videoID, listing: listing) }
 
@@ -245,6 +263,6 @@ struct Thumbnail: View {
         // One flat colour under the picture while it loads: nothing to lay out, nothing to draw twice.
         let primary = Self.primaryURL(videoID: videoID, listing: url)
         RemoteArtwork(url: primary, pixels: pixels, fallbackURL: CardArtwork.fallback(videoID: videoID, primary: primary), clips: clips)
-            .background { if placeholder { TubeStyle.placeholder } }   // this form doesn't read the safe area on every scrolled frame
+            .background { TubeStyle.placeholder }   // this form doesn't read the safe area on every scrolled frame
     }
 }

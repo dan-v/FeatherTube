@@ -7,7 +7,8 @@ import TubeCore
 /// script (loaded from disk in about 0.05 s; a solve then takes a few milliseconds). The 1.3 s parse of a new player runs in a
 /// context of its own at utility priority (`preprocess`), so a click's solve never queues behind it.
 /// Anything the solver does that isn't an answer (an exception, an error result, an unsolved challenge, no answer within a few
-/// seconds) is a failure the caller treats as a miss; a solve that never returns leaves it off until the next launch.
+/// seconds) is a failure the caller treats as a miss. One past its time leaves the solver off until it ends; one that never does,
+/// until the next launch.
 final class Solver: @unchecked Sendable {
     static let shared = Solver()
     private let queue = DispatchQueue(label: "FeatherTube.NativePremium.solver", qos: .userInitiated)
@@ -15,8 +16,9 @@ final class Solver: @unchecked Sendable {
     private var jsc: JSValue?
     private var loaded: (script: URL, preprocessed: String)?
     private let lock = NSLock()
-    private var stuckFlag = false
-    var stuck: Bool { lock.withLock { stuckFlag } }
+    /// Solves past their deadline and still on the queue, where another would only wait behind them.
+    private var overdue = 0
+    var stuck: Bool { lock.withLock { overdue > 0 } }
 
     struct Answer: Sendable { let solutions: PlayerChallenge.Solutions; let seconds: Double }
     struct Failure: Error { let reason: String }
@@ -24,18 +26,20 @@ final class Solver: @unchecked Sendable {
     /// The solver in use: one fetched since (`SolverUpdate`, when the shipped one couldn't read YouTube's player), else the
     /// shipped one. Changes at most once a launch, and only to one that has just read the current player.
     struct Active: Sendable {
-        let source: String; let fingerprint: String; let origin: String
+        let source: String, fingerprint: String, origin: String
         /// Its two scripts' SHA-256 (lib, core): a release with the same digests is this one.
         let checksums: [String]
+        init(source: String, origin: String, checksums: [String]) {
+            self.source = source; self.origin = origin; self.checksums = checksums; fingerprint = Solver.fingerprint(of: source)
+        }
     }
     private static let activeLock = NSLock()
     nonisolated(unsafe) private static var activeValue: Active?? = nil
     static var active: Active? {
         activeLock.withLock {
             if let value = activeValue { return value }
-            let value = SolverUpdate.adopted(shipped: shippedFingerprint).map {
-                Active(source: $0.source, fingerprint: fingerprint(of: $0.source), origin: "ejs " + $0.record.tag, checksums: [$0.record.lib, $0.record.core])
-            } ?? shipped.map { Active(source: $0.source, fingerprint: fingerprint(of: $0.source), origin: "shipped", checksums: $0.checksums) }
+            let value = SolverUpdate().adopted(shipped: shippedFingerprint)
+                ?? shipped.map { Active(source: $0.source, origin: "shipped", checksums: $0.checksums) }
             activeValue = .some(value)
             return value
         }
@@ -45,10 +49,17 @@ final class Solver: @unchecked Sendable {
     static var fingerprint: String { active?.fingerprint ?? "none" }
     static func fingerprint(of source: String) -> String { SHA256.hash(data: Data(source.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined() }
 
-    /// From now on, `source` (which has just read the current player): the shared context is rebuilt with it on the next solve.
-    static func use(_ source: String, origin: String, checksums: [String]) {
-        activeLock.withLock { activeValue = .some(Active(source: source, fingerprint: fingerprint(of: source), origin: origin, checksums: checksums)) }
+    /// From now on, `solver` (which has just read the current player): the shared context is rebuilt with it on the next solve.
+    static func use(_ solver: Active) {
+        activeLock.withLock { activeValue = .some(solver) }
         shared.queue.async { shared.context = nil; shared.jsc = nil; shared.loaded = nil }
+    }
+
+    /// Looks for a newer solver that reads `player`, which the one in use can't, and uses it from now on.
+    static func update(reading player: PlayerScripts.Current) async -> Bool {
+        guard let newer = await SolverUpdate().recover(reading: player, insteadOf: active) else { return false }
+        use(newer)
+        return true
     }
 
     /// The bundled helper's EJS solver: `lib` (meriyah, astring) and `core` (`jsc`), loaded as yt-dlp's Deno runner loads them.
@@ -88,12 +99,15 @@ final class Solver: @unchecked Sendable {
         // Past the deadline the job is left to finish (or not) on the queue; nothing waits for it.
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Answer, Error>) in
             let once = ResumeOnce(continuation)
-            queue.async { once.resume(with: Result { try self.testJob?(script, n, sig) ?? self.solveNow(script, n: n, sig: sig) }) }
+            queue.async {
+                let inTime = once.resume(with: Result { try self.testJob?(script, n, sig) ?? self.solveNow(script, n: n, sig: sig) })
+                if !inTime { self.lock.withLock { self.overdue -= 1 } }
+            }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
-                // The queue is still busy with it, and JavaScriptCore can't be interrupted: no more solves this launch. Marked
+                // The queue is still busy with it, and JavaScriptCore can't be interrupted: no more solves until it ends. Counted
                 // before the caller hears of it, so what it checks next (`stuck`) already says so.
                 once.resume(with: .failure(Failure(reason: "timeout"))) {
-                    self.lock.withLock { self.stuckFlag = true }
+                    self.lock.withLock { self.overdue += 1 }
                     NativePremium.note("net.native_premium.solver_stuck")
                 }
             }
@@ -134,7 +148,7 @@ final class Solver: @unchecked Sendable {
             DispatchQueue.global(qos: .utility).async {
                 continuation.resume(with: Result {
                     try autoreleasepool {
-                        guard let player = try? String(contentsOf: script.script, encoding: .utf8) else { throw Failure(reason: "no script") }
+                        let player = try String(contentsOf: script.script, encoding: .utf8)
                         let (context, jsc) = try load(source)
                         let challenge = PlayerChallenge.selfTestChallenge
                         let output = try call(jsc, in: context, PlayerChallenge.solverRequest(player: player, preprocessed: nil, n: [challenge], sig: []))

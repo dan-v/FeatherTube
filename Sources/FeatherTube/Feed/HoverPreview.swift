@@ -29,7 +29,7 @@ final class HoverPreview {
     @ObservationIgnored private var status: NSKeyValueObservation?
     @ObservationIgnored private var playing: NSKeyValueObservation?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
-    /// Keeps the progress line in step: every change of playing, waiting or paused re-syncs it (`PreviewView.syncProgress`).
+    /// Keeps the progress line in step: every change of playing, waiting or paused re-syncs it (`HoverPreviewView.syncProgress`).
     @ObservationIgnored private var progressSync: NSKeyValueObservation?
     /// The video's length, from its stream, for the progress line and scrubbing.
     @ObservationIgnored private(set) var duration: Double = 0

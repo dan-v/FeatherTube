@@ -135,9 +135,9 @@ extension AppModel {
 
     /// Dropped on Watch Later: saved, those already there left as they are. ⌘Z takes them out again.
     func saveToWatchLater(_ videos: [FeedVideo]) {
-        let new = videos.filter { !library.isInWatchLater($0.id) && !library.changingWatchLater.contains($0.id) }
+        let new = videos.filter { !library.wantsInWatchLater($0.id) }
         guard !new.isEmpty else { announce("Already in Watch Later"); return }
-        new.forEach { toggleWatchLater($0) }   // each registers its own undo; ⌘Z takes them all out again, as one
+        new.forEach { edits.setWatchLater($0, saved: true) }   // each registers its own undo; ⌘Z takes them all out again, as one
         announce(new.count == 1 ? "Saved to Watch Later" : "Saved \(new.count) videos to Watch Later")
     }
 

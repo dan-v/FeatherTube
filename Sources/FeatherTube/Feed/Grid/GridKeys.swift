@@ -36,8 +36,8 @@ struct GridKeys: View {
         override func keyDown(with event: NSEvent) {
             if handle?(event) != true, !scrollPage(event) { super.keyDown(with: event) }
         }
-        /// A page without cards (Channels, a channel's Playlists and About) scrolls with the keys any page does. It lies in front of
-        /// this view rather than around it, so the keys wouldn't reach it by themselves.
+        /// A page without cards (a channel's Playlists and About) scrolls with the keys any page does. It lies in front of this view
+        /// rather than around it, so the keys wouldn't reach it by themselves.
         private func scrollPage(_ event: NSEvent) -> Bool {
             guard let turn = PageTurn(event) ?? PageTurn(arrow: event), let content = window?.contentView else { return false }
             let middle = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)

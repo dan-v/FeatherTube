@@ -101,7 +101,9 @@ import TubeCore
     }
 
     @Test func stopAfterThisVideoStopsOnceAndLeavesTheQueue() async {
-        let library = PlaybackLibrary.empty(), model = PlayerModel.quiet(library: library)
+        // With streams of its own it gets nothing ready for what comes next. Without, YouTube itself was asked for video 2, hasn't got it,
+        // and every page in this process then leaves that video out.
+        let library = PlaybackLibrary.empty(), model = PlayerModel.quiet(library: library) { _ in throw Refused() }
         library.enqueue(.sample(2))
         model.continuesQueue = true; model.stopsAfterThisVideo = true
         await playing(model, startAt: 30)
@@ -109,6 +111,59 @@ import TubeCore
         await until({ model.phase == .ended })
         #expect(!model.stopsAfterThisVideo && library.nextVideo?.id == FeedVideo.sample(2).id)
         model.stop()
+    }
+
+    /// It counts as watched, and the account and Watch Later hear of it, once each. Then Up Next goes on by itself.
+    @Test func theEndOfAVideoIsTakenOnceAndUpNextGoesOn() async throws {
+        let library = PlaybackLibrary.empty(), account = WatchReporterTests.Reports(), next = FeedVideo.sample(2, duration: 60)
+        let model = PlayerModel.quiet(library: library, reports: account.reporter) { _ in .minute() }
+        var heard: [(id: String, reachedEnd: Bool, position: Double)] = []
+        model.onWatchFinished = { heard.append(($0.id, $1, $2)) }
+        /// It's in, and on from `place`: a speed set before its clock moves can leave AVPlayer standing there, with a plain file of sound.
+        func plays(_ video: FeedVideo, past place: Double = 0) async {
+            await until({ model.currentVideo?.id == video.id && model.player.currentItem?.status == .readyToPlay && model.seekTarget == nil
+                && model.isPlaying && model.seconds > place })
+        }
+        /// After six seconds of it, which is a watch: the first five aren't.
+        func endSoon() {
+            model.player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: model.seconds + 6, preferredTimescale: 600)
+            model.player.rate = 8
+        }
+        library.enqueue(next)
+        model.continuesQueue = true
+        model.openVideo(video, startAt: 30)
+        await plays(video, past: 30)
+        endSoon()
+        await plays(next)
+        await until({ library.queue.isEmpty }, "it leaves the queue once it's known to play")
+        await account.reporter.settled()
+        #expect(library.isWatched(video.id) && heard.map(\.id) == [video.id] && heard[0].reachedEnd)
+        #expect(account.kinds == ["playback", "watchtime"])
+
+        // With nothing to follow, the end is told then rather than when it's closed, however soon after a pause; closing adds nothing.
+        model.player.rate = 8
+        await until({ model.seconds > 6 })
+        model.togglePlayback()
+        await account.reporter.settled()
+        #expect(account.kinds.suffix(2) == ["playback", "watchtime"] && account.sent.count == 4 && account.value(2, "cpn") != account.value(0, "cpn"))
+        let paused = model.seconds
+        model.togglePlayback()
+        await plays(next, past: paused)
+        endSoon()
+        await until({ model.phase == .ended })
+        await account.reporter.settled()
+        #expect(account.kinds.last == "watchtime" && account.sent.count == 5 && account.value(4, "final") == "1")
+        model.stop()
+        await account.reporter.settled()
+        #expect(account.sent.count == 5 && heard.map(\.id) == [video.id, next.id] && library.isWatched(next.id))
+
+        // Left partway, Watch Later hears where: it decides whether that was the outro.
+        model.openVideo(video, startAt: 20)
+        await plays(video, past: 20)
+        let place = model.seconds
+        model.stop()
+        let left = try #require(heard.count == 3 ? heard.last : nil)
+        #expect(left.id == video.id && !left.reachedEnd && left.position >= place)
     }
 
     @Test func aLoudVideoIsTurnedDownUnderYourOwnVolume() async {
@@ -151,6 +206,18 @@ import TubeCore
         await until({ model.pictureRests })
         model.togglePlayback()
         #expect(!model.pictureRests && model.player.rate > 0 && model.player.currentItem === item)
+        model.stop()
+    }
+
+    /// Back, then Space, before the player has got there.
+    @Test func playRightAfterASeekBackFromTheEndPlaysFromThere() async {
+        let model = PlayerModel.quiet()
+        model.openFile(TestMedia.minute, as: video, startAt: 58)
+        await until({ model.phase == .ended })
+        let asked = ContinuousClock.now
+        model.seek(to: 40); model.togglePlayback()
+        await until({ model.seekTarget == nil && model.seconds > 40.2 }, "it plays on from there")
+        #expect(model.wantsToPlay && model.isOn(from: 40, since: asked), "\(model.seconds)")
         model.stop()
     }
 

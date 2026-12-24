@@ -24,7 +24,9 @@ import TubeCore
             guard sent.indices.contains(index) else { return nil }
             return URLComponents(url: sent[index], resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
         }
-        func open(_ id: String?, continuing: Bool = false, at position: Double = 0) { reporter.itemChanging(to: id, duration: 180, continuing: continuing, position: position) }
+        func open(_ id: String?, duration: Double? = 180, continuing: Bool = false, at position: Double = 0) {
+            reporter.itemChanging(to: id, duration: duration, continuing: continuing, position: position)
+        }
         func play(from position: Double) { reporter.sync(playing: true, wanted: true, position: position) }
         func pause(at position: Double) { reporter.sync(playing: false, wanted: false, position: position) }
         func leave(at position: Double) { reporter.released(position: position) }
@@ -99,6 +101,16 @@ import TubeCore
         #expect(reports.value(1, "et") == "30.000" && reports.value(0, "cpn") != reports.value(2, "cpn"))
     }
 
+    @Test func aLiveStreamAndItsRecordingAreTwoWatches() async {
+        let reports = Reports()
+        reports.open(video, duration: nil); reports.play(from: 3000)
+        reports.open(video, at: 3020); reports.play(from: 0)
+        reports.leave(at: 10)
+        await reports.reporter.settled()
+        #expect(reports.kinds == ["playback", "watchtime", "playback", "watchtime"] && reports.value(0, "cpn") != reports.value(2, "cpn"))
+        #expect(reports.value(1, "et") == "3020.000" && reports.value(3, "st") == "0.000" && reports.value(3, "et") == "10.000")
+    }
+
     @Test func aFileOfThisMacsIsNotReported() async {
         let reports = Reports()
         await reports.watch(nil)
@@ -142,49 +154,5 @@ import TubeCore
         off.set(true, forKey: WatchReporter.settingKey)
         WatchReporter.registerDefault(off)
         #expect(off.bool(forKey: WatchReporter.settingKey), "a choice made with the new setting stands")
-    }
-}
-
-/// **Watch Later cleans itself**, through a list of its own.
-@MainActor @Suite struct WatchLaterCleanerTests {
-    @MainActor final class List {
-        let video = FeedVideo.sample(1), undo = UndoManager()
-        var listed: Set<String>, changes: [Bool] = [], enabled = true, signedIn = true
-        init() { listed = [video.id]; undo.groupsByEvent = false }
-        private(set) lazy var cleaner = WatchLaterCleaner(
-            isInWatchLater: { self.listed.contains($0) },
-            setWatchLater: { video, saved in
-                self.changes.append(saved)
-                if saved { self.listed.insert(video.id) } else { self.listed.remove(video.id) }
-            }, undoManager: { self.undo }, enabled: { self.enabled }, signedIn: { self.signedIn }, developmentSession: { false })
-        func finish() { undo.beginUndoGrouping(); cleaner.finished(video, reachedEnd: true, position: 600); undo.endUndoGrouping() }
-    }
-
-    @Test func aFinishedVideoLeavesAndUndoPutsItBack() {
-        let list = List()
-        list.finish()
-        #expect(list.changes == [false] && list.undo.undoActionName == "Remove from Watch Later")
-        list.cleaner.finished(list.video, reachedEnd: false, position: 599)
-        #expect(list.changes == [false], "the end and then leaving in the outro: one removal")
-        list.undo.undo()
-        #expect(list.changes == [false, true] && list.listed == [list.video.id])
-    }
-
-    @Test func whatStaysInTheList() {
-        let list = List()
-        list.enabled = false; list.finish()
-        list.enabled = true; list.signedIn = false; list.finish()
-        list.signedIn = true
-        list.cleaner.finished(list.video, reachedEnd: false, position: 100)
-        list.cleaner.finished(.sample(9), reachedEnd: true, position: 600)
-        #expect(list.changes.isEmpty, "turned off, signed out, not finished, or never listed")
-    }
-
-    @Test func undoingARemovalThatFailedDoesNothing() {
-        let list = List()
-        list.finish()
-        list.listed.insert(list.video.id)
-        list.undo.undo()
-        #expect(list.changes == [false])
     }
 }

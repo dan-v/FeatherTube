@@ -72,4 +72,9 @@ import TubeCore
         #expect(CardArtwork.loadStart(published: true, cached: true) == .showing && CardArtwork.loadStart(published: true, cached: false) == .showing)
         #expect(CardArtwork.loadStart(published: false, cached: false) == .load)
     }
+
+    @Test func whichAnswersMeanThereIsNoPicture() {
+        #expect([200, 400, 403, 404, 410].allSatisfy(CardArtwork.isGone))
+        #expect(![0, 408, 425, 429, 500, 503].contains(where: CardArtwork.isGone), "those may have one later")
+    }
 }

@@ -99,6 +99,10 @@ final class WarmHelper: @unchecked Sendable {
         _ = readLine()   // {"ready": true}
     }
     private func readLine() -> [String: Any] {
+        // As long as the app waits for one (`WarmResolver.run`).
+        let limit = DispatchWorkItem { print("FAILED: no answer from the helper in 45 s"); exit(1) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 45, execute: limit)
+        defer { limit.cancel() }
         while true {
             if let newline = buffer.firstIndex(of: 0x0A) {
                 let line = buffer[..<newline]

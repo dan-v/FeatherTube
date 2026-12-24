@@ -53,8 +53,7 @@ extension LibraryTests {
         await until({ next.isWaiting })
         library.refresh(recommended: true)
         await give([.sample(2)], to: feeds.home, for: library)
-        next.give(FeedPage(videos: [.sample(99)], more: nil))
-        try await Task.sleep(for: .milliseconds(5))
+        await next.giveLate(FeedPage(videos: [.sample(99)], more: nil))
         #expect(library.homeVideos == [.sample(2)])
     }
 
@@ -72,6 +71,17 @@ extension LibraryTests {
         next.give(FeedPage(videos: [.sample(3)], more: nil))
         await until({ !library.loadingMore })
         #expect(library.homeVideos == [.sample(1), .sample(3)] && library.loadMoreError("home") == nil)
+    }
+
+    /// Trying again won't do once YouTube no longer takes the session: signing in again will.
+    @Test func aNextPageRefusedToTheSessionAsksToSignInAgain() async {
+        let library = await home { throw SessionRejected() }
+        library.loadMore("home")
+        await until({ !library.loadingMore })
+        #expect(library.pageNeedsAccount && library.loadMoreError("home") == library.pageError && library.homeVideos == [.sample(1)])
+        library.refreshAfterConnecting()
+        await give([.sample(2)], to: feeds.home, for: library)
+        #expect(!library.pageNeedsAccount && library.loadMoreError("home") == nil && library.homeVideos == [.sample(2)])
     }
 
     /// Everything on it filtered out: the one after waits for Load More.

@@ -37,8 +37,8 @@ public enum LivePlayer {
         return headers
     }
 
-    /// The manifest in a player answer that says this video is on now. Nil for an upcoming stream, one that has ended (its recording
-    /// is the helper's: `PostLiveMedia`), anything not playable, or an address that isn't YouTube's manifest host.
+    /// The manifest in a player answer that says this video is on now. Nil for an upcoming stream, one that has ended (it plays as
+    /// any video once YouTube has its recording ready), anything not playable, or an address that isn't YouTube's manifest host.
     public static func manifest(in data: Data, videoID: String) -> URL? {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               (root["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK",

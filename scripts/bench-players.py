@@ -23,7 +23,7 @@ and covers what no process is charged for: the screen, the GPU, the window serve
 It takes over the screen: each player's window has to be in front for its frames to be drawn. Leave the Mac alone, plugged in, with
 nothing else busy; it says so in the results if that wasn't so. Results: .build/players/results.json, every sample included.
 """
-import argparse, base64, ctypes, json, os, pathlib, plistlib, random, re, shutil, signal, socket, statistics, struct, subprocess, tempfile, time, urllib.request
+import argparse, base64, ctypes, json, os, pathlib, plistlib, random, re, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / ".build/players"
@@ -500,12 +500,19 @@ def one_round(player, videos, play):
     return result
 
 
-def others(only, freetube):
+def chosen(only, freetube, build):
+    """The players asked for, or else every one on this Mac. The development app is one once it's built."""
     wanted = [Lite(), Browser("brave", "/Applications/Brave Browser.app"), Browser("chrome", "/Applications/Google Chrome.app"),
               Firefox("firefox", "/Applications/Firefox.app")]
     if freetube:
         wanted.append(FreeTube("freetube", freetube))
-    return [player for player in wanted if player.app.exists() and (not only or player.name in only)]
+    wanted = [player for player in wanted if not only or player.name in only]
+    if build and any(player.name == "lite" for player in wanted):
+        subprocess.run([str(ROOT / "scripts/yt"), "dev", "build", "release"], check=True)
+    found = [player for player in wanted if player.app.exists()]
+    if missing := set(only or ["lite"]) - {player.name for player in found}:
+        sys.exit(f"Not found: {', '.join(sorted(missing))}")
+    return found
 
 
 def quiet_mac(seconds):
@@ -525,9 +532,7 @@ def main():
     options.rounds = options.rounds or (4 if options.long else 2)
     options.play = options.play or (130 if options.long else 20)
     OUT.mkdir(parents=True, exist_ok=True)
-    players = others([name for name in options.only.split(",") if name], options.freetube)
-    if not options.no_build and any(player.name == "lite" for player in players):
-        subprocess.run([str(ROOT / "scripts/yt"), "dev", "build", "release"], check=True, stdout=subprocess.DEVNULL)
+    players = chosen([name for name in options.only.split(",") if name], options.freetube, build=not options.no_build)
     chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip()
     macos = subprocess.run(["sw_vers", "-productVersion"], capture_output=True, text=True).stdout.strip()
     told = {"at": time.strftime("%Y-%m-%d %H:%M"), "mac": chip, "macos": macos, "videos": VIDEOS, "quiet": [],

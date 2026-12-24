@@ -101,7 +101,7 @@ import TubeCore
         storyboardTask = Task { [weak self, sources] in
             let board = await sources.storyboard(id)
             guard let self, let board, !Task.isCancelled, videoID == id else { return }
-            info?.storyboard = board
+            info?.storyboard = board; lacksSharpStoryboard = false
         }
     }
 

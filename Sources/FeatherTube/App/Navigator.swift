@@ -14,21 +14,24 @@ final class Navigator {
     var searchText = ""
     /// Asks the page to go to its top.
     var topRequest = 0
-    /// The top row of each page, so coming back to it lands where you were.
-    @ObservationIgnored var scrollAnchors: [String: ScrollPlace] = [:]
+    /// What each page was left with. Bounded by the pages seen this session.
+    @ObservationIgnored private var memories: [String: PageMemory] = [:]
     /// Each channel page's last tab and order, as the page reports them: Back or Forward to a channel shows it as it was left
     /// (a fresh visit opens on Videos). Bounded by the channels visited this session.
     @ObservationIgnored var channelViews: [String: (tab: ChannelTab, sort: ChannelSort)] = [:]
     var channelTabRequest: ChannelTabRequest?
     /// Leaves the watch page and closes the panels, so the page moved to is seen.
     @ObservationIgnored var uncover: () -> Void = {}
+    /// Whether the page on screen, narrowed to these words, has anything left on it.
+    @ObservationIgnored var pageHolds: (String) -> Bool = { _ in false }
     /// The channel a handle or custom link names. Only YouTube knows.
     @ObservationIgnored var lookUpChannel: (String) async throws -> Channel = { try await PublicChannel.lookUp($0) }
     /// Inside a Back or Forward: where it lands isn't a step.
     @ObservationIgnored private var restoring = false
     /// Inside one move (`navigate`): its page changes are noted once, at the end.
     @ObservationIgnored private var navigating = false
-    @ObservationIgnored private var linkRequest = 0
+    /// The channel a link names, being asked for.
+    @ObservationIgnored private var linkedChannel: Task<Void, Never>?
 
     struct Place: Equatable {
         /// In page form, as the library holds it.
@@ -61,6 +64,37 @@ final class Navigator {
         library.onNavigate = { [weak self] in self?.noteMoved() }
     }
 
+    // MARK: What a page remembers
+
+    /// The page on screen, by the name what it remembers is kept under: each search is a page of its own, and each of History's two lists.
+    var page: String {
+        switch library.selection {
+        case .search:
+            let search = library.searchKey
+            return library.selectedPage + "\u{1F}\(search.query)\u{1F}\(search.channel ?? "")\u{1F}\(search.filter.hashValue)"
+        case .history: return library.selectedPage + "\u{1F}\(library.historySource)"
+        default: return library.selectedPage
+        }
+    }
+
+    func memory(of page: String) -> PageMemory {
+        if let known = memories[page] { return known }
+        let made = PageMemory()
+        memories[page] = made
+        return made
+    }
+
+    /// History (this Mac's) and Channels, which the search field narrows as you type, with nothing requested.
+    var searchesPage: Bool { (library.selection == .history && library.historySource == .local) || library.selection == .channels }
+
+    /// Leaving a page: what's over it goes, and the words that narrowed it stay with it for the way back. Not words nothing on it has: those
+    /// went to YouTube, or were a link.
+    private func leave() {
+        dropLink()
+        uncover()
+        if searchesPage { memory(of: page).words = pageHolds(searchText) ? searchText : "" }
+    }
+
     // MARK: Going somewhere
 
     /// Goes wherever a page's route points, with its details: a page, a playlist, a channel at its tab, or a search with its filters.
@@ -72,7 +106,7 @@ final class Navigator {
             if let tab, library.selection.channelID == id { channelTabRequest = ChannelTabRequest(channel: id, tab: tab) }
         case .search(let query, let filter) where !query.isEmpty:
             // As submitting the words in the search field does.
-            uncover()
+            leave()
             searchText = query
             library.search(query: query, filter: filter)
         default: selectPage(route)
@@ -82,25 +116,27 @@ final class Navigator {
     /// Goes to a page as the sidebar and the Go menu do. A route's details (a channel's tab, a search's words) are `open`'s.
     func selectPage(_ route: Route) {
         let id = route.page
-        // The query belongs to the results it found; left in the field it reads as if this page were filtered by it.
-        if id != .search() { searchText = "" }
         navigate {
             if library.selection == id {
                 // Choosing the page you're on goes back to its top, as a tab bar does.
-                scrollAnchors[id.pageKey] = nil; topRequest &+= 1
+                memory(of: page).returnToTop(); topRequest &+= 1
                 library.loadSelectedPageIfNeeded()
             } else { library.selection = id }
+            // The query belongs to the results it found; left in the field it reads as if this page were filtered by it.
+            if id != .search() { searchText = "" }
+            // All of it is shown again, where a place among the few that were left means nothing.
+            let memory = memory(of: page)
+            if !memory.words.isEmpty { memory.words = ""; memory.returnToTop() }
         }
     }
 
     func browseChannel(_ channel: Channel) {
-        searchText = ""   // left there, Return would search this channel for the last page's words
-        navigate { library.openChannel(channel) }
+        // The words go: left there, Return would search this channel for the last page's.
+        navigate { library.openChannel(channel); searchText = "" }
     }
 
     func openPlaylist(_ playlist: Playlist) {
-        searchText = ""
-        navigate { library.openPlaylist(playlist) }
+        navigate { library.openPlaylist(playlist); searchText = "" }
     }
 
     /// The channel page a handle or custom link names, as the lookup asks for it, and the tab it's at.
@@ -123,20 +159,21 @@ final class Navigator {
     }
 
     /// Opens the channel a handle or custom link names, as YouTube does, or searches for `query` when there's no such channel.
-    /// False when the text isn't such a link. Nothing happens if you've gone elsewhere by the time it's known.
+    /// False when the text isn't such a link. Nothing shows that it's being looked up, so whatever you go on to meanwhile stays (`dropLink`).
     func openChannelLink(_ text: String, otherwise query: String) -> Bool {
         guard let (link, tab) = Self.channelLink(text) else { return false }
-        linkRequest &+= 1
-        let request = linkRequest, page = library.selection
-        Task { [weak self, lookUpChannel] in
+        dropLink()
+        linkedChannel = Task { [weak self, lookUpChannel] in
             let channel = try? await lookUpChannel(link)
-            guard let self, request == self.linkRequest, self.library.selection == page else { return }
+            guard let self, !Task.isCancelled else { return }
             guard let channel else { self.open(.search(query: query)); return }
             self.browseChannel(channel)
             if let tab { self.channelTabRequest = ChannelTabRequest(channel: channel.id, tab: tab) }
         }
         return true
     }
+    /// Another page, another search, or a video opened since.
+    func dropLink() { linkedChannel?.cancel() }
 
     // MARK: Back and Forward
 
@@ -164,12 +201,12 @@ final class Navigator {
         guard !navigating else { return }
         let now = place
         // The same place, perhaps with more known about it.
-        if restoring || now == history.current { history.settle(at: now) } else { history.note(now) }
+        if restoring || now == history.current { history.settle(at: now) } else { dropLink(); history.note(now) }
     }
 
     /// One move, however many of page, channel or playlist it changes, is one step back.
     private func navigate(_ change: () -> Void) {
-        uncover()
+        leave()
         guard !navigating else { change(); return }
         navigating = true
         change()
@@ -180,9 +217,7 @@ final class Navigator {
     private func restore(_ target: Place) {
         restoring = true
         defer { restoring = false; history.settle(at: place) }
-        uncover()
-        // The field says what the page found, or nothing: an old query left in it filters History, or searches again on Return.
-        searchText = target.search?.query ?? ""
+        leave()
         if let channel = target.channel {
             library.openChannel(channel)
             if let view = channelViews[channel.id], view.tab != .videos || view.sort != .latest {
@@ -199,5 +234,10 @@ final class Navigator {
             if library.selection != target.route { library.selection = target.route }
             library.loadSelectedPageIfNeeded()
         }
+        // The field says what the page found or was narrowed to, or nothing: an old query left in it filters History, or searches again on
+        // Return.
+        let memory = memory(of: page)
+        searchText = target.search?.query ?? memory.words
+        memory.words = ""
     }
 }

@@ -45,6 +45,30 @@ extension SharedStateTests {
                          "context": ["client": ["clientName": "WEB", "clientVersion": "2.fake"], "user": ["onBehalfOfUser": "made-up-brand"]]])
         leaveYouTube()
     }
+    @Test func unsubscribingAsksForThatChannelAlone() async throws {
+        let youTube = youTube()
+        try await YouTubeAccount.changeSubscription(channelID: Channel.sample(1).id, subscribe: false)
+        await #expect(throws: AppFailure.self) { try await YouTubeAccount.changeSubscription(channelID: "no channel", subscribe: false) }
+        #expect(youTube.paths == ["home", "subscription/unsubscribe"])
+        var body = youTube.sent[1].json
+        body["context"] = nil
+        #expect(body as NSDictionary == ["channelIds": [Channel.sample(1).id], "params": "CgIIAhgA"])
+        leaveYouTube()
+    }
+
+    /// YouTube counts a watch for whoever's cookies come with it, and no one else gets them.
+    @Test func aWatchIsReportedAsTheAccountAndToYouTubeAlone() async throws {
+        let youTube = youTube(), report = Self.addresses.watchtime
+        await YouTubeAccount.client.report(report)
+        #expect(youTube.sent.map(\.url) == [report] && youTube.sent[0].httpMethod == "GET")
+        #expect(youTube.sent[0].allHTTPHeaderFields == ["Cookie": "SAPISID=made-up-cookie", "User-Agent": "Mozilla/5.0"])
+        await YouTubeAccount.client.report(URL(string: "https://example.com/api/stats/watchtime?docid=x")!)
+        session.disconnect()
+        await YouTubeAccount.client.report(report)
+        #expect(youTube.sent.count == 1)
+        leaveYouTube()
+    }
+
     /// The authorization YouTube expects at the second the given one names.
     static func authorization(_ given: String, secret: String) -> String {
         let second = given.dropFirst("SAPISIDHASH ".count).prefix { $0 != "_" }
@@ -74,7 +98,7 @@ extension SharedStateTests {
     @Test func signedOutReadsCarryNothingAndChangesAreRefused() async throws {
         let youTube = youTube { _, _ in ["responseContext": ["mainAppWebResponseContext": ["loggedOut": true]], "contents": ["twoColumnSearchResultsRenderer": JSON()]] }
         session.disconnect()
-        #expect(try await YouTubeAccount.search("cats", limit: 20).recognized)
+        #expect(try await YouTubeAccount.search("cats", limit: 20).videos.isEmpty)
         #expect(youTube.paths == ["search"] && youTube.sent[0].url?.query == "prettyPrint=false")
         #expect(youTube.sent[0].allHTTPHeaderFields == ["Content-Type": "application/json", "User-Agent": PublicChannel.userAgent])
         #expect(youTube.sent[0].json["context"] as? NSDictionary == PublicChannel.context as NSDictionary)
@@ -98,6 +122,22 @@ extension SharedStateTests {
         try session.save(Self.cookies("another-made-up-cookie"))
         _ = try await YouTubeAccount.search("four", limit: 20)
         #expect(youTube.paths.suffix(2) == ["home", "search"], "another account reads its own")
+        leaveYouTube()
+    }
+
+    /// After a bot check a quiet refresh waits its turn, for minutes if need be. A page someone opens meanwhile doesn't.
+    @Test func whoeverWaitsForTheHomePageHurriesIt() async throws {
+        let youTube = youTube { _, _ in ["contents": ["twoColumnSearchResultsRenderer": JSON()]] }, gate = Answer<Void>()
+        var home: RequestDemand?
+        youTube.beforeAnswer = { if $0.isHomePage { home = RequestDemand.current; try await gate() } }
+        let quiet = Task { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await YouTubeAccount.search("one", limit: 20) } }
+        await until({ gate.isWaiting })
+        #expect(home?.lane == .background)
+        let opened = Task { try await YouTubeAccount.search("two", limit: 20) }
+        await until({ home?.lane == .interactive })
+        gate.give(())
+        _ = try await (quiet.value, opened.value)
+        #expect(youTube.paths.sorted() == ["home", "search", "search"])
         leaveYouTube()
     }
 
@@ -147,13 +187,28 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
-    /// Any other error status asks for the context again next time; a lost connection says nothing about it.
+    /// The helper's word for it is as good as YouTube's: a page offers to sign in again, and a video isn't taken out another way.
+    @Test func aSessionTheHelperFindsOverIsOver() async throws {
+        let youTube = youTube { _, _ in throw Self.http(401) }
+        helper.signedOut = true
+        await #expect(throws: SessionRejected.self) { _ = try await Resolver().watchLaterPage() }
+        #expect(youTube.calls.map(\.apiPath) == ["browse", "browse"] && helper.runs == 1)
+        await #expect(throws: SessionRejected.self) { try await YouTubeAccount.setWatchLater(videoID: FeedVideo.sample(1).id, saved: false) }
+        #expect(youTube.calls.dropFirst(2).map(\.apiPath) == ["browse/edit_playlist"] && helper.runs == 2)
+        helper.signedOut = false
+        leaveYouTube()
+        await finish()
+    }
+
+    /// Any other error status asks for the context again next time; a lost connection says nothing about it, nor does "slow down".
     @Test func otherFailuresAreNotTriedAgain() async throws {
         let youTube = youTube { _, _ in throw URLError(.networkConnectionLost) }
         await #expect(throws: URLError.self) { try await subscribe() }
-        youTube.answer = { _, _ in throw Self.http(500) }
-        await #expect(throws: (any Error).self) { try await subscribe() }
-        #expect(youTube.paths == ["home", "subscription/subscribe", "subscription/subscribe"])
+        for status in [429, 500] {
+            youTube.answer = { _, _ in throw Self.http(status) }
+            await #expect(throws: (any Error).self) { try await subscribe() }
+        }
+        #expect(youTube.paths == ["home", "subscription/subscribe", "subscription/subscribe", "subscription/subscribe"])
         youTube.answer = { _, _ in [:] }
         try await subscribe()
         #expect(youTube.paths.suffix(2) == ["home", "subscription/subscribe"] && helper.runs == 0)
@@ -231,6 +286,7 @@ extension SharedStateTests {
                 client?.urlProtocol(self, wasRedirectedTo: request, redirectResponse: response)
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocolDidFinishLoading(self)
+            case "/held": break
             case "/missing": respond(404)
             case "/huge": respond(200, Data(count: 8_000_000))
             default: respond(200)
@@ -259,6 +315,25 @@ extension SharedStateTests {
             await #expect(throws: AppFailure.self) { try await get(url) }
             #expect(Wire.hosts.isEmpty)
         }
+    }
+
+    /// The session goes while one request is out and another waits for its turn, which a 429 has put off. Had it been invalidated, the one
+    /// waiting would end the app by asking it for a task.
+    @Test func whatIsOutStopsAndWhatWaitsIsNeverSent() async throws {
+        Wire.hosts = []
+        let pacer = RequestPacer(settings: .init(firstPause: 60)), turn = RequestDemand(.background)
+        let transport = YouTubeTransport(protocols: [Wire.self], pacer: pacer)
+        func ask(_ path: String) async throws { _ = try await transport.data(for: URLRequest(url: URL(string: "https://www.youtube.com/" + path)!)) }
+        let out = Task { try await ask("held") }
+        while Wire.hosts.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        await pacer.throttled()
+        let waiting = Task { try await RequestDemand.$current.withValue(turn) { try await ask("next") } }
+        while await pacer.snapshot.waiting == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        transport.cancel()
+        await #expect { try await out.value } throws: { ($0 as? URLError)?.code == .cancelled }
+        await pacer.promote(turn)
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(Wire.hosts.count == 1)
     }
 
     @Test func errorsAndEndlessAnswersAreFailures() async throws {

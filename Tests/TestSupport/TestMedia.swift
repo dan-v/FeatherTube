@@ -4,7 +4,10 @@ import TubeCore
 
 /// Media made on the spot: nothing to download, nothing in the repository.
 enum TestMedia {
+    /// The only place a test writes. AppFolders gives a run a home of its own by how `swift test` starts one; started any other way, it stops
+    /// here, before a made-up session or history takes the place of this Mac's.
     static let folder: URL = {
+        precondition(AppFolders.usesDevelopmentHome, "Run the tests with scripts/yt test: only that keeps them off this Mac's own history and session")
         let folder = AppFolders.support.appendingPathComponent("Test media", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder

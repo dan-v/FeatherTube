@@ -40,15 +40,13 @@ enum AutomaticBackup {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let existing = try manager.contentsOfDirectory(atPath: folder.path)
             guard DailyBackups.isDue(existing: existing, now: now) else { return nil }
-            let today = folder.appendingPathComponent(DailyBackups.name(for: now), isDirectory: true)
-            try manager.createDirectory(at: today, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let lost: Date?
-            do { lost = try HistoryStore.copy(store, to: today.appendingPathComponent(HistoryStore.fileName)) }
-            catch {
-                // Half a day's copy isn't a day's: gone, so the next launch tries again.
-                try? manager.removeItem(at: today)
-                throw error
-            }
+            // The day's name only once it's whole: a copy cut short, by a crash or the power, isn't a day's, and the next launch tries again.
+            let unfinished = folder.appendingPathComponent("Unfinished", isDirectory: true), today = folder.appendingPathComponent(DailyBackups.name(for: now), isDirectory: true)
+            try? manager.removeItem(at: unfinished)
+            defer { try? manager.removeItem(at: unfinished) }
+            try manager.createDirectory(at: unfinished, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let lost = try HistoryStore.copy(store, to: unfinished.appendingPathComponent(HistoryStore.fileName))
+            try manager.moveItem(at: unfinished, to: today)
             for old in DailyBackups.expired(existing + [today.lastPathComponent], lost: lost) {
                 try? manager.removeItem(at: folder.appendingPathComponent(old))
             }

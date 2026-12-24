@@ -75,7 +75,9 @@ final class Page {
                 append(next, admits: admits)
             } catch {
                 guard !Task.isCancelled else { return }
-                moreError = "Couldn’t load more videos."
+                // With the session at its end, trying again won't do: the page asks to sign in again, as when its first page is refused.
+                if error is SessionRejected { self.error = error }
+                moreError = error is SessionRejected ? error.localizedDescription : "Couldn’t load more videos."
                 FailureLog.note("A next page", error)
             }
             loadingNext = nil
@@ -126,10 +128,7 @@ final class Page {
         scrolledAway = away
     }
     /// It has scrolled back to where it was, or had nowhere to go: its place is real from here.
-    func settle(away: Bool) {
-        guard settling else { return }
-        settling = false; scrolledAway = away
-    }
+    func settle(away: Bool) { settling = false; scrolledAway = away }
     func setSelecting(_ selecting: Bool) { self.selecting = selecting }
     func returnToTop() { settling = false; scrolledAway = false }
 }

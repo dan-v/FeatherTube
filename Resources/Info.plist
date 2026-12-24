@@ -10,6 +10,8 @@
 	<string>FeatherTube</string>
 	<key>CFBundleDisplayName</key>
 	<string>FeatherTube</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIconName</key>

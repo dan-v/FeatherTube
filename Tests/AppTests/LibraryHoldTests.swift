@@ -163,10 +163,9 @@ extension LibraryTests {
         await until({ late.isWaiting })
         library.setFeedScrolled(false)
         #expect(!library.loadingMore)
-        late.give(FeedPage(videos: videos(20..<40), more: nil))
         library.loadMore(page)
+        await late.giveLate(FeedPage(videos: videos(20..<40), more: nil))
         await until({ !library.loadingMore })
-        try? await Task.sleep(for: .milliseconds(20))
         #expect(library.videos(forPlaylistPage: page) == videos(100..<120) + videos(0..<20))
     }
 

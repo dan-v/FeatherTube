@@ -65,8 +65,8 @@ final class NavigationGestures {
     }
 
     /// Not over the picture (its sideways swipe scrubs) or anything that scrolls sideways itself.
-    private static func mayStart(in window: NSWindow, at point: NSPoint) -> Bool {
-        guard let content = window.contentView, var view = content.hitTest(content.convert(point, from: nil)) else { return true }
+    static func mayStart(in window: NSWindow, at point: NSPoint) -> Bool {
+        guard var view = window.view(under: point) else { return true }
         while true {
             if view is PlayerContainer { return false }
             if let scroll = view as? NSScrollView, let document = scroll.documentView,

@@ -6,6 +6,15 @@ import MediaPlayer
 import QuartzCore
 import TubeCore
 
+/// `--sample-account`: a signed-in library with nobody's account behind it, for looking at and timing made-up data.
+struct SampleAccount: LibraryAccount {
+    var signedIn: Bool? { true }
+    var key: String? { "sample" }
+    var fingerprint: String? { "sample" }
+    func setWatchLater(videoID: String, saved: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
+    func changeSubscription(channelID: String, subscribe: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
+}
+
 /// Debug and `scripts/yt dev` builds only; `scripts/yt check` proves none of it reaches the shipping binary. With `--dev-fifo=PATH`,
 /// drives this process's own windows from a FIFO, so visual checks need no Screen Recording or Accessibility grant and never take over
 /// the screen. One command per line; replies are appended to `PATH.out` (`scripts/yt dev c` does both). Window points have a top-left origin.
@@ -26,15 +35,6 @@ import TubeCore
 ///           audio on|off   captions [select ID|off]   quality [HEIGHT]   seekable   floating open|close|return|hover|corner|tuck|untuck|dodge
 ///           hover ID   hoverend ID   previewstate   motionids [N]   lookahead ID   playhover ID  (scripts/bench-motion.py)
 /// Timing:   frames SECONDS [LABEL]   scrollbench SECONDS SPEED   redraws [reset]   cards  (that the page being timed is a drawn feed)
-/// `--sample-account`: a signed-in library with nobody's account behind it, for looking at and timing made-up data.
-struct SampleAccount: LibraryAccount {
-    var signedIn: Bool? { true }
-    var key: String? { "sample" }
-    var fingerprint: String? { "sample" }
-    func setWatchLater(videoID: String, saved: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
-    func changeSubscription(channelID: String, subscribe: Bool) async throws { throw AppFailure(message: "The sample account can’t be changed.") }
-}
-
 @MainActor
 enum DevHarness {
     static var dispatchedInput: NSEvent?
@@ -214,7 +214,7 @@ enum DevHarness {
             guard args.count >= 2, let event = NSEvent.mouseEvent(with: .mouseMoved, location: point(args[0], args[1]), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return "x y?" }
             window.sendEvent(event)
             // Tracking areas hear only the real pointer, so a grid that is what's under this point is told itself.
-            let views = sequence(first: window.contentView?.hitTest(event.locationInWindow)) { $0?.superview }.prefix { $0 != nil }
+            let views = sequence(first: window.view(under: event.locationInWindow)) { $0?.superview }.prefix { $0 != nil }
             guard let grid = views.lazy.compactMap({ $0 as? GridView }).first else { return "ok" }
             grid.mouseMoved(with: event); return "ok card=\(grid.pointer?.hovered ?? "-")"
         case "key":
@@ -561,7 +561,7 @@ extension DevHarness {
             return "started"
         }
         // Open what a pointer or a keystroke would, without taking focus.
-        DevHarness.commands["select"] = { args in app.keyboardActive = args.first != nil; app.keyboardSelection = args.first; return "ok" }
+        DevHarness.commands["select"] = { args in app.ringed = args.first; return "ok" }
         DevHarness.commands["queue"] = { args in app.showingQueue = args.first != "off"; return "ok" }
         // `menus Playback`: a menu's items as macOS has them, with their keys, checkmarks and whether they're enabled.
         DevHarness.commands["menus"] = { args in
@@ -598,7 +598,7 @@ extension DevHarness {
         DevHarness.commands["fakeError"] = { args in library.devSetPageError(args.isEmpty ? nil : args.joined(separator: " ")); return "ok" }
         // Where the real card is, while hovered or selected: resting cards have no menu, only the one laid over them.
         DevHarness.commands["cardframe"] = { _ in
-            [app.hoveredCard, app.keyboardSelection].compactMap { $0 }.compactMap { id in
+            [app.hoveredCard, app.ringed].compactMap { $0 }.compactMap { id in
                 app.hero.cardFrame?(id).map { "\(id) \(Int($0.midX)) \(Int($0.midY))" }
             }.joined(separator: ", ")
         }

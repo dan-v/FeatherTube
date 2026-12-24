@@ -29,10 +29,22 @@ extension NSScrollView {
     /// How far the page is scrolled, clear of the toolbar.
     var pageOffset: CGFloat { contentView.bounds.minY + contentInsets.top }
 
-    /// A page keeps a little of the last one: `keeping`, for a header pinned over its top, and 40 pt.
-    func turn(_ turn: PageTurn, keeping: CGFloat = 0) {
+    /// The furthest down it goes.
+    var lastOffset: CGFloat { max(0, (documentView?.frame.height ?? 0) + contentInsets.top + contentInsets.bottom - contentView.bounds.height) }
+
+    /// The part of a view in the page that's on screen, clear of the toolbar, in that view's coordinates.
+    func sight(of view: NSView) -> CGRect {
+        var rect = view.convert(contentView.bounds, from: contentView)
+        let inset = min(rect.height, contentInsets.top)
+        rect.origin.y += inset; rect.size.height -= inset
+        return rect
+    }
+
+    /// A page keeps a little of the last one: `keeping`, for a header pinned over its top, and 40 pt. Answers as `scrollPage` does.
+    @discardableResult
+    func turn(_ turn: PageTurn, keeping: CGFloat = 0) -> CGFloat? {
         let step = max(80, contentView.bounds.height - contentInsets.top - contentInsets.bottom - keeping - 40)
-        switch turn {
+        return switch turn {
         case .up: scrollPage(to: pageOffset - step, animated: true)
         case .down: scrollPage(to: pageOffset + step, animated: true)
         case .lineUp: scrollPage(to: pageOffset - 60)
@@ -42,13 +54,14 @@ extension NSScrollView {
         }
     }
 
-    /// Never past either end.
-    func scrollPage(to offset: CGFloat, animated: Bool = false) {
-        guard let page = documentView else { return }
-        let clip = contentView, inset = contentInsets.top
-        let target = NSPoint(x: clip.bounds.minX, y: min(max(-inset, offset - inset), max(-inset, page.frame.height + contentInsets.bottom - clip.bounds.height)))
+    /// Never past either end. Answers where a glide it started will end; nil when the page is there already.
+    @discardableResult
+    func scrollPage(to offset: CGFloat, animated: Bool = false) -> CGFloat? {
+        let clip = contentView, end = min(max(0, offset), lastOffset)
+        let target = NSPoint(x: clip.bounds.minX, y: end - contentInsets.top)
         // With nobody to see it (another Space, a locked screen) a glide may never run its course: go straight there.
-        if animated, !Motion.reduced, window?.occlusionState.contains(.visible) == true {
+        let glides = animated && !Motion.reduced && window?.occlusionState.contains(.visible) == true
+        if glides {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Motion.fadeSeconds
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -56,5 +69,11 @@ extension NSScrollView {
             }
         } else { clip.setBoundsOrigin(target) }
         reflectScrolledClipView(clip)
+        return glides ? end : nil
     }
+}
+
+extension CGRect {
+    /// Top to bottom, as `GridLayout` takes a view of the page.
+    var rows: ClosedRange<CGFloat> { minY...max(minY, maxY) }
 }

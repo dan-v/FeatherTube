@@ -29,14 +29,11 @@ final class GridCardElement: NSAccessibilityElement {
         with { grid, index in grid.window?.convertToScreen(grid.convert(grid.layoutMap.frame(index), to: nil)) ?? .zero } ?? .zero
     }
     override func isAccessibilitySelected() -> Bool { with { grid, index in grid.content.card(grid.videos[index]).picked == true } ?? false }
-    override func isAccessibilityFocused() -> Bool { with { [id] grid, _ in grid.ring != nil && grid.app?.keyboardActive == true && grid.app?.keyboardSelection == id } ?? false }
+    override func isAccessibilityFocused() -> Bool { with { [id] grid, _ in grid.ring != nil && grid.app?.ringed == id } ?? false }
     /// VoiceOver's cursor and the arrow keys' ring are the same place, and the page scrolls to it.
     override func setAccessibilityFocused(_ focused: Bool) {
         guard focused else { return }
-        _ = with { [id] grid, index in
-            if grid.ring != nil { grid.app?.keyboardSelection = id; grid.app?.keyboardActive = true }
-            grid.reveal(index)
-        }
+        _ = with { grid, index in if let ring = grid.ring { ring.put(on: index) } else { grid.reveal(index) } }
     }
     override func accessibilityPerformPress() -> Bool {
         with { grid, index in
@@ -66,9 +63,8 @@ final class GridCardElement: NSAccessibilityElement {
                        action(app.playbackLibrary.isQueued(id) ? "Remove from Up Next" : "Add to Up Next") { app.triage(video, .queue) },
                        action(app.library.wantsInWatchLater(id) ? "Remove from Watch Later" : "Save to Watch Later") { app.triage(video, .watchLater) },
                        action(app.playbackLibrary.isWatched(id) ? "Mark as Unwatched" : "Mark as Watched") { app.triage(video, .watched) }]
-        // As the card's menu has it: not in History or Watch Later.
         if app.playbackLibrary.isDismissed(id) { actions.append(action("Restore to Feeds") { app.edits.restoreToFeeds(video) }) }
-        else if ![.history, .watchLater].contains(app.library.selection) { actions.append(action("Dismiss") { app.edits.dismiss([video]) }) }
+        else if app.canDismiss(video) { actions.append(action("Dismiss") { app.edits.dismiss([video]) }) }
         if let open = app.channelAction(for: video), card.words.channel != nil { actions.append(action("Open \(video.channelTitle)") { open() }) }
         if let more = card.more { actions.append(action("Show \(more) More from \(video.channelTitle)") { grid.pointer?.hooks.expand(video) }) }
         return actions

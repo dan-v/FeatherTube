@@ -43,7 +43,7 @@ import TubeCore
         await #expect(throws: URLError(.timedOut)) { try await store.index(for: url(), within: 0.02) }
         #expect(store.reading == 1)
         let again = ask(store, url())
-        try await Task.sleep(for: .milliseconds(5))
+        await settled()
         reads.give(index)
         #expect(try await again.value == index && reads.asked == 1)
     }
@@ -54,13 +54,13 @@ import TubeCore
         await until({ reads.asked == 1 })
         let second = ask(store, url())
         await until({ reads.asked == 2 })
-        if !theFirstAnswers { reads.fail(URLError(.timedOut)); try await Task.sleep(for: .milliseconds(5)) }
+        if !theFirstAnswers { await reads.failLate(URLError(.timedOut)) }
         #expect(store.reading == 1, "the first failing says nothing about the second")
         reads.give(index)
         let answers = try await [first.value, second.value]
         #expect(answers == [index, index])
         #expect(store.reading == 0)
-        if theFirstAnswers { reads.fail(); try await Task.sleep(for: .milliseconds(5)) }
+        if theFirstAnswers { await reads.failLate() }
         #expect(store.cached(url()) == index)
     }
 
@@ -95,8 +95,7 @@ import TubeCore
         store.clear()
         await #expect(throws: CancellationError.self) { try await waiting.value }
         #expect(store.reading == 0 && store.cached(url(1)) == nil)
-        reads.fail(CancellationError())
-        try await Task.sleep(for: .milliseconds(5))
+        await reads.giveLate(index)
         #expect(store.reading == 0 && store.cached(url(2)) == nil)
     }
 }

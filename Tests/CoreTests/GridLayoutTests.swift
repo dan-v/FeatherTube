@@ -33,7 +33,7 @@ import Testing
         #expect(empty.items(from: 0, to: 1000).isEmpty)
         #expect(empty.item(at: CGPoint(x: 30, y: 60)) == nil)
         #expect(empty.move(.down, from: nil) == nil)
-        #expect(empty.anchor(at: 500) == nil)
+        #expect(empty.start(at: 500) == nil && empty.move(.down, from: 3, in: 0...100) == nil)
         #expect(empty.pinnedHeader(at: 500) == nil)
     }
 
@@ -120,15 +120,19 @@ import Testing
         #expect(layout.move(.down, from: 12) == 12)
     }
 
-    // MARK: Coming back
+    /// The first rows are at 56, 146 and 276, and a heading 40 high stays over the top one.
+    @Test func withNothingInSightTheyStartAtTheFirstWholeRow() {
+        #expect(layout.start(at: -300) == 0 && layout.start(at: 0) == 0 && layout.start(at: 16) == 0)
+        #expect(layout.start(at: 17) == 3, "the heading is over the first row's top")
+        #expect(layout.start(at: 106) == 3 && layout.start(at: 107) == 5)
+        #expect(layout.start(at: 9000) == 12, "past the end, the last row")
+    }
 
-    @Test func theAnchorIsTheFirstRowNotScrolledPast() {
-        #expect(layout.anchor(at: 0) == nil)
-        #expect(layout.anchor(at: 56) == 0)
-        #expect(layout.anchor(at: 57) == 3)
-        #expect(layout.anchor(at: 9000) == 12)
-        #expect(layout.offset(showing: 3) == 106)
-        #expect(layout.offset(showing: 99) == 0)
+    @Test func anItemOutOfViewIsntWhereYouAre() {
+        let view: ClosedRange<CGFloat> = 150...450   // from the second row, half under the heading, to the last section's first
+        #expect((0..<layout.count).filter { layout.shows($0, in: view) } == Array(3..<9))
+        #expect(layout.move(.right, from: 4, in: view) == 5 && layout.move(.up, from: 3, in: view) == 0)
+        for gone in [nil, 1, 10, 99] { #expect(layout.move(.up, from: gone, in: view) == 5) }
     }
 
     @Test func revealingScrollsAsLittleAsItCan() {

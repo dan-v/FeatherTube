@@ -41,6 +41,19 @@ import Testing
         #expect(asked == 1)
     }
 
+    /// The clock shows the end until the seek lands.
+    @Test func onTheWayBackFromTheEndItIsntOver() {
+        var state = playing()
+        state.finished(pausing: true)
+        let ticket = state.seekBegan(to: 50)
+        #expect(state.toggle(atEnd: true) == .play)
+        #expect(state.rateSet(playing: false, atEnd: true) == .pause && state.rateSet(playing: true, atEnd: true) == .play)
+        state.leave()
+        #expect(state.comeBack(hasItem: true, atEnd: true) == .play)
+        #expect(state.seekLanded(ticket, finished: true) && state.toggle(atEnd: true) == .pause)
+        #expect(state.toggle(atEnd: true) == .restart, "there now, and over")
+    }
+
     @Test func aRateSetElsewhereIsAPersonsUnlessAFrameIsHeld() {
         var state = playing()
         #expect(state.rateSet(playing: true, atEnd: false) == .none, "as it is")
@@ -73,6 +86,27 @@ import Testing
         var state = playing()
         state.failed("Offline"); state.retryAfterNetwork(away: true)
         #expect(!state.wantsToPlay && state.pausedByLeaving)
+        #expect(state.comeBack(hasItem: true, atEnd: false) == .play && state.wantsToPlay)
+    }
+
+    @Test func theConnectionsReturnUndoesOnlyTheFailuresOwnPause() {
+        var state = playing()
+        state.failed("Offline"); state.failed("Offline")
+        state.retryAfterNetwork(away: false)
+        #expect(state.wantsToPlay, "it can be told of one failure twice")
+        state.failed("Offline")
+        #expect(state.sleep() == .none, "nothing to pause")
+        state.retryAfterNetwork(away: false)
+        #expect(!state.wantsToPlay, "the Mac slept since")
+        _ = state.toggle(atEnd: false)
+        #expect(state.sleep() == .pause)
+        state.failed("Offline"); state.retryAfterNetwork(away: false); state.retryAfterNetwork(away: true)
+        #expect(!state.wantsToPlay && !state.pausedByLeaving, "paused when it failed")
+        // The queue's next video, under a Floating Player that shows the last one's end.
+        _ = state.toggle(atEnd: false)
+        state.finished(pausing: false)
+        _ = state.showOpenFailure("Offline", .init(), hasItem: true)
+        #expect(!state.wantsToPlay)
         state.retryAfterNetwork(away: false)
         #expect(state.wantsToPlay)
     }
@@ -88,6 +122,22 @@ import Testing
         _ = state.toggle(atEnd: false)
         state.accept(requestedAt: asked)
         #expect(!state.wantsToPlay)
+    }
+
+    /// Over a paused video that stays up meanwhile: what was clicked plays, on the first try or the second. A recovery of what's playing
+    /// goes on as it was.
+    @Test func anOpenTriedAgainAnswersToTheSameCommand() {
+        var state = playing()
+        _ = state.toggle(atEnd: false)
+        state.take(switching: false, newVideo: true)
+        let asked = state.request(.selection(keepingCurrentPlayback: true))
+        state.opening(); state.openFailed()
+        let recovery = state.request(.unchanged)
+        #expect(!state.wantsToPlay && recovery == nil)
+        state.accept(requestedAt: recovery)
+        #expect(!state.wantsToPlay)
+        state.accept(requestedAt: asked)
+        #expect(state.wantsToPlay)
     }
 
     @Test func anotherVideoDropsTheLastOnesChoicesButNotAudioOnly() {
@@ -144,10 +194,10 @@ import Testing
 
     /// Every event there is, in made-up orders: what views and AVPlayer rely on holds after each.
     @Test(arguments: 0..<40) func theseAlwaysHold(_ seed: Int) {
-        var random = Repeatable(seed: UInt64(seed) + 1), state = PlayerState(), tickets: [SeekState.Ticket] = [], asked: UInt64 = 0
+        var random = Repeatable(seed: UInt64(seed) + 1), state = PlayerState(), tickets: [SeekState.Ticket] = [], asked: UInt64?
         func flip() -> Bool { random.next() & 1 == 0 }
         for step in 0..<500 {
-            let event = Int(random.next() % 27)
+            let event = Int(random.next() % 28)
             switch event {
             case 0: _ = state.toggle(atEnd: flip())
             case 1: _ = state.rateSet(playing: flip(), atEnd: flip())
@@ -177,7 +227,12 @@ import Testing
             case 22: _ = state.dropHold()
             case 23: state.finished(pausing: flip())
             case 24: state.failed("x")
-            case 25: state.openFailed(); _ = state.showOpenFailure("x", .init(rollsBack: flip(), stopsFailedItem: flip()), hasItem: flip())
+            case 25:
+                _ = state.sleep()
+                var back = state
+                back.retryAfterNetwork(away: flip())
+                #expect(!state.wantsToPlay && !back.wantsToPlay, "nobody asked to hear it")
+            case 26: state.openFailed(); _ = state.showOpenFailure("x", .init(rollsBack: flip(), stopsFailedItem: flip()), hasItem: flip())
             default: state.itemReleased(); state.stopped()
                 #expect(!state.wantsToPlay && !state.loading && !state.selected)
             }

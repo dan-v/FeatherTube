@@ -25,18 +25,25 @@ public struct Playlist: Identifiable, Hashable, Sendable {
 public enum PlaylistList {
     public static func parse(_ response: [String: Any]) -> (playlists: [Playlist], continuation: String?, recognized: Bool) {
         var items: [NSDictionary] = [], token: String?
-        Lockups.scan(response["onResponseReceivedActions"] ?? response["contents"] ?? response, items: ["lockupViewModel"], skipping: [], into: &items, continuation: &token)
+        let containers = ["onResponseReceivedActions", "contents"]
+        Lockups.scanPage(response, containers: containers, items: ["lockupViewModel"], skipping: [], into: &items, continuation: &token)
         var seen = Set<String>()
         let playlists = items.compactMap { item -> Playlist? in
             guard let playlist = item["lockupViewModel"].flatMap(playlist), playlist.id != "WL", seen.insert(playlist.id).inserted else { return nil }
             return playlist
         }
-        return (playlists, token, BrowseFeed.recognized(response))
+        let isEmpty = playlists.isEmpty && Lockups.isEmpty(response, containers: containers, skipping: [], rows: items) { row in
+            // Courses are listed among them, and aren't playlists here.
+            let type = Lockups.path(row, "lockupViewModel", "contentType") as? String
+            return type.map { $0 != playlistType } == true || Lockups.path(row, "lockupViewModel", "contentId") as? String == "WL"
+        }
+        return (playlists, token, BrowseFeed.recognized(response) && (!playlists.isEmpty || isEmpty))
     }
+    private static let playlistType = "LOCKUP_CONTENT_TYPE_PLAYLIST"
 
     /// One playlist lockup, the same on a channel's Playlists tab and in search results.
     static func playlist(_ lockup: Any) -> Playlist? {
-        guard Lockups.path(lockup, "contentType") as? String == "LOCKUP_CONTENT_TYPE_PLAYLIST",
+        guard Lockups.path(lockup, "contentType") as? String == playlistType,
               let id = Lockups.path(lockup, "contentId") as? String, Playlist.validID(id),
               let title = Lockups.path(lockup, "metadata", "lockupMetadataViewModel", "title", "content") as? String, !title.isEmpty else { return nil }
         let picture = Lockups.path(lockup, "contentImage", "collectionThumbnailViewModel", "primaryThumbnail", "thumbnailViewModel")
@@ -58,7 +65,7 @@ public enum PlaylistList {
 public enum SubscriptionList {
     public static func parse(_ response: [String: Any]) -> (channels: [Channel], continuation: String?, recognized: Bool) {
         var items: [NSDictionary] = [], token: String?
-        Lockups.scan(response["onResponseReceivedActions"] ?? response["contents"] ?? response, items: ["channelRenderer", "gridChannelRenderer"], skipping: [], into: &items, continuation: &token)
+        Lockups.scanPage(response, containers: ["onResponseReceivedActions", "contents"], items: ["channelRenderer", "gridChannelRenderer"], skipping: [], into: &items, continuation: &token)
         var seen = Set<String>()
         let channels = items.compactMap { item -> Channel? in
             guard let renderer = item["channelRenderer"] ?? item["gridChannelRenderer"],
@@ -69,6 +76,7 @@ public enum SubscriptionList {
             let avatar = (Lockups.path(renderer, "thumbnail", "thumbnails") as? [[String: Any]])?.last?["url"] as? String
             return Channel(id: id, title: title, avatarURL: avatar.flatMap { URL(string: $0.hasPrefix("//") ? "https:" + $0 : $0) })
         }
-        return (channels, token, BrowseFeed.recognized(response))
+        // Channels none of which can be read would be taken as unsubscribed.
+        return (channels, token, BrowseFeed.recognized(response) && (items.isEmpty || !channels.isEmpty))
     }
 }

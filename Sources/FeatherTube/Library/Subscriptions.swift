@@ -2,13 +2,13 @@ import Foundation
 import Observation
 import TubeCore
 
-/// The channels the account follows: the list as last read, and the changes to it on their way to YouTube. What a change means for the
-/// pages is the library's to say.
+/// The channels the account follows: the list as last read, and the changes to it on their way to YouTube: one at a time for each channel,
+/// followed by the newest wish if that has changed meanwhile, as Watch Later's are. What a change means for the pages is the library's to say.
 @MainActor @Observable
 final class Subscriptions {
     enum Event {
-        /// The list was read: the channels no longer in it, and whether it's another set of channels.
-        case read(left: [Channel], changed: Bool)
+        /// The list was read: the channels no longer in it, and whether it has any that weren't in the one before.
+        case read(left: [Channel], joined: Bool)
         /// YouTube took a change, and the list has it.
         case changed(Channel, subscribed: Bool)
         /// A change is over, taken or not.
@@ -25,6 +25,8 @@ final class Subscriptions {
     private var byID: [String: Channel] = [:]
     private(set) var syncing = false
     private(set) var changing = Set<String>()
+    /// The newest wish for each channel with a change on its way.
+    @ObservationIgnored private var wishes: [String: (channel: Channel, subscribed: Bool)] = [:]
     /// When the list was read; nil when it's to be read at the next chance.
     @ObservationIgnored private var read: Date?
     /// The account it was read for. Another account signing in doesn't get it: the sidebar, Latest, backups and "already subscribed"
@@ -86,15 +88,19 @@ final class Subscriptions {
         })
         read = now()
         // Filling an empty list changes nothing Latest shows, so a refresh under way still counts.
-        let changed = !before.isEmpty && Set(before.map(\.id)) != seen
-        if changed { revision &+= 1 }
-        tell(.read(left: before.filter { !seen.contains($0.id) }, changed: changed))
+        let left = before.filter { !seen.contains($0.id) }, joined = !before.isEmpty && !seen.isSubset(of: before.map(\.id))
+        if joined || !left.isEmpty { revision &+= 1 }
+        tell(.read(left: left, joined: joined))
     }
 
     // MARK: Changing it
 
+    /// Followed as asked: the newest wish while one is on its way, otherwise as YouTube last said.
+    func wants(_ id: String) -> Bool { wishes[id]?.subscribed ?? (self[id] != nil) }
+
     /// Subscribes or unsubscribes on YouTube.
     func change(_ channel: Channel, subscribed: Bool) {
+        wishes[channel.id] = (channel, subscribed)
         guard !changing.contains(channel.id) else { return }
         revision &+= 1
         changing.insert(channel.id)
@@ -108,6 +114,8 @@ final class Subscriptions {
                 tell(.changed(channel, subscribed: subscribed))
             }
             revision &+= 1; changing.remove(channel.id)
+            // Asked otherwise while this was on its way: that's the answer now. A failure drops what was waiting with it.
+            if let wish = wishes.removeValue(forKey: channel.id), failure == nil, wish.subscribed != subscribed { change(wish.channel, subscribed: wish.subscribed) }
             tell(.settled)
         }
     }
@@ -128,17 +136,19 @@ final class Subscriptions {
 
     /// Signed in as `account`, in the session `fingerprint` names. Lists from before this was recorded are taken as this account's, and
     /// so is one recorded under this same session's fingerprint (before handles were used); another account's goes and is read again.
-    func belong(to account: String, fingerprint: String?) {
-        guard account != owner else { return }
-        if owner != nil, owner != fingerprint { channels = []; read = nil }
-        owner = account
+    /// True when it's known to be the account from before.
+    @discardableResult func belong(to account: String, fingerprint: String?) -> Bool {
+        defer { owner = account }
+        let same = owner != nil && (owner == account || owner == fingerprint)
+        if owner != nil, !same { channels = []; read = nil }
+        return same
     }
     func forget() { channels = []; read = nil; owner = nil }
 
     /// Another account, or a restore: what was on its way no longer counts here.
     func reset() {
         epoch = UUID(); revision &+= 1
-        changing.removeAll(); syncing = false
+        changing.removeAll(); wishes.removeAll(); syncing = false
     }
 
     // MARK: Files

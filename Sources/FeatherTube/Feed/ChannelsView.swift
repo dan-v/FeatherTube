@@ -8,10 +8,10 @@ import TubeCore
 struct ChannelsView: View {
     @Environment(AppModel.self) private var app
     static let cellHeight: CGFloat = 36 + 2 * Space.s8
-
-    /// The grid's width, for the arrows: how many names a row holds.
-    @State private var width: CGFloat = 0
     private static let narrowest: CGFloat = 220
+
+    @State private var list = ListPlace.Handle()
+    private var page: PageMemory { app.navigator.memory(of: Route.channels.pageKey) }
 
     /// What's typed in the toolbar's field, read only here.
     private var query: String { app.navigator.searchText.trimmingCharacters(in: .whitespaces) }
@@ -34,6 +34,7 @@ struct ChannelsView: View {
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
+                .onAppear { page.returnToTop() }   // other words make another list
             } else {
                 ScrollViewReader { reader in
                 ScrollView {
@@ -42,15 +43,13 @@ struct ChannelsView: View {
                               alignment: .leading, spacing: Space.s4) {
                         ForEach(shown) { ChannelCell(channel: $0) }
                     }
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+                    .background(ListPlace(page: page, handle: list))
                     .padding(.horizontal, Space.s8).padding(.bottom, Space.s32)
                 }
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, -Space.s8)
                 // Chosen again in the sidebar, or with its key: back to the top, as the feeds do.
-                .onChange(of: app.navigator.topRequest) { _, _ in withAnimation(Motion.scroll) { reader.scrollTo("channels-top", anchor: .top) } }
-                // Only as far as shows it.
-                .onChange(of: app.keyboardSelection) { _, id in if app.keyboardActive, let id { reader.scrollTo(id) } }
+                .onChange(of: app.navigator.topRequest) { _, _ in withAnimation(Motion.move) { reader.scrollTo("channels-top", anchor: .top) } }
                 }
             }
         }
@@ -58,26 +57,40 @@ struct ChannelsView: View {
         .padding(.horizontal, TubeStyle.gutter)
         .padding(.top, GridMetrics.topInset)
         .background(GridKeys(handle: handleKey))
-        .onChange(of: app.gridEntryRequest) { _, _ in app.keyboardSelection = nil; move(.down) }
+        .onAppear { app.ringed = nil }   // the last page's
+        .onChange(of: app.gridEntryRequest) { _, _ in page.ring = nil; move(.down) }
+    }
+
+    /// The names as they lie on the page, and the part of it in view.
+    private func layout(of shown: [Channel]) -> (names: TubeCore.GridLayout, view: ClosedRange<CGFloat>) {
+        let metrics = GridMetrics(width: list.view?.bounds.width ?? 0, minimumCard: Self.narrowest)
+        return (TubeCore.GridLayout(metrics: .init(columns: metrics.columns, cell: CGSize(width: metrics.cardWidth, height: Self.cellHeight),
+                                          columnGap: Space.gridColumn, rowGap: Space.s4), sectionCounts: [shown.count]),
+                list.view?.sight.rows ?? 0...0)
     }
 
     /// False where there are no names to move between.
     @discardableResult
     private func move(_ direction: GridKey.Direction) -> Bool {
-        let shown = app.library.channels(named: query)
-        let columns = GridMetrics(width: width, minimumCard: Self.narrowest).columns
-        let names = GridLayout(metrics: .init(columns: columns, cell: .zero, columnGap: 0, rowGap: 0), sectionCounts: [shown.count])
-        guard let next = names.move(direction, from: shown.firstIndex { $0.id == app.keyboardSelection }) else { return false }
-        app.keyboardActive = true
-        app.keyboardSelection = shown[next].id
+        let shown = app.library.channels(named: query), (names, view) = layout(of: shown)
+        guard let next = names.move(direction, from: shown.firstIndex { $0.id == page.ring?.card }, in: view) else { return false }
+        page.ring = .init(card: shown[next].id, index: next)
+        app.ringed = shown[next].id
+        if let offset = names.offset(revealing: next, in: view) { list.view?.scroll(by: offset - view.lowerBound) }
         return true
     }
 
-    /// The feeds' keys that apply here: the arrows (or H J K L), Return, O or C to open, Y copies the link; / search, ? the shortcuts,
-    /// U Up Next.
+    /// The ringed channel, while it's in sight.
+    private var chosen: Channel? {
+        let shown = app.library.channels(named: query), (names, view) = layout(of: shown)
+        return shown.firstIndex { $0.id == app.ringed }.flatMap { names.shows($0, in: view) ? shown[$0] : nil }
+    }
+
+    /// The feeds' keys that apply here: the arrows (or H J K L), Return, O or C to open, Y copies the link; Space and the like for the
+    /// next screen; / search, ? the shortcuts, U Up Next.
     private func handleKey(_ event: NSEvent) -> Bool {
         guard !app.showingShortcuts, !app.showingPalette, !app.expandedPlayer else { return false }
-        let chosen = app.keyboardActive ? app.library.channels(named: query).first { $0.id == app.keyboardSelection } : nil
+        if let turn = PageTurn(event) { list.view?.enclosingScrollView?.turn(turn); return true }
         switch GridKey.action(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, shift: event.modifierFlags.contains(.shift),
                               commandLike: !event.modifierFlags.isDisjoint(with: [.command, .control, .option])) {
         case .move(let direction): return move(direction)
@@ -125,7 +138,7 @@ private struct ChannelCell: View {
         }
         .buttonStyle(RowHover())
         .overlay {
-            if app.keyboardActive, app.keyboardSelection == channel.id {
+            if app.ringed == channel.id {
                 Radius.shape(Radius.control).strokeBorder(Color.accentColor, lineWidth: 2.5)
             }
         }

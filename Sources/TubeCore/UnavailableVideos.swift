@@ -1,19 +1,19 @@
 import Foundation
 
 /// Videos a resolve (a click, a hover, look-ahead) found YouTube no longer serves, or serves only to some viewers.
-/// RSS keeps listing a video for weeks after it goes private or is removed, and every picture of it is a 404, so Latest
-/// showed a card with a missing-image glyph that could never play. What a failure already said is kept, never asked for:
-/// this costs no request. Each finding is re-checked after `recheckAfter`, when the video may be back.
+/// Latest keeps what it has read for two weeks (`FeedMerge`), a video that has gone private or been removed since included, and every
+/// picture of one is a 404: a card with a missing-image glyph that can never play. What a failure already said is kept, never
+/// asked for: this costs no request. Each finding is re-checked after `recheckAfter`, when the video may be back.
 public struct UnavailableVideos: Codable, Equatable, Sendable {
     public enum Reason: String, Codable, Sendable {
         /// Gone for everyone: left out of the feeds.
         case privateVideo, removed
         /// Still there for someone with a membership, a confirmed age, or in another country: shown, just not prefetched.
         case membersOnly, ageRestricted, regionBlocked
-        /// Paid (Primetime Channels, a rental, a purchase): there, but never playable here, so left out like a gone video.
-        case paid
+        /// Paid (Primetime Channels, a rental, a purchase) or a Short: there, but never played here, so left out like a gone video.
+        case paid, short
 
-        public var gone: Bool { self == .privateVideo || self == .removed || self == .paid }
+        public var gone: Bool { [.privateVideo, .removed, .paid, .short].contains(self) }
 
         /// Not started (a premiere, an upcoming stream) will play soon, and offline, the session and the unexplained say
         /// nothing about the video, so none of them is kept.
@@ -25,6 +25,7 @@ public struct UnavailableVideos: Codable, Equatable, Sendable {
             case .ageRestricted: self = .ageRestricted
             case .regionBlocked: self = .regionBlocked
             case .paid: self = .paid
+            case .short: self = .short
             case .offline, .upcoming, .justEnded, .sessionRejected, .signInNeeded, .botCheck, .other: return nil
             }
         }
@@ -70,7 +71,7 @@ public struct UnavailableVideos: Codable, Equatable, Sendable {
         return entry.reason
     }
 
-    /// Private or removed and not yet due for a re-check: what the feeds leave out.
+    /// Gone and not yet due for a re-check: what the feeds leave out.
     public func goneIDs(now: Date) -> Set<String> {
         Set(entries.lazy.filter { $0.value.reason.gone && now.timeIntervalSince($0.value.seen) < Self.recheckAfter }.map(\.key))
     }

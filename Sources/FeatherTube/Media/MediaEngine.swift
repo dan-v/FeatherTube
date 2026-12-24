@@ -6,7 +6,7 @@ import TubeCore
 protocol MediaSource: Sendable {
     /// What the startup log calls it.
     var name: String { get }
-    /// Its answers are the account's: Premium's formats among them.
+    /// Its answers are the account's. The first of these is the one known to have Premium's formats.
     var asksAccount: Bool { get }
     /// Whether it's worth asking, after what the ones before it said.
     func wanted(_ ask: MediaAsk, after failures: [SourceFailure]) -> Bool
@@ -50,6 +50,8 @@ final class ResolveLog: Sendable {
         var extras: AccountPlayerExtras?
         /// A source said it's a live stream.
         var live = false
+        /// Something of YouTube's has come: a source that stays silent has trouble of its own.
+        var heard = false
         var cookieless: Task<Data, any Error>?
     }
     private let state = Mutex(State())
@@ -77,9 +79,9 @@ actor MediaEngine {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, Int)
     private nonisolated let transport: Transport
     nonisolated let challenges: Challenges
-    nonisolated let streams = StreamCache()
+    nonisolated let streams: StreamCache
     private nonisolated let health = Mutex<[String: SourceHealth]>([:])
-    /// The account's path as Settings tells it: nil for an answer with its formats, else why there was none.
+    /// What Settings says of the account: nil once Premium's formats came, else why they didn't.
     private nonisolated let accountHealth: @Sendable (_ failure: String?) -> Void
 
     /// `NetworkConditions.since`.
@@ -89,6 +91,7 @@ actor MediaEngine {
          networkSince: @escaping @Sendable () -> Date = { NetworkConditions.shared.since },
          accountHealth: @escaping @Sendable (String?) -> Void = { failure in Task { @MainActor in NativePremium.noteHealth(failure: failure) } }) {
         self.transport = transport; self.challenges = challenges; self.defaults = defaults; self.networkSince = networkSince; self.accountHealth = accountHealth
+        streams = StreamCache(networkSince: networkSince)
     }
 
     // MARK: The order
@@ -104,11 +107,19 @@ actor MediaEngine {
     }
 
     func resolve(_ ask: MediaAsk, from sources: [any MediaSource]) async throws -> MediaAnswer {
-        defer { ask.log[\.cookieless]?.cancel() }   // a title nobody waited for
-        var failures: [SourceFailure] = [], accountFailure: String?
+        var failures: [SourceFailure] = [], silent: [String] = []
+        let first = sources.first { $0.asksAccount }?.name
+        var missing: String?   // why the account's first had nothing
+        defer {
+            ask.log[\.cookieless]?.cancel()   // a title nobody waited for
+            if ask.log[\.heard] { for name in silent { count(SourceFailure(.timedOut), against: name) } }
+        }
         for source in sources where source.wanted(ask, after: failures) {
-            if !source.asksAccount, let why = accountFailure { accountHealth(why); accountFailure = nil }
-            if let why = offReason(source.name) { ask.log.time("\(source.name)_off_\(why)", 1); continue }
+            if let why = offReason(source.name) {
+                ask.log.time("\(source.name)_off_\(why)", 1)
+                if source.name == first { missing = why }
+                continue
+            }
             if !failures.isEmpty {
                 try Task.checkCancellation()
                 try await PremiumSession.check(ask.session)
@@ -116,19 +127,23 @@ actor MediaEngine {
             do {
                 let answer = try await source.answer(ask, self)
                 health.withLock { $0[source.name, default: .init()].answered() }
+                ask.log[\.heard] = true
                 ask.log.time(source.name, 1)
                 NativePremium.note("net.\(source.name).served")
-                if source.asksAccount { accountHealth(nil) }
+                // The first has Premium's formats when the video does. Whether a backup has any, only its list says.
+                if source.name == first || answer.stream.listsPremium { accountHealth(nil) } else if let missing { accountHealth(missing) }
                 return answer
             } catch let failure as SourceFailure {
-                health.withLock { $0[source.name, default: .init()].failed(failure, now: Date(), networkSince: networkSince()) }
+                if failure.reason == .timedOut { silent.append(source.name) } else { count(failure, against: source.name) }
                 ask.log.time(source.name, 0)
                 ask.log.time("\(source.name)_miss_\(failure.label)", 1)
                 NativePremium.note("net.\(source.name).miss.\(failure.label)")
                 // The next one would only take a while to find the same.
                 if failure.reason == .offline { throw URLError(.notConnectedToInternet) }
+                // Nothing came back over two connections (`ReplaceableSession`): the network's doing, not theirs.
+                if silent.count > 1, !ask.log[\.heard] { throw URLError(.timedOut) }
                 if failure.reason == .live { ask.log[\.live] = true }
-                if source.asksAccount, failure.blamesSource { accountFailure = accountFailure ?? failure.label }
+                if source.name == first, failure.blamesSource { missing = failure.label }
                 failures.append(failure)
             } catch let refusal as Unplayable {
                 ask.log.time("\(source.name)_unplayable", 1)
@@ -136,22 +151,27 @@ actor MediaEngine {
                 throw AppFailure(message: refusal.message)
             }
         }
-        if let accountFailure { accountHealth(accountFailure) }
         throw AppFailure(message: "YouTube sent nothing this app can play. Try again.")
     }
 
     // MARK: Which sources are worth asking
 
     nonisolated func offReason(_ source: String) -> String? { health.withLock { $0[source]?.offReason(now: Date(), networkSince: networkSince()) } }
+    private nonisolated func count(_ failure: SourceFailure, against source: String) {
+        health.withLock { $0[source, default: .init()].failed(failure, now: Date(), networkSince: networkSince()) }
+    }
 
-    /// A 403 partway through one of a source's files, at the end-of-file read or in playback.
-    /// `answered`: when it gave the address. One from before the network changed is refused whoever gave it.
-    nonisolated func refusedPartway(_ source: String, fromAccount: Bool, answered: Date) {
-        guard answered >= networkSince() else { return }
-        if source == CookielessSource().name { return forgetVisitor() }   // the visitor ID's, not the client's
+    /// A 403 on one of a source's files: as a start reads it, at the end-of-file read, or in playback. It's left alone, and what it
+    /// gave for other videos goes too. False if that isn't its doing: an address from before the network changed is refused whoever
+    /// gave it (`answered`: when it did).
+    @discardableResult nonisolated func refused(_ source: String, fromAccount: Bool, answered: Date) -> Bool {
+        guard answered >= networkSince() else { return false }
+        streams.forget(from: source)
+        if source == CookielessSource().name { forgetVisitor(); return true }   // the visitor ID's, not the client's
         let first = offReason(source) == nil
-        health.withLock { $0[source, default: .init()].failed(SourceFailure(.forbidden), now: Date()) }
+        count(SourceFailure(.forbidden), against: source)
         if first, fromAccount { Task { @MainActor in NativePremium.revokeHealth("forbidden") } }
+        return true
     }
 
     /// Whether a signed-in start would be asked for from here, with no helper.
@@ -169,22 +189,23 @@ actor MediaEngine {
 
     /// No cookie storage: an account's request carries the session's cookies in its header. (Its answers carry no `Set-Cookie`,
     /// measured; the session's rotation is `Resolver.keepSessionFresh`'s.) No redirects: those cookies go where they were sent.
-    static let session: URLSession = {
+    private static let network: ReplaceableSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 10
-        return URLSession(configuration: config, delegate: NoRedirects.shared, delegateQueue: nil)
+        return ReplaceableSession(config, delegate: NoRedirects.shared)
     }()
 
     static let send: Transport = { request in
-        let (data, response) = try await session.data(for: request)
+        // A file's host is hardly ever the last one's, and its silence says nothing of YouTube's.
+        let (data, response) = try await network.data(for: request, telling: request.url?.host?.hasSuffix(".googlevideo.com") != true)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    /// A request to YouTube's API, paced.
-    nonisolated func youTube(_ request: URLRequest) async throws -> Data {
+    /// A request to YouTube's API, paced. `log`: the resolve's it's for.
+    nonisolated func youTube(_ request: URLRequest, for log: ResolveLog? = nil) async throws -> Data {
         guard let url = request.url, url.scheme == "https", ["www.youtube.com", "music.youtube.com"].contains(url.host) else { throw URLError(.badURL) }
         return try await RequestPacer.youTube.run {
             let (data, status): (Data, Int)
@@ -192,6 +213,7 @@ actor MediaEngine {
                 // An idle connection the server had closed, after sleep say. URLSession repeats a GET by itself, but never a POST.
                 (data, status) = try await transport(request)
             }
+            log?[\.heard] = true
             if RequestPacer.isThrottle(status: status) { await RequestPacer.youTube.throttled() }
             guard (200..<300).contains(status), data.count < 8_000_000 else { throw URLError(.badServerResponse) }
             return data
@@ -236,7 +258,7 @@ actor MediaEngine {
         ask.log.cookieless {
             // Kept in the task's demand (look-ahead's background, or a click), but not cancelled with whoever asked.
             Task {
-                do { return try await self.visionOS(videoID) } catch {
+                do { return try await self.visionOS(videoID, ask.log) } catch {
                     // A failed one isn't the next source's answer: it asks again.
                     ask.log[\.cookieless] = nil
                     throw error
@@ -245,10 +267,10 @@ actor MediaEngine {
         }
     }
 
-    private nonisolated func visionOS(_ videoID: String) async throws -> Data {
+    private nonisolated func visionOS(_ videoID: String, _ log: ResolveLog) async throws -> Data {
         func ask(_ visitor: String?) async throws -> Data {
             NativePremium.note("net.native.player")
-            return try await youTube(Self.post(InnerTubePlayer.body(videoID: videoID), InnerTubePlayer.headers(visitorData: visitor)))
+            return try await youTube(Self.post(InnerTubePlayer.body(videoID: videoID), InnerTubePlayer.headers(visitorData: visitor)), for: log)
         }
         let known = visitor
         let first = try await ask(known)
@@ -284,6 +306,7 @@ actor MediaEngine {
         connectedAt = Date()
         var request = URLRequest(url: URL(string: "https://www.youtube.com/generate_204")!)
         request.httpMethod = "HEAD"
+        request.timeoutInterval = 4   // one gone dead since is found before the click (`ReplaceableSession`)
         _ = try? await transport(request)
     }
 
@@ -326,7 +349,7 @@ actor MediaEngine {
         case 206?, 200?: defaults.set(["version": version, "date": Date()], forKey: Self.probeKey)
         case 403?:
             NativePremium.note("net.\(source.name).probe_forbidden")
-            refusedPartway(source.name, fromAccount: source.asksAccount, answered: stream.answeredAt)
+            refused(source.name, fromAccount: source.asksAccount, answered: stream.answeredAt)
         default: break   // no answer says nothing about the URLs
         }
     }
@@ -355,26 +378,42 @@ struct Challenges: Sendable {
         stuck: { Solver.shared.stuck })
 }
 
-/// Resolved streams with the time they stop being reusable (their signed URLs' expiry, less a margin). Read in the same turn as a
-/// click, so not behind the engine's queue.
+/// Resolved streams with the time they stop being reusable (their signed URLs' expiry, less a margin). They're signed for the Mac's
+/// public address too, so after a change of network they're handed out only once a new answer shows it's still the same. Read in the
+/// same turn as a click, so not behind the engine's queue.
 final class StreamCache: Sendable {
-    private let kept = Mutex<[String: (stream: Stream, until: Date)]>([:])
+    private struct Entry { let stream: Stream, until: Date, viewer: String?; var network: Date }
+    private let kept = Mutex<[String: Entry]>([:])
+    private let networkSince: @Sendable () -> Date
+    init(networkSince: @escaping @Sendable () -> Date) { self.networkSince = networkSince }
 
-    subscript(key: String) -> Stream? { kept.withLock { $0[key].flatMap { Date() < $0.until ? $0.stream : nil } } }
+    subscript(key: String) -> Stream? {
+        let network = networkSince()
+        return kept.withLock { $0[key].flatMap { Date() < $0.until && $0.network == network ? $0.stream : nil } }
+    }
 
     func keep(_ stream: Stream, for key: String, until: Date) {
-        let now = Date()
+        let now = Date(), new = entry(stream, until: until)
         kept.withLock { kept in
             // Expired answers go (each holds every format's signed URL, the description, captions and storyboards, ~100–200 KB),
             // then the soonest to expire past 32.
             kept = kept.filter { $0.value.until > now }
             if kept.count >= 32, let oldest = kept.min(by: { $0.value.until < $1.value.until })?.key { kept[oldest] = nil }
-            kept[key] = (stream, until)
+            // The Mac only slept, say: what was signed for this address before still answers.
+            if let viewer = new.viewer { for key in kept.keys where kept[key]?.viewer == viewer { kept[key]?.network = new.network } }
+            kept[key] = new
         }
     }
     /// From before the last quit: a newer one stays.
-    func restore(_ stream: Stream, for key: String, until: Date) { kept.withLock { if $0[key] == nil { $0[key] = (stream, until) } } }
+    func restore(_ stream: Stream, for key: String, until: Date) {
+        let old = entry(stream, until: until)
+        kept.withLock { if $0[key] == nil { $0[key] = old } }
+    }
+    private func entry(_ stream: Stream, until: Date) -> Entry {
+        Entry(stream: stream, until: until, viewer: stream.requested_formats?.first.flatMap { MediaAddress.viewer($0.url) }, network: networkSince())
+    }
     func forget(_ key: String) { kept.withLock { $0[key] = nil } }
+    func forget(from source: String) { kept.withLock { kept in kept = kept.filter { $0.value.stream.source != source } } }
     func clear() { kept.withLock { $0.removeAll() } }
 }
 

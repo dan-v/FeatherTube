@@ -27,3 +27,12 @@ enum MainWindow {
         if wasOpen { action() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: action) }
     }
 }
+
+extension NSWindow {
+    /// What the pointer is on at a point in the window. `hitTest` takes the superview's coordinates: a SwiftUI page's own run the
+    /// other way up.
+    func view(under point: NSPoint) -> NSView? {
+        guard let contentView, let frame = contentView.superview else { return nil }
+        return contentView.hitTest(frame.convert(point, from: nil))
+    }
+}

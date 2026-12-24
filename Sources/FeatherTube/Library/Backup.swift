@@ -47,7 +47,7 @@ extension PersonalLibrary {
             return .failed(self.error!)
         }
     }
-    func importBackup(playback: PlaybackLibrary, library: Library, merge: Bool, beforeRestore: () -> Void = {}) -> BackupOutcome? {
+    func importBackup(playback: PlaybackLibrary, library: Library, merge: Bool, beforeRestore: () -> Void) -> BackupOutcome? {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.json, UTType(filenameExtension: "sqlite")].compactMap { $0 }
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         do {
@@ -59,8 +59,9 @@ extension PersonalLibrary {
             return .failed(self.error!)
         }
     }
-    /// Returns how many of the backup's entries couldn't be read.
-    func restoreFile(_ url: URL, playback: PlaybackLibrary, library: Library, merge: Bool, beforeRestore: () -> Void = {}) throws -> Int {
+    /// Returns how many of the backup's entries couldn't be read. `beforeRestore` runs once the backup is known to be good, right before
+    /// anything is replaced.
+    func restoreFile(_ url: URL, playback: PlaybackLibrary, library: Library, merge: Bool, beforeRestore: () -> Void) throws -> Int {
         if url.pathExtension == "sqlite" {
             // It has no channel list or preferences: this Mac's stay.
             let copy = try HistoryStore.read(url)
@@ -79,7 +80,7 @@ extension PersonalLibrary {
         error = nil
     }
     @discardableResult
-    func restoreData(_ data: Data, playback: PlaybackLibrary, library: Library, merge: Bool, defaults: UserDefaults = .standard, beforeRestore: () -> Void = {}) throws -> Int {
+    func restoreData(_ data: Data, playback: PlaybackLibrary, library: Library, merge: Bool, defaults: UserDefaults = .standard, beforeRestore: () -> Void) throws -> Int {
         guard data.count <= Self.largestBackup else { throw AppFailure(message: "This backup is too large.") }
         var backup = try JSONDecoder().decode(Backup<PlaybackState.Saved>.self, from: data)
         guard backup.version == 1 else { throw AppFailure(message: "This backup uses a newer format.") }

@@ -49,11 +49,10 @@ import TubeCore
         #expect(!PlayerPhase.paused.waitsForPicture(hasItem: true, frameHeld: false))
 
         // The stage takes over from the hero only with a frame on screen that won't move, and a picture at all.
-        #expect(playing.readyForStageHandoff)
-        #expect(!facts { $0 = playing; $0.hasDisplayFrame = false }.readyForStageHandoff, "Ready without a surface isn't a frame on screen")
-        #expect(!facts { $0 = playing; $0.seeking = true }.readyForStageHandoff)
-        #expect(!facts { $0 = playing; $0.loading = true }.readyForStageHandoff)
-        #expect(!facts { $0 = playing; $0.audioOnlyInstalled = true }.readyForStageHandoff)
+        for bits in 0..<(1 << 4) {
+            func bit(_ n: Int) -> Bool { bits & (1 << n) != 0 }
+            #expect(PlayerFacts.readyForStageHandoff(hasDisplayFrame: bit(0), seeking: bit(1), loading: bit(2), audioOnlyInstalled: bit(3)) == (bits == 1))
+        }
 
         // A stall on the network: only a stall or a rate being judged, and only while it should play and nothing else explains it.
         let stalled = facts { $0 = playing; $0.av = .waiting(.minimizeStalls) }
