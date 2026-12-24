@@ -508,7 +508,8 @@ import TubeCore
         let stage = stage([300])
         let cards = try #require(stage.grid.accessibilityChildren()?.compactMap { $0 as? GridCardElement })
         #expect(cards.count == 300)
-        #expect(cards[7].accessibilityLabel() == "Video 7, Channel 1, 10 minutes, 3 days ago")
+        let length = Duration.seconds(600).formatted(.units(width: .wide))   // in the language of the Mac the tests run on
+        #expect(cards[7].accessibilityLabel() == "Video 7, Channel 1, \(length), 3 days ago")
         #expect(cards[250].accessibilityFrame().size == CGSize(width: 320, height: 244))
         #expect(cards[7].accessibilityCustomActions()?.map(\.name).prefix(2) == ["Play Next", "Add to Up Next"])
         cards[250].setAccessibilityFocused(true)

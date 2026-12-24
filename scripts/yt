@@ -173,6 +173,7 @@ dev() {
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>FeatherTube</string><key>CFBundleName</key><string>FeatherTube Dev</string>
 <key>CFBundleIdentifier</key><string>personal.FeatherTube.dev.$(print -r -- "$root" | shasum | cut -c1-10)</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleIconFile</key><string>AppIcon</string><key>CFBundleIconName</key><string>AppIcon</string><key>NSAccentColorName</key><string>AccentColor</string>
 <key>CFBundlePackageType</key><string>APPL</string><key>LSMinimumSystemVersion</key><string>27.0</string><key>NSHighResolutionCapable</key><true/></dict></plist>
 PLIST
