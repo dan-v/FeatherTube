@@ -21,7 +21,7 @@ actor PlayerScripts {
     init(_ file: PlayerChallenge.PlayerFile, folder: URL = PlayerScripts.folder, defaults: UserDefaults = .standard,
          fetch: @escaping MediaEngine.Transport = MediaEngine.send,
          preprocess: @escaping @Sendable (Current) async throws -> Void = Solver.preprocess(_:),
-         recover: @escaping @Sendable (Current) async -> Bool = SolverUpdate.recover(reading:)) {
+         recover: @escaping @Sendable (Current) async -> Bool = Solver.update(reading:)) {
         self.file = file; self.folder = folder; self.defaults = defaults; self.fetch = fetch; self.preprocess = preprocess; self.recover = recover
     }
     static let defaultsKey = "nativePremiumPlayer"
@@ -120,16 +120,13 @@ actor PlayerScripts {
             // A version already known unreadable isn't parsed again, but a newer solver may still read it (`recover` asks at most
             // every 12 hours).
             if unusable.contains(version) {
-                guard file == .main, await recover(current) else { throw Solver.Failure(reason: "unreadable") }
+                guard await updateSolver(for: current) else { throw Solver.Failure(reason: "unreadable") }
                 unusable.remove(version)
                 return use(current)
             }
             // Only the solver's own failure says so of the player: after any other (a full disk) the next resolve tries again.
             do { try await preprocess(current) } catch let failure as Solver.Failure {
-                // The shipped solver can't read it: a newer release of the solver may (YouTube's changes are usually answered
-                // within days). One that does is used from here on, and this version is current after all.
-                // Never for the backups' file alone: the one that reads it might not read the first source's.
-                if file == .main, await recover(current) { return use(current) }
+                if await updateSolver(for: current) { return use(current) }
                 unusable.insert(version)
                 NativePremium.note("net.native_premium.preprocess_failed")
                 // Here too: YouTube ships a player most days, 3 MB each, and a solver that can't read one can't read the next.
@@ -138,6 +135,14 @@ actor PlayerScripts {
             }
         }
         return use(current)
+    }
+
+    /// The solver can't read `current`: a newer release of the solver may (YouTube's changes are usually answered within days). One that
+    /// does is used from here on, and this version is current after all.
+    /// Never for the backups' file alone: the one that reads it might not read the first source's.
+    private func updateSolver(for current: Current) async -> Bool {
+        guard file == .main else { return false }
+        return await recover(current)
     }
 
     /// `current` is preprocessed: it's the version clicks use from now on.

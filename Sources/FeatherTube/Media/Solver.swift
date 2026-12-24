@@ -26,18 +26,20 @@ final class Solver: @unchecked Sendable {
     /// The solver in use: one fetched since (`SolverUpdate`, when the shipped one couldn't read YouTube's player), else the
     /// shipped one. Changes at most once a launch, and only to one that has just read the current player.
     struct Active: Sendable {
-        let source: String; let fingerprint: String; let origin: String
+        let source: String, fingerprint: String, origin: String
         /// Its two scripts' SHA-256 (lib, core): a release with the same digests is this one.
         let checksums: [String]
+        init(source: String, origin: String, checksums: [String]) {
+            self.source = source; self.origin = origin; self.checksums = checksums; fingerprint = Solver.fingerprint(of: source)
+        }
     }
     private static let activeLock = NSLock()
     nonisolated(unsafe) private static var activeValue: Active?? = nil
     static var active: Active? {
         activeLock.withLock {
             if let value = activeValue { return value }
-            let value = SolverUpdate.adopted(shipped: shippedFingerprint).map {
-                Active(source: $0.source, fingerprint: fingerprint(of: $0.source), origin: "ejs " + $0.record.tag, checksums: [$0.record.lib, $0.record.core])
-            } ?? shipped.map { Active(source: $0.source, fingerprint: fingerprint(of: $0.source), origin: "shipped", checksums: $0.checksums) }
+            let value = SolverUpdate().adopted(shipped: shippedFingerprint)
+                ?? shipped.map { Active(source: $0.source, origin: "shipped", checksums: $0.checksums) }
             activeValue = .some(value)
             return value
         }
@@ -47,10 +49,17 @@ final class Solver: @unchecked Sendable {
     static var fingerprint: String { active?.fingerprint ?? "none" }
     static func fingerprint(of source: String) -> String { SHA256.hash(data: Data(source.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined() }
 
-    /// From now on, `source` (which has just read the current player): the shared context is rebuilt with it on the next solve.
-    static func use(_ source: String, origin: String, checksums: [String]) {
-        activeLock.withLock { activeValue = .some(Active(source: source, fingerprint: fingerprint(of: source), origin: origin, checksums: checksums)) }
+    /// From now on, `solver` (which has just read the current player): the shared context is rebuilt with it on the next solve.
+    static func use(_ solver: Active) {
+        activeLock.withLock { activeValue = .some(solver) }
         shared.queue.async { shared.context = nil; shared.jsc = nil; shared.loaded = nil }
+    }
+
+    /// Looks for a newer solver that reads `player`, which the one in use can't, and uses it from now on.
+    static func update(reading player: PlayerScripts.Current) async -> Bool {
+        guard let newer = await SolverUpdate().recover(reading: player, insteadOf: active) else { return false }
+        use(newer)
+        return true
     }
 
     /// The bundled helper's EJS solver: `lib` (meriyah, astring) and `core` (`jsc`), loaded as yt-dlp's Deno runner loads them.
