@@ -1,0 +1,64 @@
+name: CI
+
+# The Mac is only used when something it builds changed, and a newer push stops the run before it. Playback and benchmarks aren't here: they time a real Mac (`scripts/yt check`).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mac: ${{ steps.changed.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Does the Mac have anything to build?
+        id: changed
+        env:
+          # A pull request is checked out merged into main, so main is its first parent (`base.sha` can be an older main).
+          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          mac=true
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BEFORE" HEAD -- Sources Tests Resources Package.swift scripts/yt scripts/toolchain.sh .github/workflows/ci.yml; then
+            mac=false
+          fi
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+      - run: sudo apt-get install -yq zsh
+      - run: scripts/lint
+
+  mac:
+    name: Build and test
+    needs: lint
+    if: needs.lint.outputs.mac == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: scripts/yt build --build-tests
+      - name: Test
+        run: scripts/yt test --skip-build
+        env:
+          # Some tests block a thread on a socket or a database lock. On this machine's three cores, six at once (the default, twice the
+          # cores) leave none for the server or the copy they wait for.
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 2
+      - name: No compiler warnings
+        run: scripts/yt check warnings
+      - name: Release build
+        run: scripts/yt build -c release --product "$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" Resources/Info.plist)"
+      - name: Shipping binary
+        run: scripts/yt check shipping
