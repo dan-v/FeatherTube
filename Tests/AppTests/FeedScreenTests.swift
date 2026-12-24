@@ -9,7 +9,7 @@ import TubeCore
 @MainActor @Suite struct FeedScreenTests {
     /// The placeholder cards are as wide as the page last measured. As the page's minimum width they kept it from getting narrower
     /// with its window, and the split view put it over the sidebar instead.
-    @Test func aPageOfPlaceholdersGetsNarrowerWithItsWindow() async {
+    @Test func aPageOfPlaceholdersGetsNarrowerWithItsWindow() async throws {
         let app = AppModel.quiet()
         app.library.refreshCurrent()
         let host = NSHostingController(rootView: FeedScreen().environment(app))
@@ -19,8 +19,8 @@ import TubeCore
         host.view.frame = CGRect(x: 0, y: 0, width: 1400, height: 800)
         host.view.layoutSubtreeIfNeeded()
         // The placeholders come in after a moment, so a quick load shows none.
-        try? await Task.sleep(for: .milliseconds(Motion.dwellSkeleton + 400))
-        host.view.layoutSubtreeIfNeeded()
+        let scroll = try #require(host.view.first(NSScrollView.self)), empty = scroll.documentView?.frame.height ?? 0
+        await until({ host.view.layoutSubtreeIfNeeded(); return scroll.documentView?.frame.height ?? 0 > empty }, "they come in")
         #expect(app.library.refreshing)
         #expect(host.sizeThatFits(in: CGSize(width: 700, height: 600)).width <= 700)
         window.close()

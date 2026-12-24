@@ -9,14 +9,14 @@ import TubeCore
     /// A player, its connection, and a YouTube that can't be reached while that's down.
     @MainActor final class Setup {
         let network = FakeNetwork(), video = FeedVideo.sample(1, duration: 60)
-        private(set) var asked = 0, opened = ContinuousClock.now
+        private(set) var asked = 0, lastAsked = ContinuousClock.now, opened = ContinuousClock.now
         var online = true
         private(set) var model: PlayerModel!
         init(window: Double = 0, settle: Double = 0) {
             // The usual patience: with none, a start's own moment of buffering is a stall, and the video opens twice.
             let recovery = PlaybackRecovery(waits: .init(window: window, settle: settle, stallSettle: settle), network: network.source)
             model = PlayerModel.quiet(recovery: recovery) { [unowned self] _ in
-                asked += 1
+                asked += 1; lastAsked = .now
                 if !online { throw URLError(.notConnectedToInternet) }
                 return .minute()
             }
@@ -59,17 +59,16 @@ import TubeCore
 
     /// One recovery a window: a second loss waits for the rest of it.
     @Test func aSecondLossWaitsOutTheLimit() async {
-        let setup = Setup(window: 4)
+        let setup = Setup(window: 1)
         await setup.open(at: 30)
-        await setup.offline(); setup.connection(true)
+        await setup.offline()
+        let recovery = ContinuousClock.now
+        setup.connection(true)
         await setup.playing()
         await setup.offline()
-        let asked = setup.asked
         setup.connection(true)
-        await pause(200)
-        #expect(setup.model.phase == .failed && setup.asked == asked)
         await setup.playing(after: 30)
-        #expect(setup.asked == asked + 1 && setup.network.listening == 0)
+        #expect(setup.asked == 3 && setup.lastAsked - recovery >= .seconds(1) && setup.network.listening == 0)
         setup.done()
     }
 

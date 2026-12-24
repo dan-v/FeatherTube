@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 import TubeCore
 @testable import FeatherTube
@@ -141,6 +141,11 @@ func until(_ condition: () -> Bool, _ what: Comment = "", sourceLocation: Source
 /// For seeing that nothing was asked for: what has begun on the main actor goes as far as it can without an answer. Each turn given up
 /// lets everything that waits for one have it.
 @MainActor func settled() async { for _ in 0..<20 { await Task.yield() } }
+
+extension NSView {
+    /// The first view of this kind in it, itself included: what SwiftUI made of a page.
+    func first<T: NSView>(_ type: T.Type) -> T? { self as? T ?? subviews.lazy.compactMap { $0.first(type) }.first }
+}
 
 extension AppModel {
     /// The whole app's model with nothing behind it: no network, no Keychain, files of its own.

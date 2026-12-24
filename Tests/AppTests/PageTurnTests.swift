@@ -26,8 +26,7 @@ import Testing
         window.contentView = NSHostingView(rootView: page)
         window.contentView?.layoutSubtreeIfNeeded()
         defer { window.close() }
-        func find<T: NSView>(_ type: T.Type, in view: NSView?) -> T? { view as? T ?? view?.subviews.lazy.compactMap { find(type, in: $0) }.first }
-        let keys = try #require(find(GridKeys.KeyView.self, in: window.contentView)), scroll = try #require(find(NSScrollView.self, in: window.contentView))
+        let keys = try #require(window.contentView?.first(GridKeys.KeyView.self)), scroll = try #require(window.contentView?.first(NSScrollView.self))
         #expect(window.firstResponder === keys)
         keys.keyDown(with: Self.key(49)); #expect(abs(scroll.pageOffset - 460) < 1, "a page, less a little of the last")
         keys.keyDown(with: Self.key(125)); #expect(abs(scroll.pageOffset - 520) < 1)

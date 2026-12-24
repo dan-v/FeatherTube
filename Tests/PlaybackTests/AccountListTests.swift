@@ -190,15 +190,11 @@ extension SharedStateTests {
 
     /// The next page would be asked for as the account signed in meanwhile, and its channels added to this one's.
     @Test func aListEndsWithItsSession() async throws {
-        let page = Self.page((1...4_000).map(Self.subscription), next: "next")
-        let youTube = youTube { _, body in body["continuation"] == nil ? page : Self.page([Self.subscription(5_000)]) }
+        let youTube = youTube { _, body in body["continuation"] == nil ? Self.page([Self.subscription(1)], next: "next") : Self.page([Self.subscription(2)]) }
         youTube.beforeAnswer = { [unowned youTube] request in
             guard youTube.calls.count == 1, !request.isHomePage else { return }
-            // Once the page is here, while it's being read.
-            Task {
-                for _ in 0..<20 { await Task.yield() }
-                try? self.session.save(Self.cookies("another-made-up-cookie"))
-            }
+            // Its turn comes once the page is here and being read.
+            Task { try? self.session.save(Self.cookies("another-made-up-cookie")) }
         }
         await #expect(throws: CancellationError.self) { _ = try await YouTubeAccount.subscriptions() }
         #expect(youTube.calls.count == 1)
