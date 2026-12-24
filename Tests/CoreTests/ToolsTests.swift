@@ -2,8 +2,8 @@ import Foundation
 import Testing
 
 /// `scripts/tools.py`, which fetches the programs the app hands its session to. No network: GitHub is stood in for, and what it publishes
-/// are scripts that answer as yt-dlp and Deno do.
-@Suite struct ToolsTests {
+/// are scripts that answer as yt-dlp and Deno do. One at a time: each holds a thread while its programs run.
+@Suite(.serialized) struct ToolsTests {
     /// Runs Python with tools.py loaded as `t`, its folder a scratch one holding what a finished setup left.
     private func python(_ body: String) throws {
         let folder = ScratchFolder(), script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../scripts/tools.py").standardized

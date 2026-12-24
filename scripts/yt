@@ -54,18 +54,18 @@ check_all() {
   part "Benchmarks" core_bench & pids+=$!
   part "Shipping binary" "$self" check shipping & pids+=$!
   for pid in $pids; do wait $pid || failed=1; done
-  switched_off
+  grep -h "^off  " $logs/{Tests,Real-playback}.log || true
   (( ! failed )) || { print "Something failed."; exit 1; }
   print "All checks passed."
 }
 
 # all|SUITE [ARGS]: `swift test`, which is content to run nothing: a filter whose suite was renamed, or a target that's gone, passes.
-# So the suite, or a run for every target, has to be there in what it said.
+# So the suite, or a run for every target, has to be there in what it said. All is all but the real playback, which has a run of its own.
 run_tests() {
-  local wanted=$1 said rc=0 targets=(Tests/*Tests(/)) ran; shift
-  [[ $wanted == all ]] || set -- "$@" --filter $wanted
-  said=$(swift test "$@" 2>&1) || rc=$?
-  print -r -- "$said"
+  local wanted=$1 said rc=0 targets=(Tests/*Tests(/)) ran off; shift
+  if [[ $wanted == all ]]; then set -- "$@" --skip RealPlaybackTests; else set -- "$@" --filter $wanted; fi
+  # Shown as it comes: of a run that hangs, the last lines say where.
+  said=$(swift test "$@" 2>&1 | tee /dev/stderr) || rc=$?
   (( ! rc )) || return $rc
   if [[ $wanted == all ]]; then
     ran=$(print -r -- "$said" | grep -cE "Test run with [1-9][0-9]* tests?" || true)
@@ -73,13 +73,8 @@ run_tests() {
   else
     print -r -- "$said" | grep "Suite $wanted passed" >/dev/null || { print "error: $wanted ran nothing"; return 1; }
   fi
-}
-
-# The tests neither run ran. Not a failure (one needs a recording YouTube rarely gives), but it's said.
-switched_off() {
-  local of='Test ([^ ]+)\(.*\)' off
-  local logs=($logs/{Tests,Real-playback}.log)
-  off=$(comm -23 <(sed -nE "s/^.*$of skipped\.$/\1/p" $logs | sort -u) <(sed -nE "s/^.*$of passed after.*/\1/p" $logs | sort -u))
+  # A test that's off is no failure (one needs a recording YouTube rarely gives), but it's said.
+  off=$(print -r -- "$said" | sed -nE 's/^.*Test ([^ ]+)\(.*\) skipped\.$/\1/p' | sort -u)
   [[ -z $off ]] || print "off          ${(j:, :)${(f)off}}"
 }
 
@@ -308,7 +303,7 @@ fixtures() {
     kept+=$name
   done
   (( ! $#kept )) || print "Not recorded this time, so the last ones stand in: ${(j:, :)kept}"
-  replay() { FEATHERTUBE_FIXTURES=$1 run_tests FixtureTests --skip-build | { grep -E "✘|^↳|Test run|^error" || true } }
+  replay() { FEATHERTUBE_FIXTURES=$1 run_tests FixtureTests --skip-build 2>&1 | { grep -E "✘|^↳|Test run|^error" || true } }
   replay $work/raw || { print "A parser no longer reads what YouTube sends (above). Tests/Fixtures is unchanged."; exit 1; }
   [[ ${1:-} != --check ]] || return 0
   replay $work/trimmed || { print "Trimming lost something a test needs. Tests/Fixtures is unchanged."; exit 1; }
@@ -321,7 +316,8 @@ case $command in
   build) swift build "$@" ;;
   test)
     if [[ ${1:-} == playback ]]; then FEATHERTUBE_REAL_PLAYBACK=1 run_tests RealPlaybackTests
-    else swift test "$@"; fi ;;
+    elif (( ${@[(I)--(filter|skip)(|=*)]} )); then swift test "$@"
+    else run_tests all "$@"; fi ;;
   check)
     case ${1:-} in
       "") check_all ;;
