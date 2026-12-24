@@ -19,8 +19,8 @@ import TubeCore
     }
 
     @Test func aReadSaysWhoLeftAndKeepsPicturesItCameWithout() async {
-        var left: [Channel] = [], changed: [Bool] = []
-        list.tell = { if case .read(let gone, let different) = $0 { left += gone; changed.append(different) } }
+        var left: [Channel] = [], joined: [Bool] = []
+        list.tell = { if case .read(let gone, let new) = $0 { left += gone; joined.append(new) } }
         let pictured = Channel(id: Channel.sample(2).id, title: "Channel 2", avatarURL: URL(string: "https://example.test/avatar.jpg"))
         await read([pictured, .sample(1), .sample(1)])
         #expect(list.channels == [.sample(1), pictured], "by name, each once")
@@ -28,7 +28,8 @@ import TubeCore
         #expect(list.channels == [.sample(1), pictured] && left.isEmpty)
         await read([.sample(2), .sample(3)])
         #expect(left == [.sample(1)] && list[Channel.sample(1).id] == nil)
-        #expect(changed == [false, false, true], "a first list changes nothing that was read without one")
+        await read([.sample(3)])
+        #expect(left == [.sample(1), pictured] && joined == [false, false, true, false], "nobody is new to a first list: nothing was read without one")
     }
 
     @Test func anEmptyAnswerKeepsTheListAndOnlySaysSoWhenAskedFor() async {

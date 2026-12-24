@@ -170,6 +170,35 @@ extension LibraryTests {
         #expect(library.lastRefresh != nil && library.channels == [.sample(1)])
     }
 
+    /// Latest's days were read without the channel. Asked for since the last read alone, only its newest would ever be there.
+    @Test(arguments: ["here", "elsewhere"]) func aChannelJustFollowedIsLookedForInAllOfLatestsDays(_ followed: String) async throws {
+        let library = library()
+        try library.restoreChannels([.sample(1)], merge: false)
+        library.refresh()
+        await give([upload(1)], to: feeds.latest, for: library)
+        library.selection = .watchLater
+        if followed == "here" {
+            library.changeSubscription(.sample(2), subscribed: true)
+            await until({ account.subscriptionWrites.isWaiting })
+            account.subscriptionWrites.give(())
+        } else {
+            library.syncSubscriptions()
+            await until({ feeds.subscriptions.isWaiting })
+            feeds.subscriptions.give([.sample(1), .sample(2)])
+        }
+        await until({ library.channels.count == 2 && library.changingChannels.isEmpty && !library.syncingSubscriptions })
+        library.flush()
+        clock.now += 60
+        let next = self.library(), asked = clock.now
+        next.loadSelectedPageIfNeeded()
+        await give([upload(1), .sample(2, channel: .sample(2), timestamp: asked.timeIntervalSince1970 - 13 * 86_400)], to: feeds.latest, for: next)
+        #expect(feeds.latestSince.last == asked - 14 * 86_400 && next.videos.map(\.title) == ["Video 1", "Video 2"])
+        clock.now += 1_000
+        next.loadSelectedPageIfNeeded()
+        await give([upload(1)], to: feeds.latest, for: next)
+        #expect(feeds.latestSince.last == asked, "once")
+    }
+
     /// Subscriptions made elsewhere.
     @Test func subscriptionsAreReadOnceADay() async throws {
         let library = library()

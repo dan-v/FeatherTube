@@ -114,6 +114,15 @@ extension SharedStateTests {
         leaveYouTube()
     }
 
+    /// It's told how many: after days away the newest hundred don't reach back to the last ones read.
+    @Test(arguments: [(0.5, 100), (4, 300)]) func theHelperReadsMoreOfLatestAfterDaysAway(_ days: Double, _ count: Int) async throws {
+        _ = youTube { _, _ in ["unfamiliar": 1] }
+        helper.answer = Data(#"{"entries":[{"id":"\#(FeedVideo.sample(1).id)","title":"Video 1"}]}"#.utf8)
+        #expect(try await Resolver().subscriptionVideos(since: Date(timeIntervalSinceNow: -days * 86_400)).count == 1)
+        #expect(helper.runs == 1 && helper.lastAsked.contains("--playlist-end \(count) "))
+        leaveYouTube()
+    }
+
     /// The next page would be asked for as the account signed in meanwhile, and its channels added to this one's.
     @Test func aListEndsWithItsSession() async throws {
         let page = Self.page((1...4_000).map(Self.subscription), next: "next")

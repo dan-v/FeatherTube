@@ -68,12 +68,14 @@ extension Resolver: FeedResolving {
         let back = since.map { $0.timeIntervalSince1970 - 3600 }
         if let page = try await direct("latest", { try await YouTubeAccount.browseFeed("FEsubscriptions", limit: 100, pages: 10, reachingBack: back) }),
            page.recognized, !page.videos.isEmpty { return page.videos }
-        return try await helperSubscriptionVideos(recommended: false)
+        // The helper is told how many before it starts: a hundred cover a day, and after longer it's all that Latest keeps.
+        let days = since.map { Date().timeIntervalSince($0) / 86_400 } ?? 0
+        return try await helperSubscriptionVideos(recommended: false, limit: days > 1 ? FeedMerge.limit : 100)
     }
 
-    private func helperSubscriptionVideos(recommended: Bool) async throws -> [FeedVideo] {
+    private func helperSubscriptionVideos(recommended: Bool, limit: Int = 100) async throws -> [FeedVideo] {
         FeedDiagnostics.record(recommended ? "helper.home" : "helper.latest")
-        return Self.parseVideos(try await accountListing(["--flat-playlist", "--playlist-end", "100", "--extractor-args", "youtubetab:approximate_date",
+        return Self.parseVideos(try await accountListing(["--flat-playlist", "--playlist-end", String(limit), "--extractor-args", "youtubetab:approximate_date",
                                                           "--dump-single-json", "--", recommended ? "https://www.youtube.com/feed/recommended" : "https://www.youtube.com/feed/subscriptions"]))
     }
 

@@ -9,11 +9,11 @@ import TubeCore
     private func file(_ name: String) -> URL { folder.appending(path: name) }
 
     private init() {
-        // One line per run in `runs`.
+        // One line per run in `runs`: what it was asked.
         let script = """
         #!/bin/sh
         d="${0%/*}"
-        echo run >> "$d/runs"
+        echo "$*" >> "$d/runs"
         echo "$TMPDIR" > "$d/temporary"
         [ -e "$d/stubborn" ] && trap '' TERM
         while [ -e "$d/hold" ]; do sleep 0.02; done
@@ -37,6 +37,7 @@ import TubeCore
         if on { try? Data().write(to: file(name)) } else { try? FileManager.default.removeItem(at: file(name)) }
     }
     var runs: Int { lines("runs").count }
+    var lastAsked: String { lines("runs").last ?? "" }
     /// Where its last run was told to keep temporary files.
     var temporaryFolder: String? { lines("temporary").first }
     /// What it answers, and what it answers once, before that.

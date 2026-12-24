@@ -20,8 +20,8 @@ public final class FeedCache: @unchecked Sendable {
         public var channelsSynced: Date?
         /// Whose they are (a hash).
         public var channelsAccount: String?
-        /// The channels followed changed since Latest was last read.
-        public var latestStale = false
+        /// Latest is to be read again whatever its age, and, with a channel followed since it was read, over all the days it keeps.
+        public var latestStale = false, latestLacksChannel = false
         /// By page key.
         public var pages: [String: Page] = [:]
         public init() {}
@@ -87,8 +87,8 @@ public final class FeedCache: @unchecked Sendable {
         var found = Contents()
         found.channels = try database.rows("SELECT id, title, avatar FROM channel ORDER BY place") { Channel($0) }
         if let facts = try database.first("SELECT channels_synced, channels_account, latest_stale FROM facts", [], { row in
-            (row.optional(0, row.date), row.optional(1, row.text), row.int(2) != 0)
-        }) { (found.channelsSynced, found.channelsAccount, found.latestStale) = facts }
+            (row.optional(0, row.date), row.optional(1, row.text), row.int(2) > 0, row.int(2) > 1)
+        }) { (found.channelsSynced, found.channelsAccount, found.latestStale, found.latestLacksChannel) = facts }
         let decoder = JSONDecoder()
         for (key, page) in try database.rows("SELECT key, read, channel, header FROM page", [], { row in
             (row.text(0), Page(read: row.optional(1, row.date), channel: row.data(2).flatMap { try? decoder.decode(Channel.self, from: $0) },
@@ -113,7 +113,7 @@ public final class FeedCache: @unchecked Sendable {
                     }
                 }
                 try database.run("INSERT OR REPLACE INTO facts(only, channels_synced, channels_account, latest_stale) VALUES (1, ?, ?, ?)",
-                                 [new.channelsSynced, new.channelsAccount, new.latestStale])
+                                 [new.channelsSynced, new.channelsAccount, new.latestLacksChannel ? 2 : new.latestStale ? 1 : 0])
                 for key in stored.pages.keys where new.pages[key] == nil {
                     try database.run("DELETE FROM page WHERE key = ?", [key]); try database.run("DELETE FROM video WHERE page = ?", [key])
                 }

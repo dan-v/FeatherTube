@@ -7,8 +7,8 @@ import TubeCore
 @MainActor @Observable
 final class Subscriptions {
     enum Event {
-        /// The list was read: the channels no longer in it, and whether it's another set of channels.
-        case read(left: [Channel], changed: Bool)
+        /// The list was read: the channels no longer in it, and whether it has any that weren't in the one before.
+        case read(left: [Channel], joined: Bool)
         /// YouTube took a change, and the list has it.
         case changed(Channel, subscribed: Bool)
         /// A change is over, taken or not.
@@ -86,9 +86,9 @@ final class Subscriptions {
         })
         read = now()
         // Filling an empty list changes nothing Latest shows, so a refresh under way still counts.
-        let changed = !before.isEmpty && Set(before.map(\.id)) != seen
-        if changed { revision &+= 1 }
-        tell(.read(left: before.filter { !seen.contains($0.id) }, changed: changed))
+        let left = before.filter { !seen.contains($0.id) }, joined = !before.isEmpty && !seen.isSubset(of: before.map(\.id))
+        if joined || !left.isEmpty { revision &+= 1 }
+        tell(.read(left: left, joined: joined))
     }
 
     // MARK: Changing it
@@ -128,10 +128,12 @@ final class Subscriptions {
 
     /// Signed in as `account`, in the session `fingerprint` names. Lists from before this was recorded are taken as this account's, and
     /// so is one recorded under this same session's fingerprint (before handles were used); another account's goes and is read again.
-    func belong(to account: String, fingerprint: String?) {
-        guard account != owner else { return }
-        if owner != nil, owner != fingerprint { channels = []; read = nil }
-        owner = account
+    /// True when it's known to be the account from before.
+    @discardableResult func belong(to account: String, fingerprint: String?) -> Bool {
+        defer { owner = account }
+        let same = owner != nil && (owner == account || owner == fingerprint)
+        if owner != nil, !same { channels = []; read = nil }
+        return same
     }
     func forget() { channels = []; read = nil; owner = nil }
 
