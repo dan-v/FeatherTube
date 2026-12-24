@@ -65,11 +65,12 @@ struct NativePlayer: NSViewRepresentable {
             }
             container.clicked = { [weak self] count in
                 guard let self, self.visible, let model = self.model else { return }
-                model.togglePlayback()
-                if count == 2 { model.toggleFullScreen() }
-                else { model.flash(model.wantsToPlay ? "play.fill" : "pause.fill") }
+                PlayerControls(model: model).clickPicture(count) { model.toggleFullScreen() }
             }
-            container.pressedKey = { [weak self] event in self?.handleKey(event) ?? false }
+            container.pressedKey = { [weak self] event in
+                self?.model?.videoInteraction?()
+                return self?.handleKey(event) ?? false
+            }
             container.scrolled = { [weak self] event in
                 guard let model = self?.model, self?.visible == true else { return false }
                 return PlayerGestures.scroll(event, model: model)
@@ -79,7 +80,7 @@ struct NativePlayer: NSViewRepresentable {
                 PlayerGestures.magnify(event, model: model)
             }
             container.pointerMoved = { [weak model] in
-                if model?.keyboardControlsActive == true { model?.keyboardControlsActive = false }
+                model?.pointerOverPicture()
                 model?.videoInteraction?()
             }
             observeWindow(container.window)
@@ -232,6 +233,11 @@ struct NativePlayer: NSViewRepresentable {
             case .live: rest.end(container.videoLayer, model.player)
             case .resting: rest.begin(container.videoLayer)
             case .off: container.videoLayer.player = nil
+            }
+            // Full screen's goes with it, and is left alone on the way out, when it's the only one with the picture.
+            if model.surfaces.fullScreen, let layer = fullscreen.videoLayer {
+                let player = model.surfaces.pictureNeeded ? model.player : nil
+                if layer.player !== player { layer.player = player }
             }
             layerDetached = container.videoLayer.player == nil
             model.surfaces.layerAttached = model.surfaces.pictureNeeded

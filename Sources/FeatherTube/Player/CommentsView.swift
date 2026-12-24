@@ -218,12 +218,12 @@ struct CommentsSection: View {
             closing = true
             // Out of sight: what's below moves up to the window's edge, then the clip closes on it.
             room = min(measures.content, visible)
-            DispatchQueue.main.async { withAnimation(Motion.snappy) { room = 0 } }
+            DispatchQueue.main.async { withAnimation(Motion.move) { room = 0 } }
         } else {
             room = 0
             model.toggle(video: video, duration: duration)
             let travels = model.phase == .loading || !model.rows.isEmpty
-            DispatchQueue.main.async { withAnimation(Motion.snappy) { room = travels ? visible : nil } }
+            DispatchQueue.main.async { withAnimation(Motion.move) { room = travels ? visible : nil } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle) {
             guard moving == id else { return }
@@ -235,7 +235,7 @@ struct CommentsSection: View {
     /// Everything below is out of sight unless the comments turned out shorter than the window, when it comes back up.
     private func release() {
         guard room != nil, model.open, moving == nil, model.phase != .loading || !model.rows.isEmpty else { return }
-        withAnimation(Motion.snappy) { room = nil }
+        withAnimation(Motion.move) { room = nil }
     }
 
     var body: some View {
@@ -287,7 +287,7 @@ struct CommentsSection: View {
                 if let count = model.count { Text(count).font(TubeStyle.meta.monospacedDigit()).foregroundStyle(.secondary) }
                 Image(systemName: "chevron.right").font(Icon.small).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(showing ? 90 : 0))
-                    .animation(Motion.snappy, value: showing)
+                    .animation(Motion.move, value: showing)
             }
             .padding(.horizontal, Space.s6).padding(.vertical, Space.s2)
             .contentShape(Rectangle())
@@ -399,7 +399,7 @@ private struct CommentRow: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
                 Image(systemName: "chevron.right").font(Icon.small)
                     .rotationEffect(.degrees(open ? 90 : 0))
-                    .animation(Motion.snappy, value: open)
+                    .animation(Motion.move, value: open)
                 Text(label)
             }
             .font(TubeStyle.metaEmphasis).foregroundStyle(.secondary)

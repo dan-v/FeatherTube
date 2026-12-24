@@ -259,6 +259,8 @@ final class PlayerModel {
     @ObservationIgnored var signedIn: () -> Bool = { PremiumSession.read() != nil }
     /// Pointer movement, clicks and keys on the video surface (reveals the controls).
     @ObservationIgnored var videoInteraction: (() -> Void)?
+    /// The pointer moved or pressed over the picture, on the page or in full screen: Tab no longer holds the controls up.
+    func pointerOverPicture() { if keyboardControlsActive { keyboardControlsActive = false } }
     @ObservationIgnored weak var library: PlaybackLibrary? {
         didSet {
             oldValue?.onQueueChange = nil
@@ -276,9 +278,10 @@ final class PlayerModel {
     /// of the playhead. `lifted` once the fingers are up and the seek is on its way.
     struct GestureScrub: Equatable { var target: Double; var from: Double; var lifted = false }
     var gestureScrub: GestureScrub?
-    /// The volume level over the picture, after a scroll, a key or M (`VolumeHUD`).
-    private(set) var volumeHUD: UUID?
-    func showVolumeHUD() { volumeHUD = UUID() }
+    /// The volume level is over the picture: a moment, after a scroll, a key or M (`VolumeHUD`).
+    @ObservationIgnored private let volumeNotice = BriefNotice<Bool>(lasting: .milliseconds(900))
+    var volumeShows: Bool { volumeNotice.value == true }
+    func showVolume() { volumeNotice.show(true) }
     /// Made with the first video: it registers the media keys and Control Center's handlers, which do nothing with no video,
     /// and launch made it with nothing selected (the player's first state, a queue load).
     @ObservationIgnored private var nowPlayingCenter: NowPlaying?
@@ -382,7 +385,7 @@ final class PlayerModel {
         interactionMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, self.showingPlayer else { return }
-                let active = event.type == .keyDown ? event.keyCode == 48 || self.keyboardControlsActive : false
+                let active = event.type == .keyDown && (event.keyCode == GridKey.Code.tab || self.keyboardControlsActive)
                 if self.keyboardControlsActive != active { self.keyboardControlsActive = active }
             }
             return event
@@ -472,7 +475,7 @@ final class PlayerModel {
     private func publish() {
         let facts = facts()
         let playing = facts.av == .playing
-        if isPlaying != playing { isPlaying = playing }
+        if isPlaying != playing { isPlaying = playing; itemObservers?.bufferWidening?.playing = playing }
         watchReports.sync(playing: playing && !facts.seeking, wanted: facts.wantsToPlay, position: player.currentTime().seconds)
         let next = facts.phase
         if phase != next { phase = next }
@@ -1250,18 +1253,12 @@ final class PlayerModel {
     private func scheduleBufferWidening(for item: AVPlayerItem) {
         guard let observers = itemObservers else { return }
         guard currentURL?.isFileURL == false, !audioOnlyInstalled else { observers.bufferWidening = nil; return }
-        observers.bufferWidening = Task { [weak self, weak observers, weak item] in
-            var played = 0
-            while played < 10 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let self, observers?.isCurrent == true else { return }
-                if self.isPlaying { played += 1 }
-            }
-            guard let self, let item, observers?.isCurrent == true, !self.audioOnlyInstalled else { return }
+        observers.bufferWidening = PlayedFor(.seconds(10)) { [weak observers, weak item] in
             let network = NetworkConditions.shared.current
-            guard !network.expensive, !network.constrained, item.preferredForwardBufferDuration < Self.watchingBuffer else { return }
-            item.preferredForwardBufferDuration = Self.watchingBuffer
+            guard let item, observers?.isCurrent == true, !network.expensive, !network.constrained else { return }
+            item.preferredForwardBufferDuration = max(item.preferredForwardBufferDuration, Self.watchingBuffer)
         }
+        observers.bufferWidening?.playing = isPlaying
     }
 
     private func removeItemObservers(preservingPreparationFor url: URL? = nil) {
@@ -1451,6 +1448,9 @@ final class PlayerModel {
     var timelineStart: Double { PlaybackClock.span(player.currentItem).start }
     /// A time as the scrubbers and the clock count it.
     func seekOnTimeline(_ seconds: Double, completion: (@MainActor (Bool) -> Void)? = nil) { seek(to: timelineStart + seconds, completion: completion) }
+
+    /// The loop is kept in the stream's own times.
+    var loopOnTimeline: ABLoop { loop.isOff ? loop : loop.shifted(by: -timelineStart) }
 
     /// Plays the queue's next video: where the current one is when something's open, otherwise as a click would. Set by the app.
     @ObservationIgnored var playNextInQueue: (() -> Bool)?

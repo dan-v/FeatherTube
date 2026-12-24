@@ -19,7 +19,7 @@ struct PlayerStage: View {
     @State private var controls = ControlsAutoHide()
 
     var body: some View {
-        let playback = app.playback
+        let app = app, playback = app.playback
         // Beside a tall picture: the black of the frame it sits in, which the rounded stage reads as.
         let pictureWidth = min(availableWidth, height * playback.videoAspectRatio)
         ZStack {
@@ -29,7 +29,7 @@ struct PlayerStage: View {
             // Listening: it stays, since no frame is coming.
             StageThumbnail(wanted: (!playback.hasFirstFrame && !playback.frameHeld && playback.carried == nil) || playback.audioOnlyInstalled)
             StageLandingCover()
-            VideoOverlays(model: playback, back: (app.navigator.backTitle, app.goBack), spinnerInSight: app.expandedPlayer && playback.playerWindowVisible,
+            VideoOverlays(model: playback, back: { (app.navigator.backTitle, app.goBack) }, spinnerInSight: { app.expandedPlayer && playback.playerWindowVisible },
                           wideEndScreen: availableWidth >= 640,
                           // Inside the picture's own corners, even with bars beside it.
                           corners: EdgeInsets(top: Space.s16, leading: Space.s16, bottom: 0, trailing: Space.s16 + max(0, availableWidth - pictureWidth) / 2),

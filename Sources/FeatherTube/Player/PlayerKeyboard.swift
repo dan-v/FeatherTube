@@ -2,76 +2,53 @@ import AppKit
 import TubeCore
 import SwiftUI
 
-/// The keys on the video surface, inline and in fullscreen, each with its brief confirmation on the picture.
+/// The keys on the video surface, inline and in full screen (`PlayerKey`), each with its brief confirmation on the picture.
 @MainActor
 enum PlayerKeyboard {
+    /// True when the key was the player's.
     static func handle(_ event: NSEvent, model: PlayerModel) -> Bool {
-        guard model.hasSelection, !model.overlayOpen() else { return false }
-        let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+        guard model.hasSelection, !model.overlayOpen(), let key = PlayerKey(event), !(model.fullScreenMode && key.opensInWindow) else { return false }
         // Held down: taken, so nothing else hears it, but done once.
-        if event.isARepeat, !repeats(event) { return modifiers.isEmpty || modifiers == .option && [123, 124].contains(event.keyCode) }
-        // ⌥← and ⌥→ move by chapter, the way they move by word in text.
-        if modifiers == .option, [123, 124].contains(event.keyCode) {
-            let forward = event.keyCode == 124
-            if model.jumpChapter(forward: forward) { model.flash(forward ? "forward.end.fill" : "backward.end.fill", model.chapterTitleAtPlayhead, edge: forward ? .trailing : .leading) }
-            else { NSSound.beep() }
-            return true
-        }
-        guard modifiers.isEmpty else { return false }
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        // What the keys do is what the buttons do (`PlayerControls`); the confirmations are the keys' own.
-        let controls = PlayerControls(model: model, surface: model.fullScreenMode ? .fullScreen : .stage)
-        // ⇧N, as on YouTube: the next video in the queue.
-        if event.modifierFlags.contains(.shift), key == "n" {
-            if !controls.perform(.next) { NSSound.beep() }
-            return true
-        }
-        switch event.keyCode {
-        case 49: togglePlayback(controls)
-        case 123: model.skip(by: -5); model.flash("gobackward.5", edge: .leading)
-        case 124: model.skip(by: 5); model.flash("goforward.5", edge: .trailing)
-        case 126: model.changeVolume(by: 0.05); flashVolume(model)
-        case 125: model.changeVolume(by: -0.05); flashVolume(model)
-        case 115: model.goToStart(); model.flash("backward.end.fill", edge: .leading)   // Home
-        case 119: model.goToEnd()                                                       // End: the live edge
-        case 53:
-            if model.fullScreenMode { model.toggleFullScreen() }
-            else { model.leaveWatchPage?() }
-        default:
-            switch key {
-            case "k": togglePlayback(controls)
-            case "j":
-                if event.modifierFlags.contains(.shift) { model.rewindWithCaptions() }
-                else { controls.perform(.back10); model.flash("gobackward.10", edge: .leading) }
-            case "l": controls.perform(.forward10); model.flash("goforward.10", edge: .trailing)
-            case "m": controls.perform(.mute)   // with the volume over the picture
-            case "f": controls.perform(.fullScreen)
-            case "i": controls.perform(.floatingPlayer)
-            case "c": controls.perform(.captions)
-            case "r": model.markLoop()
-            case "h": model.jumpToHighlight()
-            case "a":
-                model.setAudioOnly(!model.audioOnly)
-                model.flash(model.audioOnly ? "waveform" : "play.rectangle", model.audioOnly ? "Audio only" : "Video")
-            case ">": model.stepPlaybackRate(1); model.flash("gauge.with.dots.needle.67percent", "\(model.playbackRate.formatted())×")
-            case "<": model.stepPlaybackRate(-1); model.flash("gauge.with.dots.needle.33percent", "\(model.playbackRate.formatted())×")
-            case "?": if !model.fullScreenMode { model.showShortcuts() } else { return false }
-            // The grid's too. Full screen covers what they open.
-            case "u": if !model.fullScreenMode { model.toggleUpNext() } else { return false }
-            case "/": if !model.fullScreenMode { model.focusSearch() } else { return false }
-            case ",": model.stepFrame(-1)
-            case ".": model.stepFrame(1)
-            case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9": model.seek(toFraction: Double(Int(key)!) / 10)
-            default: return false
-            }
-        }
+        if !event.isARepeat || key.repeats { perform(key, model: model) }
         return true
     }
 
-    /// The keys worth holding down: skips, the volume and frame steps. Space held would flip between play and pause, F in and out of full screen.
-    static func repeats(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
-        return [123, 124, 125, 126].contains(event.keyCode) || ["j", "l", ",", "."].contains(event.charactersIgnoringModifiers?.lowercased())
+    private static func perform(_ key: PlayerKey, model: PlayerModel) {
+        // What the keys do is what the buttons do (`PlayerControls`); the confirmations are the keys' own.
+        let controls = PlayerControls(model: model, surface: model.fullScreenMode ? .fullScreen : .stage)
+        switch key {
+        case .playPause: controls.togglePlayback()
+        case .skip(let seconds):
+            model.skip(by: seconds)
+            model.flash((seconds < 0 ? "gobackward." : "goforward.") + "\(Int(abs(seconds)))", edge: seconds < 0 ? .leading : .trailing)
+        case .volume(let up): model.changeVolume(by: up ? 0.05 : -0.05); model.showVolume()
+        case .chapter(let forward):
+            guard model.jumpChapter(forward: forward) else { NSSound.beep(); return }
+            model.flash(forward ? "forward.end.fill" : "backward.end.fill", model.chapterTitleAtPlayhead, edge: forward ? .trailing : .leading)
+        case .start: model.goToStart(); model.flash("backward.end.fill", edge: .leading)
+        case .end: model.goToEnd()   // the live edge
+        case .rewindWithCaptions: model.rewindWithCaptions()
+        case .mute: controls.perform(.mute)   // with the volume over the picture
+        case .captions: controls.perform(.captions)
+        // Nothing queued, or sound alone with no picture to show: a beep, or the key would seem not to work.
+        case .next: if !controls.perform(.next) { NSSound.beep() }
+        case .fullScreen: if !controls.perform(.fullScreen) { NSSound.beep() }
+        case .floatingPlayer: if !controls.perform(.floatingPlayer) { NSSound.beep() }
+        case .audioOnly:
+            model.setAudioOnly(!model.audioOnly)
+            model.flash(model.audioOnly ? "waveform" : "play.rectangle", model.audioOnly ? "Audio Only" : "Video")
+        case .loop: model.markLoop()
+        case .highlight: model.jumpToHighlight()
+        case .speed(let step):
+            model.stepPlaybackRate(step)
+            model.flash(step > 0 ? "gauge.with.dots.needle.67percent" : "gauge.with.dots.needle.33percent", SpeedMenu.label(model.playbackRate))
+        case .frame(let step): model.stepFrame(step)
+        case .tenth(let tenth): model.seek(toFraction: Double(tenth) / 10)
+        case .leave: if model.fullScreenMode { model.toggleFullScreen() } else { model.leaveWatchPage?() }
+        case .shortcuts: model.showShortcuts()
+        case .upNext: model.toggleUpNext()
+        case .search: model.focusSearch()
+        }
     }
 
     /// The watch page's own keys wherever focus is on it (the description, comments, chapters, the related list), as on
@@ -95,20 +72,25 @@ enum PlayerKeyboard {
             if let text = responder as? NSTextView, text.isEditable || text.isFieldEditor { return event }
             if responder is NSTextField { return event }
             // Arrows scroll and move selection everywhere else on the page; ⌥ arrows are still chapters.
-            let arrows: Set<UInt16> = [123, 124, 125, 126]
-            if arrows.contains(event.keyCode), !event.modifierFlags.contains(.option) { return event }
+            switch PlayerKey(event) {
+            case .skip(-5), .skip(5), .volume: return event
+            default: break
+            }
             // With Full Keyboard Access a focused control takes Space itself.
             if event.keyCode == GridKey.Code.space, responder is NSControl { return event }
             return handle(event, model: model) ? nil : event
         }
     }
 
-    private static func togglePlayback(_ controls: PlayerControls) {
-        guard controls.perform(.playPause) else { return }   // nothing to confirm: it did nothing
-        controls.model.flash(controls.model.wantsToPlay ? "play.fill" : "pause.fill")
-    }
+}
 
-    private static func flashVolume(_ model: PlayerModel) { model.showVolumeHUD() }
+extension PlayerKey {
+    init?(_ event: NSEvent) {
+        let flags = event.modifierFlags
+        guard let key = Self.action(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, shift: flags.contains(.shift),
+                                    option: flags.contains(.option), commandLike: !flags.isDisjoint(with: [.command, .control])) else { return nil }
+        self = key
+    }
 }
 
 /// Trackpad gestures on the picture, read by `TrackpadGesture`. A two-finger swipe sideways scrubs: the scrubber and its
@@ -157,7 +139,7 @@ enum PlayerGestures {
         case .volume(let level):
             // Muted, a swipe down to nothing keeps the level it'll come back at.
             if !(model.muted && level <= 0) { model.volume = level }
-            model.showVolumeHUD()
+            model.showVolume()
         }
         return true
     }

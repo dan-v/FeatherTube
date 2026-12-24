@@ -11,7 +11,7 @@ struct TrackLayer: NSViewRepresentable {
     let loop: ABLoop
     let hoverFraction: CGFloat?
     let overrideFraction: CGFloat?
-    let step: (Double) -> Void
+    let skip: (Double) -> Void
 
     func makeNSView(context: Context) -> TrackView {
         let view = TrackView()
@@ -25,7 +25,7 @@ struct TrackLayer: NSViewRepresentable {
     func updateNSView(_ view: TrackView, context: Context) {
         view.configure(chapters: chapters, sponsors: sponsors, highlight: highlight, loop: loop, duration: clock.duration,
                        hoverFraction: hoverFraction, overrideFraction: overrideFraction)
-        view.step = step
+        view.skip = skip
         let duration = clock.duration
         view.setProgress(overrideFraction ?? (duration > 0 ? CGFloat(min(1, max(0, clock.position / duration))) : 0))
     }
@@ -40,7 +40,8 @@ final class TrackView: NSView {
     static let sponsorColor = NSColor(srgbRed: 0, green: 0.83, blue: 0, alpha: 1)
     var sinkID: UUID?
     weak var clock: PlaybackClock?
-    var step: ((Double) -> Void)?
+    /// VoiceOver's steps along the line, in seconds: what the ±10 buttons do.
+    var skip: ((Double) -> Void)?
     private let track = CAShapeLayer(), hover = CALayer(), hoverMask = CAShapeLayer()
     private let fill = CALayer(), fillMask = CAShapeLayer()
     // Above the played fill, clipped to the chapter segments' shape.
@@ -213,6 +214,6 @@ final class TrackView: NSView {
         if clock.isLive { return PlaybackClock.timeText(position: clock.position, duration: clock.duration, live: true) + chapter + sponsor }
         return "\(PlaybackTime.format(clock.position)) of \(PlaybackTime.format(clock.duration))\(chapter)\(sponsor)"
     }
-    override func accessibilityPerformIncrement() -> Bool { step?(1); return true }
-    override func accessibilityPerformDecrement() -> Bool { step?(-1); return true }
+    override func accessibilityPerformIncrement() -> Bool { skip?(10); return true }
+    override func accessibilityPerformDecrement() -> Bool { skip?(-10); return true }
 }

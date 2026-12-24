@@ -21,9 +21,9 @@ import TubeCore
         return app
     }
 
-    static func press(_ code: UInt16, _ characters: String = "") -> NSEvent {
+    static func press(_ code: UInt16, _ characters: String = "", held: Bool = false) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
-                         characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+                         characters: characters, charactersIgnoringModifiers: characters, isARepeat: held, keyCode: code)!
     }
 
     @Test func theArrowsGoFromChannelToChannelAndReturnOpensOne() async throws {

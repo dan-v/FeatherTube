@@ -69,9 +69,12 @@ enum TubeStyle {
 /// changes transforms or opacity only, and each is scoped to the value that drives it.
 enum Motion {
     /// Things that respond to you: pills, menus, the mini player. Springs settle without overshoot.
-    static var snappy: Animation { reduced ? fade : .spring(response: 0.32, dampingFraction: 1) }
-    /// A programmatic scroll: the content jumps under Reduce Motion (a fade still slides it), and glides otherwise.
-    static var scroll: Animation? { reduced ? nil : .spring(response: 0.32, dampingFraction: 1) }
+    static var snappy: Animation { reduced ? fade : spring }
+    /// Whatever changes its place, its size or its angle, a scroll by the app included: it's there at once under Reduce Motion, where
+    /// `snappy`'s fade would still slide it.
+    static var move: Animation? { reduced ? nil : spring }
+    private static let spring = Animation.spring(response: 0.32, dampingFraction: 1)
+    static var scroll: Animation? { move }
     /// Hover and press: quick enough to feel attached to the pointer.
     static var hover: Animation { reduced ? fast : .spring(response: 0.22, dampingFraction: 1) }
     /// Overlays, controls and whole pages coming and going.
@@ -100,8 +103,8 @@ enum Motion {
     static let layerFade: CFTimeInterval = fastSeconds
     /// When the hero spring is within a few points of its place.
     static let heroLanding: CFTimeInterval = 0.5
-    /// Details rising under the stage.
-    static var settle: Animation { reduced ? fade : .spring(response: 0.38, dampingFraction: 0.9) }
+    /// Details rising under the stage, captions making room for the controls. A move too, so none under Reduce Motion.
+    static var settle: Animation? { reduced ? nil : .spring(response: 0.38, dampingFraction: 0.9) }
     /// Small state changes under the pointer, artwork arriving.
     static let fast = Animation.easeOut(duration: fastSeconds)
     /// The skeleton pulse and the ambient glow's crossfade; the only things that loop.
@@ -110,7 +113,7 @@ enum Motion {
     static let enterScale: CGFloat = 0.94
     static let pressTile: CGFloat = 0.98
     static let pressRound: CGFloat = 0.92
-    /// Hover intent, for cards and rail rows alike, and the skeleton's delay, in milliseconds.
+    /// Hover intent, for cards and the watch page's rows alike, and the skeleton's delay, in milliseconds.
     static let dwellResolve = 150, dwellPreview = 450, dwellSkeleton = 150
     /// The staged toolbar change after Back or Show, in milliseconds.
     static let chromeDelay = 220, sidebarDelay = 90
@@ -369,8 +372,7 @@ private struct HoverLift: ViewModifier {
 }
 
 extension View {
-    /// Floating chrome over content (notices, the palette, the scrub preview): Liquid Glass on macOS 26,
-    /// the regular material before it. Reading surfaces and thumbnails stay solid.
+    /// Floating chrome over content (notices, the palette, the scrub preview): Liquid Glass. Reading surfaces and thumbnails stay solid.
     /// Materials already turn opaque under Reduce Transparency; Increase Contrast adds an edge, since a floating
     /// surface over a busy grid otherwise has none.
     func floatingSurface<S: Shape>(in shape: S) -> some View { modifier(FloatingSurface(shape: shape)) }

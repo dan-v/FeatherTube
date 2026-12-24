@@ -60,7 +60,7 @@ final class CompactScrubPreview: NSView {
         guard shown ? (isHidden || hiding) : !isHidden else { return }
         fades &+= 1; let fade = fades
         hiding = !shown
-        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : (shown ? 0.12 : 0.1)
+        let duration = Motion.reduced ? 0 : (shown ? Motion.fastSeconds : 0.1)
         if shown, isHidden { alphaValue = 0; isHidden = false }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = duration
@@ -73,12 +73,12 @@ final class CompactScrubPreview: NSView {
         })
     }
 
-    /// The last sheet's picture stays while another loads, and the neighbours come after, so a slow drag never waits.
+    /// The last sheet's picture stays while another loads.
     private func load(_ url: URL, of board: Storyboard) {
         guard loading?.url != url else { return }
         loading?.task.cancel()
         loading = (url, Task { @MainActor [weak self] in
-            let image = await loadArtwork(url, pixels: 1280)
+            let image = await board.load(url)
             guard let self, !Task.isCancelled, self.board == board else { return }
             self.loading = nil
             guard let image else { return }
@@ -86,10 +86,7 @@ final class CompactScrubPreview: NSView {
             let frame = CGSize(width: image.width / board.columns, height: image.height / board.rows)
             if frame.width > 0, frame.height > 0, abs(self.aspect - frame.width / frame.height) > 0.01 { self.aspect = frame.width / frame.height; self.resized?() }
             self.draw()
-            guard let index = board.sheets.firstIndex(where: { $0.url == url }) else { return }
-            for neighbour in [index + 1, index - 1] where board.sheets.indices.contains(neighbour) {
-                _ = await loadArtwork(board.sheets[neighbour].url, pixels: 1280)
-            }
+            await board.loadNeighbours(of: url)
         })
     }
 
@@ -114,6 +111,13 @@ extension Storyboard {
     func frame(_ tile: Tile, in sheet: CGImage) -> CGImage? {
         let width = sheet.width / columns, height = sheet.height / rows
         return sheet.cropping(to: CGRect(x: tile.column * width, y: tile.row * height, width: width, height: height))
+    }
+
+    func load(_ sheet: URL) async -> CGImage? { await loadArtwork(sheet, pixels: 1280) }
+    /// Into the image cache, so a slow drag onto one never waits.
+    func loadNeighbours(of sheet: URL) async {
+        guard let index = sheets.firstIndex(where: { $0.url == sheet }) else { return }
+        for neighbour in [index + 1, index - 1] where sheets.indices.contains(neighbour) { _ = await load(sheets[neighbour].url) }
     }
 }
 

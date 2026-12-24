@@ -40,7 +40,7 @@ struct PlayerNotice: Identifiable {
             notices.append(PlayerNotice(id: "captions", text: message, actionTitle: "Dismiss") { model.captions.dismissError() })
         }
         if model.audioOnlyInstalled {
-            notices.append(PlayerNotice(id: "audio", text: "Audio only", actionTitle: "Show Video") { model.setAudioOnly(false) })
+            notices.append(PlayerNotice(id: "audio", text: "Audio Only", actionTitle: "Show Video") { model.setAudioOnly(false) })
         }
         if model.skippedSponsor {
             notices.append(PlayerNotice(id: "sponsor", text: "Skipped " + model.skippedLabel, actionTitle: "Undo", action: model.undoSponsorSkip))
@@ -105,12 +105,14 @@ enum PlaybackFailureAction: Hashable {
     }
 }
 
+/// The way out of a failure: back to where the video was opened from, with that place's name, or Exit Full Screen in full screen.
+typealias WayOut = (title: String, action: () -> Void)
+
 /// "This couldn't play" over the picture, with the way out.
 struct PlaybackFailureView: View {
     let model: PlayerModel
 
-    /// The way out: back to where the video was opened from, with that place's name, or Exit Full Screen in full screen.
-    var back: (title: String, action: () -> Void)? = nil
+    var back: (() -> WayOut)? = nil
 
     var body: some View {
         if let failure = model.playbackFailure {
@@ -120,7 +122,7 @@ struct PlaybackFailureView: View {
                 ForEach(PlaybackFailureAction.available(for: kind, url: model.currentURL), id: \.self) { action in
                     Button(action.title) { action.perform(model: model) }
                 }
-                if let back { Button(back.title, action: back.action) }
+                if let back = back?() { Button(back.title, action: back.action) }
             }
             .pageButtons()
             .help(failure)

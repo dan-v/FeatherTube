@@ -12,19 +12,26 @@ final class ControlsAutoHide {
     @ObservationIgnored var hidesCursor = false
     @ObservationIgnored private var deadline = 0.0
     @ObservationIgnored private var timer: DispatchWorkItem?
+    /// How long they stay, in seconds, once the pointer rests on the video and once it has left.
+    private let rests: Double, leaves: Double
+
+    init(rests: Double = 2.5, leaves: Double = 0.6) { self.rests = rests; self.leaves = leaves }
 
     private func show() { if !visible { visible = true } }
 
-    func poke(after delay: Double = 2.5) {
+    func poke() {
         show()
-        deadline = ProcessInfo.processInfo.systemUptime + delay
-        if timer == nil { schedule(delay) }
+        deadline = ProcessInfo.processInfo.systemUptime + rests
+        if timer == nil { schedule(rests) }
     }
 
-    /// The pointer left the video: go sooner.
-    func pointerLeft() { poke(after: 0.6); reschedule() }
-
-    private func reschedule() { timer?.cancel(); timer = nil; schedule(max(0, deadline - ProcessInfo.processInfo.systemUptime)) }
+    /// The pointer left the video: they go sooner. Gone already, they stay gone.
+    func pointerLeft() {
+        guard visible else { return }
+        deadline = ProcessInfo.processInfo.systemUptime + leaves
+        timer?.cancel()
+        schedule(leaves)
+    }
 
     private func schedule(_ delay: Double) {
         let item = DispatchWorkItem { [weak self] in

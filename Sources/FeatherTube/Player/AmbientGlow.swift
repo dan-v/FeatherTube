@@ -4,8 +4,43 @@ import CoreImage
 import Observation
 import SwiftUI
 
-/// Ambient mode: the picture's own colours, soft and dim, spilling past the stage. One 16×9 frame every 2 s, scaled by
-/// the media engine on the way out, is all it reads. Off in Low Power Mode and under Reduce Transparency.
+/// Ambient mode: the picture's own colours, soft and dim, spilling past the stage into the gutters. Off in Low Power Mode and under
+/// Reduce Transparency. A view of its own, because what it follows (leaving and coming back, pausing, the window going out of sight)
+/// shouldn't have the page built again.
+struct AmbientGlow: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(AmbientSampler.settingKey) private var enabled = true
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var sampler = AmbientSampler()
+
+    private enum Light { case off, still, changing }
+    /// Only while the picture is here: in the Floating Player or full screen nothing would show it. It changes only while the picture does
+    /// and someone can see it: paused or out of sight, the sampler rests and the glow stays.
+    private var light: Light {
+        let playback = app.playback
+        guard enabled, !lowPower, !reduceTransparency, app.expandedPlayer,
+              playback.hasFirstFrame, !playback.audioOnlyInstalled, !playback.fullScreenMode else { return .off }
+        return playback.wantsToPlay && playback.playerWindowVisible && !app.stageScrolledAway ? .changing : .still
+    }
+
+    var body: some View {
+        let light = light
+        ZStack { if light != .off { AmbientGlowView(sampler: sampler) } }
+            .onChange(of: light, initial: true) { _, light in
+                switch light {
+                case .off: sampler.detach()
+                case .still: sampler.suspend()
+                case .changing: sampler.attach(app.playback.player) { [surfaces = app.playback.surfaces] in surfaces.host?.displayedBuffer() }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+                lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
+    }
+}
+
+/// The colours: one 16×9 frame every 2 s, scaled by the media engine on the way out, is all it reads.
 @MainActor @Observable
 final class AmbientSampler {
     static let settingKey = "ambientMode"
@@ -20,22 +55,14 @@ final class AmbientSampler {
     private static let context = CIContext(options: [.cacheIntermediates: false, .useSoftwareRenderer: false])
     private var context: CIContext { Self.context }
 
-    static var allowed: Bool {
-        (UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true)
-            && !ProcessInfo.processInfo.isLowPowerModeEnabled
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-    }
-
     /// The frame the stage's own layer is showing. Read every 2 s, it costs nothing between samples; a video output on the
     /// item (the fallback, when the layer can't say) has every decoded frame converted for it, 24 to 60 a second.
     @ObservationIgnored private var displayed: (() -> CVReadOnlyPixelBuffer?)?
 
-    func attach(_ player: AVPlayer, displayed: (() -> CVReadOnlyPixelBuffer?)? = nil) {
-        guard Self.allowed else { detach(); return }
+    func attach(_ player: AVPlayer, displayed: @escaping () -> CVReadOnlyPixelBuffer?) {
         self.displayed = displayed
         guard self.player !== player || timer == nil else { return }
         detach()
-        self.displayed = displayed
         self.player = player
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
@@ -59,7 +86,7 @@ final class AmbientSampler {
     }
 
     private func sample() {
-        guard Self.allowed, let player else { detach(); return }
+        guard let player else { detach(); return }
         guard let item = player.currentItem else { return }
         // A paused picture doesn't change; keep what's there.
         if player.rate == 0, image != nil { return }

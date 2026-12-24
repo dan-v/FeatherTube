@@ -16,10 +16,11 @@ public enum GridKey: Equatable, Sendable {
     case menu
     case toggleUpNext, search, shortcuts, clearSelection
 
-    /// macOS virtual key codes the grid reads (they don't change with the keyboard layout).
+    /// macOS virtual key codes the grid and the player read (they don't change with the keyboard layout).
     public enum Code {
         public static let returnKey: UInt16 = 36, enter: UInt16 = 76, escape: UInt16 = 53, space: UInt16 = 49
         public static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
+        public static let home: UInt16 = 115, end: UInt16 = 119, pageUp: UInt16 = 116, pageDown: UInt16 = 121, tab: UInt16 = 48
     }
 
     /// The action for one key press, or nil to let it through. `characters` is the event's characters ignoring modifiers
@@ -138,18 +139,18 @@ public enum ShortcutCatalog {
             Entry("speed", "⇧<  /  ⇧>", "Slower or faster"),
             Entry("chapters", "⌥←  /  ⌥→", "Previous or next chapter"),
             Entry("fullScreen", "F", "Full screen"),
-            Entry("floating", "I  or  ⌥⌘F", "Floating player"),
+            Entry("floating", "I  or  ⌥⌘F", "Floating Player"),
             Entry("mute", "M", "Mute"),
             Entry("captions", "C", "Captions"),
             Entry("rewindCaptions", "⇧J", "Rewind with captions"),
             Entry("nextVideo", "⇧N", "The next video in Up Next"),
-            Entry("audioOnly", "A", "Audio only"),
+            Entry("audioOnly", "A", "Audio Only"),
             Entry("loop", "R", "Loop: start, end, off"),
             Entry("highlight", "H", "Jump to the highlight"),
             Entry("copyFrame", "⇧⌘C  /  ⇧⌘S", "Copy the frame / save it to Downloads"),
             Entry("escape", "Escape", "Leave full screen, or back to browsing"),
         ]),
-        Group(title: "Floating player", entries: [
+        Group(title: "Floating Player", entries: [
             Entry("floatingHotKey", "⌃⌥Space", "From any app: move away, or bring back"),
             Entry("floatingThrough", "Hold ⌥ over it", "See and click through it"),
         ]),

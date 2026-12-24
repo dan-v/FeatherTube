@@ -55,14 +55,6 @@ struct WatchPage: View {
     @State private var size = CGSize(width: 970, height: 750)
     // Here, not in the details: they leave the hierarchy while browsing, and comments should still be there on return.
     @State private var comments = CommentsModel()
-    @State private var ambient = AmbientSampler()
-    @AppStorage(AmbientSampler.settingKey) private var ambientEnabled = true
-    /// Only while the picture is here: not in the floating player or fullscreen, where nothing would show it.
-    private var ambientOn: Bool {
-        ambientEnabled && app.expandedPlayer && app.playback.hasFirstFrame && !app.playback.audioOnlyInstalled && !app.playback.fullScreenMode
-    }
-    /// The glow only changes while the picture does and someone can see it: paused or hidden, the sampler rests and the glow stays.
-    private var ambientSampling: Bool { ambientOn && app.playback.wantsToPlay && app.playback.playerWindowVisible && !app.stageScrolledAway }
 
     var body: some View {
         let playback = app.playback
@@ -76,16 +68,13 @@ struct WatchPage: View {
                     PlayerStage(height: stage.height, availableWidth: stage.width)
                         .frame(width: stage.width, height: stage.height)
                         .clipShape(RoundedRectangle(cornerRadius: WatchLayout.cornerRadius, style: .continuous))
-                        .animation(Motion.snappy, value: stage)
+                        .animation(Motion.move, value: stage)
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { app.playerFrame = $0 }
                         // Mostly scrolled out of view: the mini picture takes over, in the corner (MiniPicture).
                         .onGeometryChange(for: Bool.self, of: { $0.frame(in: .named(WatchLayout.scrollSpace)).maxY < 80 }) { away in
                             if away != app.stageScrolledAway { app.stageScrolledAway = away }
                         }
-                        // Ambient mode: the picture's colours spill into the gutters. Only redrawn when the sampled frame changes.
-                        .background {
-                            if ambientOn { AmbientGlowView(sampler: ambient).padding(.horizontal, -60).padding(.top, -40).padding(.bottom, -24) }
-                        }
+                        .background { AmbientGlow().padding(.horizontal, -60).padding(.top, -40).padding(.bottom, -24) }
                         .padding(.top, WatchLayout.stageTop)
                     // Kept while browsing, like the feed under it: rebuilding the page on each Back and return was the main hitch.
                     if playback.hasSelection {
@@ -95,12 +84,10 @@ struct WatchPage: View {
                 }.frame(maxWidth: .infinity, alignment: .top)
             }
             .coordinateSpace(name: WatchLayout.scrollSpace)
-            .onChange(of: app.watchTopRequest) { _, _ in withAnimation(Motion.scroll) { reader.scrollTo("watchTop", anchor: .top) } }
+            .onChange(of: app.watchTopRequest) { _, _ in withAnimation(Motion.move) { reader.scrollTo("watchTop", anchor: .top) } }
             .modifier(WatchScrolling(reader: reader))
             // A new video, not a switch of the same one (quality, audio, a recovery): those keep your place.
             .onChange(of: playback.currentVideo?.id) { _, _ in reader.scrollTo("watchTop", anchor: .top) }
-            .onChange(of: ambientOn, initial: true) { _, on in if !on { ambient.detach() } }
-            .onChange(of: ambientSampling, initial: true) { _, on in if on { ambient.attach(playback.player, displayed: { [surfaces = playback.surfaces] in surfaces.host?.displayedBuffer() }) } else if ambientOn { ambient.suspend() } }
             .onChange(of: playback.currentVideo?.id) { _, _ in comments.reset() }
         }
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
@@ -432,7 +419,7 @@ private struct WatchDescription: View {
             #endif
     }
 
-    private func toggle() { withAnimation(Motion.snappy) { expanded.toggle() } }
+    private func toggle() { withAnimation(Motion.move) { expanded.toggle() } }
 
     /// Plain text on the page, three lines of it until it's opened. Folded, a click anywhere on it opens it; open, the text is selectable.
     private func description(_ description: AttributedString, canMeasureOverflow: Bool) -> some View {

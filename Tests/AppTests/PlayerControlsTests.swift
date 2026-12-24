@@ -70,17 +70,28 @@ extension PlayerModel {
         opening.stop()
     }
 
-    @Test func muteShowsTheVolumeOnEverySurface() {
+    @Test func muteShowsTheVolumeOnEverySurface() async {
         let model = PlayerModel.quiet()
         for surface in [VideoSurface.stage, .fullScreen, .floating] {
-            let shown = model.volumeHUD, muted = model.muted
+            let muted = model.muted
+            #expect(!model.volumeShows, "a view that comes later doesn't show it for a change it wasn't there for")
             PlayerControls(model: model, surface: surface).mute.perform()
-            #expect(model.muted != muted && model.volumeHUD != nil && model.volumeHUD != shown, "\(surface)")
+            #expect(model.muted != muted && model.volumeShows, "\(surface)")
+            await until({ !model.volumeShows })
         }
         model.muted = true
         let sound = PlayerControls(model: model, surface: .floating)
-        #expect(sound.mute.symbol == model.speakerSymbol && sound.mute.label == "Unmute" && sound.mute.help == "Unmute (M)")
+        #expect(sound.mute.symbol == model.speakerSymbol && sound.mute.label == "Unmute")
         #expect(sound.speed.value == SpeedMenu.label(model.playbackRate))
+    }
+
+    /// A tooltip names a key only where the surface takes it.
+    @Test func theTooltipsNameTheKeysThatWork() {
+        let model = PlayerModel.quiet(), stage = PlayerControls(model: model), floating = PlayerControls(model: model, surface: .floating)
+        #expect(stage.mute.help == "Unmute (M)" && stage.speed.help == "Playback speed (Shift-< / Shift->)")
+        #expect(stage.floatingPlayer.help == "Open Floating Player (I)" && stage.fullScreen.help == "Full screen (F)")
+        #expect(floating.mute.help == "Unmute" && floating.speed.help == "Playback speed" && floating.back.help == "Back 10 seconds")
+        #expect(floating.closing.label == "Close Floating Player" && PlayerControls(model: model, surface: .mini).closing.help == "Close video (⌘.)")
     }
 
     /// The disc, ⇧N, the menus and the media key all ask the app, once each.
@@ -125,6 +136,31 @@ extension PlayerModel {
         #expect(model.failureRetryable)
         model.togglePlayback()
         await until({ model.player.currentItem !== odd && model.playbackFailure == nil && model.player.currentItem?.status == .readyToPlay })
+        model.stop()
+    }
+
+    /// One rule wherever the picture is: play or pause, said where there's a mark for it, and a double click that leaves it as it was.
+    @Test func aClickOnThePicture() async throws {
+        let model = await PlayerModel.paused()
+        for surface in [VideoSurface.stage, .fullScreen, .floating] {
+            let controls = PlayerControls(model: model, surface: surface), marked = model.bezel
+            var doubled = 0
+            controls.clickPicture(1) { doubled += 1 }
+            #expect(model.wantsToPlay && (model.bezel != marked) == surface.marksPicture, "\(surface)")
+            let mark = model.bezel
+            controls.clickPicture(2) { doubled += 1 }
+            #expect(!model.wantsToPlay && doubled == 1 && model.bezel == mark, "\(surface): paused again, and said nothing of it")
+        }
+        let item = try #require(model.player.currentItem), marked = model.bezel
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, userInfo: [
+            AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Something odd happened"])])
+        await until({ model.playbackFailure != nil })
+        for surface in [VideoSurface.stage, .fullScreen, .floating] {
+            var doubled = 0
+            let controls = PlayerControls(model: model, surface: surface)
+            controls.clickPicture(1) { doubled += 1 }; controls.clickPicture(2) { doubled += 1 }
+            #expect(model.playbackFailure != nil && model.player.currentItem === item && model.bezel == marked && doubled == 1, "\(surface): its own buttons are the way on")
+        }
         model.stop()
     }
 

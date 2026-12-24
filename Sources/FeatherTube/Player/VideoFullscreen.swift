@@ -42,10 +42,12 @@ final class VideoFullscreen: NSObject, NSWindowDelegate {
         stage.aspect = model.videoAspectRatio; stage.housing = screen.safeAreaInsets.top
         stage.clicked = { [weak model] count in
             guard let model else { return }
-            model.togglePlayback()
-            if count == 2 { model.toggleFullScreen() }   // the double click's second toggle restores play/pause
+            PlayerControls(model: model, surface: .fullScreen).clickPicture(count) { model.toggleFullScreen() }
         }
-        stage.pointerMoved = { [weak self] in self?.state.pointerMoved() }
+        stage.pointerMoved = { [weak self, weak model] in
+            model?.pointerOverPicture()
+            self?.state.pointerMoved()
+        }
         self.stage = stage
 
         let window = FullscreenWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -97,17 +99,17 @@ final class VideoFullscreen: NSObject, NSWindowDelegate {
             let begin: @MainActor @Sendable () -> Void = { [weak self] in
                 guard !begun, let self, self.window === window, !self.exiting else { return }
                 begun = true
-                if let observer = self.visibilityObserver { NotificationCenter.default.removeObserver(observer) }
-                self.visibilityObserver = nil
                 self.beginZoomIn(stage)
             }
-            if window.occlusionState.contains(.visible) { DispatchQueue.main.async { begin() } }
-            else {
-                visibilityObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { _ in
-                    MainActor.assumeIsolated { if window.occlusionState.contains(.visible) { begin() } }
+            // From then on it says whether anyone can see the picture: another app over the whole of it, or this one hidden.
+            visibilityObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    let visible = window.occlusionState.contains(.visible)
+                    if begun { self?.model?.surfaces.fullScreenChanged(visible: visible) } else if visible { begin() }
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { begin() }
             }
+            if window.occlusionState.contains(.visible) { DispatchQueue.main.async { begin() } }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { begin() } }
         }
         readyObservation = stage.videoLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
             guard layer.isReadyForDisplay else { return }
@@ -404,7 +406,7 @@ private struct FullscreenPlayerView: View {
                 if state.presented {
                     // The transport goes while failed, as on the stage; the way out is here instead (Esc and F still work).
                     // The end screen as on the stage, with room for its suggestions on any screen.
-                    VideoOverlays(model: model, back: ("Exit Full Screen", { model.toggleFullScreen() }), titleSpinner: true,
+                    VideoOverlays(model: model, back: { ("Exit Full Screen", { model.toggleFullScreen() }) }, titleSpinner: true,
                                   corners: EdgeInsets(top: 40, leading: 24, bottom: 0, trailing: 24),
                                   // At the top of the picture, not in a letterbox bar, and clear of the camera.
                                   hudTop: max(bar, stage.housing) + 24) {
@@ -434,6 +436,7 @@ private struct FullscreenPlayerView: View {
         // A swipe's scrub shows on the controls' scrubber, so they come up with it.
         .onChange(of: model.gestureScrub != nil) { _, swiping in if swiping { state.pointerMoved() } }
         .onChange(of: model.videoAspectRatio) { _, ratio in stage.aspect = ratio; stage.needsLayout = true }
+        .onChange(of: model.title) { _, title in stage.window?.title = title }   // Up Next has moved on
         .onChange(of: model.wantsToPlay, initial: true) { _, wants in state.controls.holdsOpen = !wants; state.controls.poke() }
         .onAppear { state.controls.hidesCursor = true }
         .onDisappear { state.controls.stop(); NSCursor.setHiddenUntilMouseMoves(false) }

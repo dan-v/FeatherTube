@@ -16,24 +16,17 @@ struct CompactChromeStyle {
     var restState = false
     /// How long it stays after the pointer leaves, so passing over the edge doesn't flicker it.
     var leaveDelay = 0.0
-    /// VoiceOver and Switch Control keep it up: away, its controls would leave their reach.
-    var staysUpForAssistiveTech = false
     /// Mute, captions and speed, bottom right.
     var showsSoundRow = true
     /// A failure over the picture with its way out (the transport goes meanwhile), the notices, the busy ring and the opening
     /// pill. Without them the play disc says what's wrong (`PlayerControls` on `surface`).
     var showsStatus = true
-    /// Tooltips: the controls' and, over the picture, the title or what went wrong.
-    var helpTags = false
     /// Its own corners, where the host's clip may not reach the layers (a hosted view in SwiftUI).
     var cornerRadius: CGFloat?
-    var close = (label: "Close floating player", help: "Close")
-    var returning = (label: "Return to the main window", help: "Return to the main window")
 
     static let floating = CompactChromeStyle(surface: .floating)
-    static let mini = CompactChromeStyle(surface: .mini, standalone: true, restLine: true, restState: true, leaveDelay: 0.6, staysUpForAssistiveTech: true,
-                                         showsSoundRow: false, showsStatus: false, helpTags: true, cornerRadius: Radius.card,
-                                         close: ("Close video", "Close video (⌘.)"), returning: ("Back to the player", "Back to the player"))
+    static let mini = CompactChromeStyle(surface: .mini, standalone: true, restLine: true, restState: true, leaveDelay: 0.6,
+                                         showsSoundRow: false, showsStatus: false, cornerRadius: Radius.card)
 }
 
 /// What the compact chrome needs from the surface it's drawn on.
@@ -80,20 +73,21 @@ final class CompactChromeView: NSView {
     weak var host: CompactChromeHost?
     private let scrim = CAGradientLayer()
     private let bar = CompactBar()
-    private let track = TrackView()
+    let track = TrackView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let timeLabel = NSTextField(labelWithString: "")
-    private let closeButton: CompactButton
-    private let returnButton: CompactButton
-    private let backButton = CompactButton(symbol: "gobackward.10", size: MiniPictureMetrics.skipDisc, glyph: 14, weight: .medium, label: "Back 10 seconds")
-    let playButton = CompactButton(symbol: "pause.fill", size: MiniPictureMetrics.playDisc, glyph: 16, weight: .semibold, label: "Pause")
-    private let forwardButton = CompactButton(symbol: "goforward.10", size: MiniPictureMetrics.skipDisc, glyph: 14, weight: .medium, label: "Forward 10 seconds")
+    // What each says comes with the model's state (`showPlaybackState`).
+    let closeButton = CompactButton(symbol: "xmark", size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: "")
+    let returnButton = CompactButton(symbol: MiniPictureMetrics.returnSymbol, size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: "")
+    private let backButton = CompactButton(symbol: "gobackward.10", size: MiniPictureMetrics.skipDisc, glyph: 14, weight: .medium, label: "")
+    let playButton = CompactButton(symbol: "pause.fill", size: MiniPictureMetrics.playDisc, glyph: 16, weight: .semibold, label: "")
+    private let forwardButton = CompactButton(symbol: "goforward.10", size: MiniPictureMetrics.skipDisc, glyph: 14, weight: .medium, label: "")
     /// Bottom right, the transport's sound and speed: the speaker mutes (a swipe up or down sets the level), the pill opens the speed menu.
-    let muteButton = CompactButton(symbol: "speaker.wave.3.fill", size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: "Mute")
+    let muteButton = CompactButton(symbol: "speaker.wave.3.fill", size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: "")
     /// Beside the speaker when the video has captions: a click turns them on or off (C over the player), a right-click picks the language.
-    let captionsButton = CompactButton(symbol: "captions.bubble", size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: "Turn captions on")
+    let captionsButton = CompactButton(symbol: "captions.bubble", size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: "")
     let speedButton = CompactPillButton(title: "1×", height: MiniPictureMetrics.cornerDisc, padding: Space.s8, font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-                                         fill: .black.withAlphaComponent(0.55), pressedFill: .black.withAlphaComponent(0.7), label: "Playback speed")
+                                         fill: .black.withAlphaComponent(0.55), pressedFill: .black.withAlphaComponent(0.7), label: "")
     /// What went wrong, with the way out, and what just happened (a sponsor skipped, a resume), with Undo: as on the stage.
     private let failureView = CompactFailureView()
     private let notices = CompactNoticeStack()
@@ -114,16 +108,12 @@ final class CompactChromeView: NSView {
     var shown: Bool { bar.shown }
     /// The line is there to press: up, and not gone with the transport for a failure.
     var scrubs: Bool { bar.shown && !track.isHidden }
-    /// VoiceOver's ±10 on the line. The Floating Player's moves along the timeline from the clock's position.
-    var voiceOverStep: ((Double) -> Void)?
 
     /// `clock`: the host's (the Floating Player's, which it feeds through `clockTicked`); nil for one of the chrome's own.
     init(model: PlayerModel, clock: PlaybackClock? = nil, style: CompactChromeStyle = .floating) {
         self.model = model; self.style = style
         self.clock = clock ?? PlaybackClock(model: model)
         scrubSession = ScrubSession(model: model)
-        closeButton = CompactButton(symbol: "xmark", size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: style.close.label)
-        returnButton = CompactButton(symbol: MiniPictureMetrics.returnSymbol, size: MiniPictureMetrics.cornerDisc, glyph: 11, weight: .medium, label: style.returning.label)
         rest = style.restState ? CompactRestView() : nil
         hairline = style.restLine ? HairlineView() : nil
         super.init(frame: NSRect(x: 0, y: 0, width: 480, height: 270))
@@ -156,11 +146,7 @@ final class CompactChromeView: NSView {
         addSubview(bar)
         bar.addSubview(track)
         track.clock = self.clock
-        track.step = { [weak self] direction in
-            guard let self else { return }
-            if let step = self.voiceOverStep { step(direction); return }
-            self.model.seekOnTimeline(min(self.clock.duration, max(0, self.clock.position + direction * 10)))
-        }
+        track.skip = { [weak self] seconds in self?.model.skip(by: seconds); self?.clock.refresh() }
         titleLabel.font = .systemFont(ofSize: 12, weight: .semibold)
         titleLabel.textColor = .white
         titleLabel.lineBreakMode = .byTruncatingTail
@@ -173,7 +159,6 @@ final class CompactChromeView: NSView {
         if style.showsSoundRow { for button in [captionsButton, muteButton, speedButton] { bar.addSubview(button) } }
         bar.addSubview(preview)   // over the buttons: it's only there while the pointer is on the line
         preview.resized = { [weak self] in self?.refreshPreview() }
-        setHelpTags(tagsShown)
         closeButton.action = { [weak self] in self?.host?.close() }
         returnButton.action = { [weak self] in self?.host?.returnToPlayer() }
         backButton.action = { [weak self] in self?.press(\.back) }
@@ -293,21 +278,22 @@ final class CompactChromeView: NSView {
             if button === playButton { button.setPlaySymbol(spec.symbol) } else { button.symbol = spec.symbol }
             button.busy = spec.busy
             button.enabled = spec.enabled
-            button.setAccessibilityLabel(spec.label)   // what pressing it does, as the window's own buttons say
-            if tagsShown { button.toolTip = spec.help }
+            say(spec.words, on: button)
         }
+        say(controls.closing, on: closeButton); say(controls.returning, on: returnButton)
         if style.showsSoundRow {
-            let mute = controls.mute, captions = controls.captions, speed = controls.speed.value ?? ""
+            let mute = controls.mute, captions = controls.captions, speed = controls.speed, rate = speed.value ?? ""
             muteButton.symbol = mute.symbol
-            muteButton.setAccessibilityLabel(mute.label)
+            say(mute.words, on: muteButton)
             let hasCaptions = !hidesTransport && captions != nil
             if captionsButton.isHidden == hasCaptions { captionsButton.isHidden = !hasCaptions; needsLayout = true }
             if let captions {
                 captionsButton.symbol = captions.symbol
-                captionsButton.setAccessibilityLabel(captions.label)
+                say(captions.words, on: captionsButton)
             }
-            if speedButton.title != speed { speedButton.title = speed; needsLayout = true }
-            speedButton.setAccessibilityValue(speed)
+            if speedButton.title != rate { speedButton.title = rate; needsLayout = true }
+            say(speed.words, on: speedButton)
+            speedButton.setAccessibilityValue(rate)
         }
         track.isHidden = hidesTransport
         if style.showsStatus {
@@ -321,9 +307,24 @@ final class CompactChromeView: NSView {
             rest.show(state: state, disc: controls.playPause(in: state), title: model.title, listening: model.audioOnlyInstalled)
             updateRest(animated: false)
         }
-        if tagsShown { toolTip = failure.map { FailureMessage.summary($0) } ?? model.title }
+        tag(track, "Click or drag to seek")
+        // Too small for much of the title, and with no room to say what went wrong.
+        if style.standalone { tag(self, failure.map { FailureMessage.summary($0) } ?? model.title) }
         // Its clock ticks only while the window can be seen.
         if style.standalone, clockVisible != model.playerWindowVisible { clockVisible = model.playerWindowVisible; clock.setVisible(clockVisible) }
+    }
+
+    /// What pressing it does, for VoiceOver and as a tooltip, as the window's own buttons say it.
+    private func say(_ words: (label: String, help: String), on control: CompactControl) {
+        control.setAccessibilityLabel(words.label)
+        tag(control, words.help)
+    }
+
+    /// Tooltips only while it can be seen: AppKit's tooltip rects ignore a hidden layer and `hitTest`, so a hidden mini's
+    /// would pop up over whatever the window shows there.
+    private func tag(_ view: NSView, _ help: String?) {
+        let help = style.standalone && !onScreen ? nil : help
+        if view.toolTip != help { view.toolTip = help }
     }
 
     /// After 450 ms, as on the stage: an ordinary start or seek is over by then.
@@ -398,7 +399,7 @@ final class CompactChromeView: NSView {
     }
 
     private func refreshTrack() {
-        track.configure(chapters: model.chapters, sponsors: model.sponsorSpans, highlight: model.communityMarks.highlight, loop: model.loop, duration: clock.duration,
+        track.configure(chapters: model.chapters, sponsors: model.sponsorSpans, highlight: model.communityMarks.highlight, loop: model.loopOnTimeline, duration: clock.duration,
                         hoverFraction: hoverFraction, overrideFraction: scrubFraction)
         layoutTrack()
         refreshPreview()
@@ -496,22 +497,10 @@ final class CompactChromeView: NSView {
     private var clockVisible = false
     private var restPlaying = true
     private var pointerInside = false
-    private var assistive = false
-    private var assistiveObservations: [NSKeyValueObservation] = []
+    private(set) var assistive: AssistiveTech?
     private var leaving: DispatchWorkItem?
     private enum Press { case scrub, picture }
     private var pressing: Press?
-
-    /// Tooltips only while it can be seen: AppKit's tooltip rects ignore a hidden layer and `hitTest`, so a hidden mini's
-    /// would pop up over whatever the window shows there.
-    private var tagsShown: Bool { style.helpTags && (!style.standalone || onScreen) }
-    private func setHelpTags(_ on: Bool) {
-        guard style.helpTags else { return }
-        closeButton.toolTip = on ? style.close.help : nil
-        returnButton.toolTip = on ? style.returning.help : nil
-        track.toolTip = on ? "Click or drag to seek" : nil
-        if !on { for button in [backButton, playButton, forwardButton] { button.toolTip = nil }; toolTip = nil }
-    }
 
     /// A press on the picture or the line counts on the first click, as the discs' do, when the window isn't key.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -520,7 +509,6 @@ final class CompactChromeView: NSView {
         guard style.standalone, on != onScreen else { return }
         onScreen = on
         showing &+= 1
-        setHelpTags(on)
         if on {
             // A turn later: showing it is part of a Back, whose first frame shouldn't pay for the chrome catching up.
             // The layer stays hidden until then, so the last showing's state (another video, perhaps) never flashes.
@@ -532,16 +520,17 @@ final class CompactChromeView: NSView {
                 CATransaction.begin(); CATransaction.setDisableActions(true)
                 self.layer?.isHidden = false
                 CATransaction.commit()
-                self.watchAssistiveTech()
+                self.assistive = AssistiveTech { [weak self] in self?.settle() }
+                self.settle()
                 self.updateTrackingAreas()
             }
         } else {
             CATransaction.begin(); CATransaction.setDisableActions(true)
             layer?.isHidden = true
             CATransaction.commit()
+            for view in [closeButton, returnButton, backButton, playButton, forwardButton, track, self] { tag(view, nil) }
             leaving?.cancel(); leaving = nil
-            pointerInside = false; pressing = nil; assistive = false
-            assistiveObservations = []
+            pointerInside = false; pressing = nil; assistive = nil
             setHovered(false)
             clock.stop(); clockVisible = false
             updateTrackingAreas()
@@ -556,31 +545,17 @@ final class CompactChromeView: NSView {
         }
     }
 
-    private func watchAssistiveTech() {
-        guard style.staysUpForAssistiveTech else { return }
-        assistiveObservations = [
-            NSWorkspace.shared.observe(\.isVoiceOverEnabled) { [weak self] _, _ in Task { @MainActor [weak self] in self?.assistiveTechChanged() } },
-            NSWorkspace.shared.observe(\.isSwitchControlEnabled) { [weak self] _, _ in Task { @MainActor [weak self] in self?.assistiveTechChanged() } },
-        ]
-        assistiveTechChanged()
-    }
-
-    private func assistiveTechChanged() {
-        guard onScreen else { return }
-        assistive = NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled
-        settle()
-    }
-
-    /// Up while the pointer is here (and for `leaveDelay` after it goes), a drag is under way, or assistive tech needs it.
+    /// Something keeps it up: the pointer here, a drag along the line, or assistive tech.
+    private var wanted: Bool { pointerInside || pressing == .scrub || assistive?.on == true }
+    /// Up while it's wanted, and for `leaveDelay` after.
     private func settle() {
-        let up = pointerInside || pressing == .scrub || assistive
-        if up { leaving?.cancel(); leaving = nil; setHovered(true); return }
+        if wanted { leaving?.cancel(); leaving = nil; setHovered(true); return }
         guard bar.shown, leaving == nil else { return }
         guard style.leaveDelay > 0 else { setHovered(false); return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.leaving = nil
-            if !self.pointerInside && self.pressing != .scrub && !self.assistive { self.setHovered(false) }
+            if !self.wanted { self.setHovered(false) }
         }
         leaving = work
         DispatchQueue.main.asyncAfter(deadline: .now() + style.leaveDelay, execute: work)

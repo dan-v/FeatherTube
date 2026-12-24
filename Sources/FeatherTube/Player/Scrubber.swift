@@ -21,6 +21,7 @@ struct Scrubber: View {
     var loopActions: LoopActions? = nil
     let onScrub: (Double?) -> Void
     let onCommit: (Double) -> Void
+    let onSkip: (Double) -> Void
     /// A two-finger swipe over the picture: the track lights up and the preview follows its target, as under the pointer.
     var gesture: PlayerModel.GestureScrub? = nil
     @State private var hoverX: CGFloat?
@@ -48,10 +49,7 @@ struct Scrubber: View {
                 TrackLayer(clock: clock, chapters: chapters, sponsors: sponsors, highlight: highlight, loop: loop,
                            hoverFraction: hoverX.map { min(1, max(0, $0 / width)) },
                            overrideFraction: enabled ? override.map { CGFloat(min(1, max(0, $0 / duration))) } : nil,
-                           step: { direction in
-                               guard enabled else { return }
-                               onCommit(min(duration, max(0, clock.position + direction * 10)))
-                           })
+                           skip: { if enabled { onSkip($0) } })
                     // A transform, so the track thickens without redrawing its segments' paths.
                     .scaleEffect(y: interactive ? 1.5 : 1)
                     .animation(Motion.fast, value: interactive)
@@ -185,11 +183,8 @@ struct StoryboardFrame: View {
             else { Color.black.opacity(0.35) }
         }
         .task(id: tile.sheet) {
-            if let image = await loadArtwork(tile.sheet, pixels: 1280), !Task.isCancelled { sheet = (tile.sheet, image) }
-            guard let index = board.sheets.firstIndex(where: { $0.url == tile.sheet }) else { return }
-            for neighbour in [index + 1, index - 1] where board.sheets.indices.contains(neighbour) {
-                _ = await loadArtwork(board.sheets[neighbour].url, pixels: 1280)
-            }
+            if let image = await board.load(tile.sheet), !Task.isCancelled { sheet = (tile.sheet, image) }
+            await board.loadNeighbours(of: tile.sheet)
         }
     }
 
