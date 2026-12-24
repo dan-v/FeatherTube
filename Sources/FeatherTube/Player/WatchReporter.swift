@@ -38,6 +38,8 @@ final class WatchReporter {
     private let now: @MainActor () -> Date
     private var watch: Watch?
     private var lastSend: Task<Void, Never>?
+    /// Reports handed over and not done with yet: quitting gives them a moment.
+    private(set) var unsent = 0
 
     init(tracking: @escaping @MainActor (String) async -> WatchTracking? = { await YouTubeAccount.watchTracking(videoID: $0) },
          send: @escaping @MainActor (URL) async -> Void = { await YouTubeAccount.sendWatchPing($0) },
@@ -92,7 +94,9 @@ final class WatchReporter {
         let previous = lastSend, lookup = current.lookup, id = current.videoID, cpn = current.cpn, expected = current.session
         let moment = WatchReport.Moment(length: current.duration, elapsed: now().timeIntervalSince(current.began), leaving: leaving)
         // In order, one at a time, and each checks again: the setting or the account can change while they wait.
+        unsent += 1
         lastSend = Task { [weak self] in
+            defer { self?.unsent -= 1 }
             await previous?.value
             guard let self, self.allowed(expected) else { return }
             // Paused on YouTube: the account asked for nothing to be added, so nothing is said. Unknown goes ahead; YouTube

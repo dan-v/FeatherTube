@@ -4,28 +4,86 @@ import TubeCore
 @testable import TestSupport
 @testable import FeatherTube
 
-/// Quitting, the Mac going to sleep, and Next: what the whole app does about each.
+/// Quitting, the Mac going to sleep, and Next: what the whole app does about each, with YouTube's answers given here.
 @MainActor @Suite struct QuittingTests {
     let video = FeedVideo.sample(1, duration: 60), next = FeedVideo.sample(2, duration: 60)
 
+    /// The app, and an account that answers when the test says so.
     @MainActor final class Setup {
-        let app = AppModel.quiet(playback: .quiet { _ in .minute() })
+        let pings = Answer<Void>(), account = FakeAccount(), reporter: WatchReporter, app: AppModel
+        /// How often the app was told to go.
+        private(set) var went = 0
+
+        init(limit: Duration = .seconds(30)) {
+            let session = UUID()
+            reporter = WatchReporter(tracking: { _ in WatchReporterTests.addresses }, send: { [pings] _ in try? await pings() }, enabled: { true },
+                                     signedIn: { true }, historyPaused: { false }, developmentSession: { false }, session: { session })
+            app = .quiet(account: account, playback: .quiet(reports: reporter) { _ in .minute() })
+            app.quitWait = QuitWait(limit: limit)
+        }
+        func quit() -> Bool { app.quit { self.went += 1 } }
+        /// Forty seconds of a video and a pause, which YouTube is told of.
+        func watchSome() {
+            reporter.itemChanging(to: FeedVideo.sample(1).id, duration: 60, continuing: false, position: 0)
+            reporter.sync(playing: true, wanted: true, position: 0)
+            reporter.sync(playing: false, wanted: false, position: 40)
+        }
         /// What the next launch finds.
         var saved: PlaybackLibrary { PlaybackLibrary(store: HistoryStore(only: app.playbackLibrary.store.url)) }
     }
+    func pause() async { try? await Task.sleep(for: .milliseconds(200)) }
     func playing(_ video: FeedVideo, in model: PlayerModel) async {
         await until({ model.currentVideo?.id == video.id && model.player.currentItem?.status == .readyToPlay && model.player.rate > 0 && model.seekTarget == nil }, "it plays")
     }
 
     // MARK: Quitting
 
-    @Test func quittingStopsAndSavesThePlace() async {
+    @Test func whatPlaysAsYouQuitIsReportedFirst() async {
         let setup = Setup(), model = setup.app.playback
+        model.playbackRate = 2
+        model.openVideo(video)
+        await until({ model.seconds > 5.5 }, "long enough to be a watch")
+        #expect(setup.quit() && !model.hasSelection, "stopped at once, and waiting")
+        await until({ setup.pings.isWaiting })
+        #expect(setup.quit(), "⌘Q again: the same wait")
+        await pause()
+        #expect(setup.went == 0)
+        setup.pings.give(()); await until({ setup.pings.isWaiting }); setup.pings.give(())
+        await until({ setup.went > 0 })
+        await pause()
+        #expect(setup.went == 1 && setup.pings.asked == 2, "told to go once")
+    }
+
+    @Test func itGoesWithoutAnAnswerWhenTheTimeIsUp() async {
+        let setup = Setup(limit: .milliseconds(300)), start = ContinuousClock.now
+        setup.watchSome()
+        #expect(setup.quit())
+        await until({ setup.went == 1 })
+        #expect(ContinuousClock.now - start >= .milliseconds(300) && setup.reporter.unsent == 1)
+        #expect(!setup.quit(), "and doesn't wait again")
+        setup.pings.give(())
+    }
+
+    @Test func withNothingToTellItGoesAtOnceWithThePlaceSaved() async {
+        let setup = Setup(), model = setup.app.playback
+        #expect(!setup.quit())
         model.openVideo(video, startAt: 30)
         await playing(video, in: model)
-        setup.app.stop()
-        #expect(!model.hasSelection && model.player.rate == 0)
+        #expect(!setup.quit() && !model.hasSelection && setup.went == 0, "a second or two isn't a watch")
         #expect(setup.saved.resumePosition(for: video.id).map { $0 >= 30 } == true)
+    }
+
+    @Test func aChangeToAListGetsThereToo() async {
+        let setup = Setup()
+        setup.app.library.setWatchLater(video: video, saved: true)
+        setup.app.library.changeSubscription(.sample(1), subscribed: true)
+        #expect(setup.quit())
+        await until({ setup.account.watchLaterWrites.isWaiting && setup.account.subscriptionWrites.isWaiting })
+        setup.account.watchLaterWrites.give(())
+        await pause()
+        #expect(setup.went == 0)
+        setup.account.subscriptionWrites.give(())
+        await until({ setup.went == 1 })
     }
 
     @Test func closingTheWindowQuitsUnlessSomethingPlaysWithoutIt() async {

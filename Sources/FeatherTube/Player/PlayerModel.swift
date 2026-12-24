@@ -21,6 +21,8 @@ final class PlayerModel {
     func retryRelated() { details.retryRelated() }
     @ObservationIgnored private(set) lazy var captions = CaptionPlayback(player: player, defaults: preferences)
     @ObservationIgnored private let watchReports: WatchReporter
+    /// YouTube is still being told of something that was watched.
+    var reportsWatch: Bool { watchReports.unsent > 0 }
     /// A watch finished by the app's rule: the end, or left in the outro. The position is where it stopped.
     @ObservationIgnored var onWatchFinished: ((_ video: FeedVideo, _ reachedEnd: Bool, _ position: Double) -> Void)?
     @ObservationIgnored private var sessionChanging = false

@@ -387,6 +387,16 @@ final class AppModel {
         flush()
     }
 
+    /// Everything stops. True when YouTube still has to be told of a watch or of a change to one of the account's lists, which is worth a
+    /// moment (`QuitWait`): `done` then says when to go.
+    func quit(done: @escaping @MainActor () -> Void) -> Bool {
+        stop()
+        return quitWait.begin(while: { [self] in
+            playback.reportsWatch || !library.changingWatchLater.isEmpty || !library.changingChannels.isEmpty
+        }, done: done)
+    }
+    @ObservationIgnored var quitWait = QuitWait()
+
     /// The last position is written as playback stops, and must be on disk before the app exits.
     func stop() {
         library.cancelRefresh()

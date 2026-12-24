@@ -39,6 +39,11 @@ final class ApplicationLifecycle: NSObject, NSApplicationDelegate {
     /// The Dock icon's menu: what's playing, and the queue.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { app.map { MenuEntries.menu(DockMenu.entries($0)) } }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { app?.playback.continuesWithoutWindow != true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard app?.quit(done: { sender.reply(toApplicationShouldTerminate: true) }) == true else { return .terminateNow }
+        sender.hide(nil)   // gone at once, as far as anyone can see
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) { Resolver.quit(); app?.stop() }
     /// Coming back to the app is the moment a click is likely: have the helper warm before it arrives.
     func applicationDidBecomeActive(_ notification: Notification) { WarmResolver.shared.warm(); AutomaticBackup.runSoon() }
