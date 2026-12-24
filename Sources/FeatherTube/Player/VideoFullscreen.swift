@@ -406,7 +406,7 @@ private struct FullscreenPlayerView: View {
                 if state.presented {
                     // The transport goes while failed, as on the stage; the way out is here instead (Esc and F still work).
                     // The end screen as on the stage, with room for its suggestions on any screen.
-                    VideoOverlays(model: model, back: ("Exit Full Screen", { model.toggleFullScreen() }), titleSpinner: true,
+                    VideoOverlays(model: model, back: { ("Exit Full Screen", { model.toggleFullScreen() }) }, titleSpinner: true,
                                   corners: EdgeInsets(top: 40, leading: 24, bottom: 0, trailing: 24),
                                   // At the top of the picture, not in a letterbox bar, and clear of the camera.
                                   hudTop: max(bar, stage.housing) + 24) {

@@ -8,11 +8,11 @@ import TubeCore
 /// controls' visibility, and says where the picture's corners and the way out of a failure are.
 struct VideoOverlays<Captions: View, Transport: View, Info: View>: View {
     let model: PlayerModel
-    /// The way out of a failure: back to where the video was opened from, or Exit Full Screen.
-    var back: (title: String, action: () -> Void)?
+    /// Asked by the failure's own view, as `spinnerInSight` is by the spinner's: both change with the page, and nothing else here does.
+    var back: (() -> WayOut)?
     /// Names what's opening under the spinner, where nothing else on screen does.
     var titleSpinner = false
-    var spinnerInSight = true
+    var spinnerInSight: () -> Bool
     /// Room for the end screen's suggestions; without it, Replay alone.
     var wideEndScreen = true
     /// From the picture's own top corners (`leading` for the opening pill, `trailing` for the notices), clear of bars beside it.
@@ -24,7 +24,7 @@ struct VideoOverlays<Captions: View, Transport: View, Info: View>: View {
     /// Development information, under the corners and the transport.
     let info: Info
 
-    init(model: PlayerModel, back: (title: String, action: () -> Void)? = nil, titleSpinner: Bool = false, spinnerInSight: Bool = true,
+    init(model: PlayerModel, back: (() -> WayOut)? = nil, titleSpinner: Bool = false, spinnerInSight: @escaping () -> Bool = { true },
          wideEndScreen: Bool = true, corners: EdgeInsets, hudTop: CGFloat,
          @ViewBuilder captions: () -> Captions, @ViewBuilder transport: () -> Transport, @ViewBuilder info: () -> Info) {
         self.model = model; self.back = back; self.titleSpinner = titleSpinner; self.spinnerInSight = spinnerInSight
@@ -55,7 +55,7 @@ struct VideoOverlays<Captions: View, Transport: View, Info: View>: View {
 }
 
 extension VideoOverlays where Info == EmptyView {
-    init(model: PlayerModel, back: (title: String, action: () -> Void)? = nil, titleSpinner: Bool = false, spinnerInSight: Bool = true,
+    init(model: PlayerModel, back: (() -> WayOut)? = nil, titleSpinner: Bool = false, spinnerInSight: @escaping () -> Bool = { true },
          wideEndScreen: Bool = true, corners: EdgeInsets, hudTop: CGFloat,
          @ViewBuilder captions: () -> Captions, @ViewBuilder transport: () -> Transport) {
         self.init(model: model, back: back, titleSpinner: titleSpinner, spinnerInSight: spinnerInSight, wideEndScreen: wideEndScreen,
@@ -149,11 +149,11 @@ struct BusySpinner: View {
     let playback: PlayerModel
     var title = false
     /// The watch page stays mounted, faded out, while you browse: a spinner there would turn unseen through a long stall.
-    var inSight = true
+    var inSight: () -> Bool = { true }
     @State private var due = false
     var body: some View {
         ZStack {
-            if due && inSight && playback.waitsForPicture {
+            if due && inSight() && playback.waitsForPicture {
                 VStack(spacing: Space.s12) {
                     ProgressView().controlSize(.regular).tint(.white)
                         .frame(width: 72, height: 72).background(Surface.overVideo, in: Circle())

@@ -26,7 +26,7 @@ private struct ClockFollowsVisibility: ViewModifier {
 /// back 10 · play · forward 10 in the centre at a size you can hit, and the few settings on the right.
 @MainActor
 struct TransportControls: View {
-    @Bindable var model: PlayerModel
+    let model: PlayerModel
     var fullscreen = false
     /// False while faded out: the clock rests.
     var visibility = TransportVisibility()
@@ -34,25 +34,10 @@ struct TransportControls: View {
     var body: some View {
         let controls = PlayerControls(model: model, surface: fullscreen ? .fullScreen : .stage)
         PlaybackProgress(model: model, fullscreen: fullscreen, visibility: visibility, center: { CenterTransport(model: model, fullscreen: fullscreen, visibility: visibility) }) {
-            let mute = controls.mute
-            Button(action: mute.perform) {
-                Image(systemName: mute.symbol).contentTransition(.symbolEffect(.replace))
-                    .frame(width: 20, alignment: .leading)   // the waves change width; the slider shouldn't move
-            }
-            .help(mute.help)
-            .accessibilityLabel(mute.label).accessibilityValue(mute.value ?? "")
+            MuteButton(controls: controls)
             VolumeSlider(model: model)
         } trailing: {
-            let speed = controls.speed
-            Menu {
-                MenuEntries(entries: speed.menu?() ?? [])
-            } label: {
-                Text(speed.value ?? "").font(TubeStyle.control)
-                    .padding(.horizontal, Space.s8).frame(height: 24)
-                    .background(model.playbackRate == 1 ? Fill.onVideoPill : Fill.onVideoPillOverridden, in: Capsule())
-            }
-            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
-            .help(speed.help).accessibilityLabel(speed.label).accessibilityValue(speed.value ?? "")
+            SpeedPill(controls: controls)
             QualityMenu(model: model)
             if model.audioChoices.count > 1 {
                 Menu {
@@ -81,6 +66,37 @@ struct TransportControls: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 20).padding(.bottom, Space.s12)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+// Views of their own, so that a step of the volume or the speed doesn't have the whole transport built again.
+
+private struct MuteButton: View {
+    let controls: PlayerControls
+    var body: some View {
+        let mute = controls.mute
+        Button(action: mute.perform) {
+            Image(systemName: mute.symbol).contentTransition(.symbolEffect(.replace))
+                .frame(width: 20, alignment: .leading)   // the waves change width; the slider shouldn't move
+        }
+        .help(mute.help)
+        .accessibilityLabel(mute.label).accessibilityValue(mute.value ?? "")
+    }
+}
+
+private struct SpeedPill: View {
+    let controls: PlayerControls
+    var body: some View {
+        let speed = controls.speed
+        Menu {
+            MenuEntries(entries: speed.menu?() ?? [])
+        } label: {
+            Text(speed.value ?? "").font(TubeStyle.control)
+                .padding(.horizontal, Space.s8).frame(height: 24)
+                .background(controls.model.playbackRate == 1 ? Fill.onVideoPill : Fill.onVideoPillOverridden, in: Capsule())
+        }
+        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
+        .help(speed.help).accessibilityLabel(speed.label).accessibilityValue(speed.value ?? "")
     }
 }
 
