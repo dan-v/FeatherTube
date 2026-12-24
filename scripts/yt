@@ -239,10 +239,14 @@ install_app() {
   # Rebuilding in place leaves the Dock and Finder showing a cached (often blank) icon; registering it again doesn't.
   touch "$bundle"
   $lsregister -f "$bundle"
-  # Once it's installed, keep that copy current and the only one links can open.
+  # Once it's installed, keep that copy current and the only one links can open. The new one is copied in full beside it, and then they
+  # trade places: whatever fails or is stopped, there's an app in /Applications.
   [[ -d $installed ]] || return 0
-  rm -rf "$installed"
-  ditto "$bundle" "$installed"
+  local next="$installed:h/.FeatherTube.next"
+  rm -rf "$next"
+  ditto "$bundle" "$next"
+  python3 -I scripts/tools.py swap "$next" "$installed"
+  rm -rf "$next"
   $lsregister -f "$installed"
   $lsregister -u "$bundle" || true
   print "Updated $installed"

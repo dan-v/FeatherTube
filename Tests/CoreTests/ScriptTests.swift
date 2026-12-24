@@ -9,8 +9,9 @@ private final class Checkout {
 
     /// PROGRAMS are shell scripts by name; any other the script asks for is this Mac's own.
     init(programs: [String: String], files: [String: String] = [:]) throws {
-        let scripts = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../scripts").standardized
-        let yt = try String(contentsOf: scripts.appending(path: "yt"), encoding: .utf8)
+        try FileManager.default.copyItem(at: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../scripts").standardized,
+                                         to: folder.file("scripts"))
+        let yt = try #require(read("scripts/yt"))
             .replacing("/Applications/", with: folder.file("Applications").path + "/")
             .replacing(/lsregister=\S+/, with: "lsregister=/usr/bin/true")
         try write(yt, to: "scripts/yt", runs: true)
@@ -25,8 +26,9 @@ private final class Checkout {
         if runs { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path) }
     }
     func read(_ name: String) -> String? { try? String(contentsOf: folder.file(name), encoding: .utf8) }
+    func names(in name: String) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.file(name).path) }
 
-    /// Its exit status. WHILE it runs, what it has printed so far.
+    /// Its exit status. WHILE it runs, what it has printed so far. One that hangs is stopped, with all it started.
     func yt(_ arguments: String..., while running: (String) throws -> Void = { _ in }) throws -> Int32 {
         let process = Process(), output = Pipe()
         process.executableURL = folder.file("scripts/yt")
@@ -34,6 +36,9 @@ private final class Checkout {
         process.environment = ["PATH": folder.file("bin").path + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": folder.url.path, "FEATHERTUBE_TOOLCHAIN": "1"]
         process.standardOutput = output; process.standardError = output
         try process.run()
+        let group = process.processIdentifier, limit = DispatchWorkItem { kill(-group, SIGKILL) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: limit)
+        defer { limit.cancel() }
         var data = Data()
         while case let more = output.fileHandleForReading.availableData, !more.isEmpty {
             data += more
@@ -50,10 +55,11 @@ private final class Checkout {
     // MARK: app
 
     /// Builds an app without a compiler. PYTHON is what tools.py's two checks do.
-    private func appBuilder(python: String = "", ditto: String? = nil) throws -> Checkout {
-        var programs = ["swift": "mkdir -p .build/release; print new >.build/release/FeatherTube", "python3": python, "xcrun": "", "codesign": "", "security": ""]
-        programs["ditto"] = ditto
-        return try Checkout(programs: programs, files: [
+    private func appBuilder(python: String = "", others: [String: String] = [:]) throws -> Checkout {
+        try Checkout(programs: [
+            "swift": "mkdir -p .build/release; print new >.build/release/FeatherTube", "xcrun": "", "codesign": "", "security": "",
+            "python3": "[[ $3 != swap ]] || exec /usr/bin/python3 \"$@\"\n" + python,
+        ].merging(others) { $1 }, files: [
             "Resources/Info.plist": "", "Resources/HelperPlugins/plugin.py": "", ".tools/resolver/yt-dlp_macos": "", ".tools/deno": "deno", ".tools/versions.json": "{}",
             installed: "old",
         ])
@@ -70,6 +76,17 @@ private final class Checkout {
         let checkout = try appBuilder()
         #expect(try checkout.yt("app") == 0, "\(checkout.said)")
         #expect(checkout.read(installed) == "new\n" && checkout.read("Applications/FeatherTube.app/Contents/Resources/deno") == "deno")
+        #expect(try checkout.names(in: "Applications") == ["FeatherTube.app"])
+    }
+
+    /// A full disk, or somebody who shuts the window: the app that was there still is.
+    @Test func anInstallThatDoesntFinishLeavesTheInstalledApp() throws {
+        for (program, end) in [("ditto", "mkdir -p $2/Contents; print 'No space left on device'; exit 1"), ("ditto", "mkdir -p $2/Contents; kill -9 $PPID"),
+                               ("python3", "[[ $3 != swap ]] || kill -9 $PPID")] {
+            let checkout = try appBuilder(others: [program: end])
+            #expect(try checkout.yt("app") != 0)
+            #expect(checkout.read(installed) == "old", "\(program): \(checkout.said)")
+        }
     }
 
     // MARK: test

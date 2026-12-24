@@ -5,15 +5,16 @@
   tools.py verify    refuses tools that changed since: whatever ends up in .tools/ between setup and a build mustn't ship with
                      the session's cookies
   tools.py try APP   refuses an app whose helper, plugins, Deno and solver don't start and work together
+  tools.py swap A B  puts A where B is, and B where A was, in one step
 """
 import contextlib
+import ctypes
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import signal
 import subprocess
 import sys
@@ -83,6 +84,12 @@ def unpack(archive, directory):
             if mode: target.chmod(mode)
 
 
+def swap(new, old):
+    """In one step: whenever this is stopped, there's something whole in both places."""
+    if ctypes.CDLL(None, use_errno=True).renamex_np(os.fsencode(new), os.fsencode(old), 2):   # RENAME_SWAP in sys/stdio.h
+        sys.exit(f"error: {old} can't be replaced: {os.strerror(ctypes.get_errno())}.")
+
+
 def install():
     """The tools that are there stay until the new ones have worked."""
     ROOT.mkdir(exist_ok=True)
@@ -104,8 +111,8 @@ def install():
             new["deno"].chmod(0o755)
         try_out(plugins=PLUGINS, **{**TOOLS, **new})
         for name, path in new.items():
-            if TOOLS[name].is_dir(): shutil.rmtree(TOOLS[name])
-            path.replace(TOOLS[name])
+            if TOOLS[name].exists(): swap(path, TOOLS[name])
+            else: path.replace(TOOLS[name])
     # The solver's scripts are also run by the app itself (NativePremium): their checksums as unpacked from the verified release, so
     # it runs exactly these.
     ejs = {file.name: hashlib.sha256((TOOLS["resolver"] / file).read_bytes()).hexdigest() for file in SOLVER}
@@ -182,4 +189,4 @@ def verify():
 
 
 if __name__ == "__main__":
-    {"install": install, "verify": verify, "try": try_app}[sys.argv[1]](*sys.argv[2:])
+    {"install": install, "verify": verify, "try": try_app, "swap": swap}[sys.argv[1]](*sys.argv[2:])
