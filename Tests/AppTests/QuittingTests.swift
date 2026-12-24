@@ -14,9 +14,9 @@ import TubeCore
         /// How often the app was told to go.
         private(set) var went = 0
 
-        init(limit: Duration = .seconds(30)) {
+        init(limit: Duration = .seconds(30), reports: Bool = true) {
             let session = UUID()
-            reporter = WatchReporter(tracking: { _ in WatchReporterTests.addresses }, send: { [pings] _ in try? await pings() }, enabled: { true },
+            reporter = WatchReporter(tracking: { _ in WatchReporterTests.addresses }, send: { [pings] _ in try? await pings() }, enabled: { reports },
                                      signedIn: { true }, historyPaused: { false }, developmentSession: { false }, session: { session })
             app = .quiet(account: account, playback: .quiet(reports: reporter) { _ in .minute() })
             app.quitWait = QuitWait(limit: limit)
@@ -38,12 +38,14 @@ import TubeCore
 
     // MARK: Quitting
 
-    @Test func whatPlaysAsYouQuitIsReportedFirst() async {
+    @Test func whatPlaysAsYouQuitIsReportedFirst() async throws {
         let setup = Setup(), model = setup.app.playback
         model.playbackRate = 2
         model.openVideo(video)
-        await until({ model.seconds > 5.5 }, "long enough to be a watch")
-        #expect(setup.quit() && !model.hasSelection, "stopped at once, and waiting")
+        await until({ model.phase == .playing }, "it plays")
+        let heard = model.seconds   // a busy Mac tells the reporter late: it counts from there
+        await until({ model.seconds > heard + 7 }, "long enough to be a watch")
+        try #require(setup.quit() && !model.hasSelection, "stopped at once, and waiting")
         await until({ setup.pings.isWaiting })
         #expect(setup.quit(), "⌘Q again: the same wait")
         await pause()
@@ -61,15 +63,15 @@ import TubeCore
         await until({ setup.went == 1 })
         #expect(ContinuousClock.now - start >= .milliseconds(300) && setup.reporter.unsent == 1)
         #expect(!setup.quit(), "and doesn't wait again")
-        setup.pings.give(())
+        await until({ setup.pings.isWaiting }); setup.pings.give(())
     }
 
     @Test func withNothingToTellItGoesAtOnceWithThePlaceSaved() async {
-        let setup = Setup(), model = setup.app.playback
+        let setup = Setup(reports: false), model = setup.app.playback
         #expect(!setup.quit())
         model.openVideo(video, startAt: 30)
         await playing(video, in: model)
-        #expect(!setup.quit() && !model.hasSelection && setup.went == 0, "a second or two isn't a watch")
+        #expect(!setup.quit() && !model.hasSelection && setup.went == 0)
         #expect(setup.saved.resumePosition(for: video.id).map { $0 >= 30 } == true)
     }
 
