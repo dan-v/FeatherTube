@@ -7,7 +7,7 @@ How to build the app, how it works inside, what it stores and where it falls sho
 You need macOS 27, Xcode 27 in `/Applications` (the Command Line Tools alone can't compile it) and Python 3 for the scripts. The scripts find Xcode by themselves.
 
 ```sh
-scripts/yt setup      # downloads yt-dlp and Deno into .tools and checks them; run it again to update them
+scripts/yt setup      # downloads yt-dlp and Deno into .tools and tries them; run it again to update them
 scripts/yt app        # builds dist/FeatherTube.app, and replaces the copy in /Applications if there is one
 scripts/yt app back   # the build before that one again; the last three are kept
 scripts/yt test       # unit tests: seconds, no window, no network, no account

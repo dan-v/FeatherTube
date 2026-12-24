@@ -1,26 +1,47 @@
 import Foundation
 import Testing
 
-/// `scripts/tools.py`, which fetches the programs the app hands its session to. No network: its downloads are stood in for.
+/// `scripts/tools.py`, which fetches the programs the app hands its session to. No network: GitHub is stood in for, and what it publishes
+/// are scripts that answer as yt-dlp and Deno do.
 @Suite struct ToolsTests {
     /// Runs Python with tools.py loaded as `t`, its folder a scratch one holding what a finished setup left.
-    private func python(_ body: String) throws -> String {
+    private func python(_ body: String) throws {
         let folder = ScratchFolder(), script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../scripts/tools.py").standardized
-        let setup = """
-        import hashlib, importlib.util, io, json, pathlib, sys, zipfile
+        let setup = #"""
+        import hashlib, importlib.util, io, json, os, pathlib, shutil, sys, time, zipfile
         sys.dont_write_bytecode = True
         spec = importlib.util.spec_from_file_location("t", sys.argv[1]); t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
         t.ROOT = pathlib.Path(sys.argv[2]); t.VERSIONS = t.ROOT / "versions.json"
         t.TOOLS = {"resolver": t.ROOT / "resolver", "deno": t.ROOT / "deno"}
-        helper, deno, asked = t.ROOT / "resolver/yt-dlp_macos", t.ROOT / "deno", []
-        def download(repo, tag, name, checksums):
-            asked.append(repo); data = io.BytesIO()
-            with zipfile.ZipFile(data, "w") as package: package.writestr("deno" if "deno" in repo else "yt-dlp_macos", "published")
-            return data.getvalue()
-        t.release = lambda repo: "1"; t.verified_download = download
-        t.install(); t.verify(); assert len(asked) == 2; asked.clear()
+        helper, deno, github, asked = t.ROOT / "resolver/yt-dlp_macos", t.ROOT / "deno", {}, []
 
-        """
+        def fetch(url):
+            asked.append(url); return github[url]
+        t.fetch = fetch
+
+        def publish(repo, tag, name, sums, files):
+            data, base = io.BytesIO(), f"https://github.com/{repo}/releases/download/{tag}/"
+            with zipfile.ZipFile(data, "w") as package:
+                for path, text in files.items():
+                    item = zipfile.ZipInfo(path); item.external_attr = 0o755 << 16; package.writestr(item, text)
+            github[f"https://api.github.com/repos/{repo}/releases/latest"] = json.dumps({"tag_name": tag}).encode()
+            github[base + name], github[base + sums] = data.getvalue(), f"{hashlib.sha256(data.getvalue()).hexdigest()}  {name}\n".encode()
+
+        starts = '#!/bin/sh\n[ "$FEATHERTUBE_SERVE" = 1 ] && [ -d "$4/plugins/yt_dlp_plugins" ] && echo \'{"id": null, "ready": true}\'\n'
+        solves = '#!/bin/sh\ncase $(cat) in *"a library"*"a solver"*) echo \'{"ok":true}\';; *) echo \'{"ok":false}\';; esac\n'
+        solver = {"_internal/yt_dlp_ejs/yt/solver/lib.min.js": "a library", "_internal/yt_dlp_ejs/yt/solver/core.min.js": "a solver"}
+        def publish_helper(tag, files): publish("yt-dlp/yt-dlp", tag, "yt-dlp_macos.zip", "SHA2-256SUMS", files)
+        def publish_deno(tag, text): publish("denoland/deno", tag, "deno-aarch64-apple-darwin.zip", "deno-aarch64-apple-darwin.zip.sha256sum", {"deno": text})
+        def downloads(): return [url for url in asked if "/download/" in url]
+        def refused(what, action):
+            try: action()
+            except SystemExit as error: assert what in str(error), f"{what!r} isn't in {str(error)!r}"
+            else: raise AssertionError(f"not refused: {what}")
+
+        publish_helper("1", {"yt-dlp_macos": starts, **solver}); publish_deno("1", solves)
+        t.install(); t.verify(); assert len(downloads()) == 4; asked.clear()
+
+        """#
         let process = Process(), output = Pipe()
         process.executableURL = URL(filePath: "/usr/bin/python3")
         process.arguments = ["-I", "-c", setup + body, script.path, folder.url.path]
@@ -29,20 +50,69 @@ import Testing
         let said = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         #expect(process.terminationStatus == 0, Comment(rawValue: said))
-        return said
     }
 
     @Test func settingUpAgainReplacesAToolThatChanged() throws {
-        _ = try python("""
-        t.install(); assert asked == [], "nothing changed, nothing fetched"
-        for tool in (helper, deno):
+        try python("""
+        t.install(); assert downloads() == [], "nothing changed, nothing fetched"
+        for tool, published in ((helper, starts), (deno, solves)):
             tool.write_text("something else")
-            try: t.verify()
-            except SystemExit: pass
-            else: raise AssertionError("a changed tool passed")
+            refused("isn't what setup verified", t.verify)
             t.install(); t.verify()
-            assert tool.read_text() == "published"
-        assert len(asked) == 2, asked
+            assert tool.read_text() == published
+        assert len(downloads()) == 4, asked
+        """)
+    }
+
+    /// What a new release renamed, moved or broke is said, and the tools that work stay.
+    @Test func anUpdateThatDoesntWorkLeavesTheToolsThatDo() throws {
+        try python(#"""
+        before = t.installed()
+        for what, files in {
+            "looks for yt-dlp_macos": {"yt-dlp_macos_arm64": starts, **solver},
+            "looks for core.min.js": {"yt-dlp_macos": starts, "_internal/yt_dlp_ejs/yt/solver/lib.min.js": "a library"},
+            "No module named 'moved'": {"yt-dlp_macos": starts + "echo \"Traceback: No module named 'moved'\" >&2\n", **solver},
+            "status 3": {"yt-dlp_macos": starts + "exit 3\n", **solver},
+            "can't be run": {"yt-dlp_macos": "not a program", **solver},
+            "Deno doesn't run the solver": {"yt-dlp_macos": starts, **{file: "another way to say it" for file in solver}},
+        }.items():
+            publish_helper("2", files)
+            refused(what, t.install)
+            assert t.installed() == before; t.verify()
+        publish_helper("2", {"yt-dlp_macos": starts, **solver}); publish_deno("2", solves + "# newer\n")
+        t.install(); t.verify()
+        assert t.installed() != before and json.loads(t.VERSIONS.read_text())["deno"] == "2"
+        assert not list(t.ROOT.glob("tmp*")), "nothing is left of the ones that didn't work"
+        """#)
+    }
+
+    /// Stopped once its time is up, with whatever it started.
+    @Test func aHelperThatHangsIsStopped() throws {
+        try python(#"""
+        t.LIMIT, child = 2, t.ROOT / "child"
+        publish_helper("2", {"yt-dlp_macos": f"#!/bin/sh\nsleep 600 >/dev/null 2>&1 & echo $! >'{child}'\nwait\n", **solver})
+        refused("stopped after 2 seconds", t.install)
+        def runs():
+            try: os.kill(int(child.read_text()), 0)
+            except (FileNotFoundError, ProcessLookupError): return False
+            return True
+        deadline = time.monotonic() + 20
+        while runs() and time.monotonic() < deadline: time.sleep(0.01)
+        assert not runs(), "what it started goes with it"
+        """#)
+    }
+
+    /// The app that was built, with its own copies: they were put together and signed since setup tried them.
+    @Test func anAppWhosePartsDontWorkIsRefused() throws {
+        try python("""
+        app = t.ROOT / "An app.app"; parts = app / "Contents/Resources"
+        shutil.copytree(t.TOOLS["resolver"], parts / "Resolver"); shutil.copy(deno, parts / "deno"); shutil.copytree(t.PLUGINS, parts / "HelperPlugins")
+        shutil.rmtree(t.TOOLS["resolver"]); deno.unlink()
+        t.try_app(app)
+        (parts / "deno").write_text(solves.replace("true", "false"))
+        refused("Deno doesn't run the solver", lambda: t.try_app(app))
+        shutil.rmtree(parts / "HelperPlugins")
+        refused("looks for feathertube_jsc_worker.js", lambda: t.try_app(app))
         """)
     }
 }

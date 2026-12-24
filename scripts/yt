@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Everything this project does from a shell:
-#   scripts/yt setup                  yt-dlp and Deno into .tools, checked; run again to update them
+#   scripts/yt setup                  yt-dlp and Deno into .tools, tried; run again to update them
 #   scripts/yt build [ARGS]           swift build, with a toolchain that can (toolchain.sh)
 #   scripts/yt test [ARGS]            swift test: seconds, headless, no network or account
 #   scripts/yt test playback          the tests that play real video, over a connection they slow and cut: half a minute
@@ -231,6 +231,8 @@ app() {
   # The first Apple Development or Developer ID identity in the keychain, unless one is named.
   [[ -n $identity ]] || identity=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"(Apple Development|Developer ID Application): / {print $2; exit}')
   codesign --force --deep --sign "${identity:--}" "$bundle"
+  # As they'll run: in the app, signed. Before anything installs or publishes it, and before the check that this left it as it was.
+  python3 -I scripts/tools.py try "$bundle"
   codesign --verify --deep --strict "$bundle"
   print "Built $bundle"
   install_app
