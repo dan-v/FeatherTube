@@ -63,6 +63,8 @@ extension [YouTubeCookie] {
     /// What a request is signed with: without it none can speak for an account, and cookies aren't a session. When YouTube hasn't set its
     /// own, the copy for its players on other sites does as well.
     public var signingSecret: String? { self["SAPISID"] ?? self["__Secure-3PAPISID"] }
+    /// Those a browser sends to one of YouTube's hosts: www.youtube.com's own stay with it.
+    public func sent(to host: String?) -> [YouTubeCookie] { filter { host == "www.youtube.com" || $0.wholeSite } }
     /// As a request carries them.
     public var header: String { map { "\($0.name)=\($0.value)" }.joined(separator: "; ") }
 }

@@ -160,6 +160,6 @@ final class YouTubeClient {
     func report(_ url: URL) async {
         guard WatchTracking.permitted(url), let jar = PremiumSession.read() else { return }
         FeedDiagnostics.record("net.watch_ping")
-        _ = try? await transport.data(for: Self.request(url, cookies: YouTubeCookie.parse(jar).header))
+        _ = try? await transport.data(for: Self.request(url, cookies: YouTubeCookie.parse(jar).sent(to: url.host).header))
     }
 }

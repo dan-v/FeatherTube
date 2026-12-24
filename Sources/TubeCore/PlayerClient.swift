@@ -62,8 +62,7 @@ public struct PlayerClient: Sendable, Equatable {
         var headers = ["Content-Type": "application/json", "User-Agent": userAgent, "Origin": origin,
                        "X-Youtube-Client-Name": nameID, "X-Youtube-Client-Version": version]
         if let cookies {
-            // A browser sends music.youtube.com only what's set for the whole of youtube.com.
-            let sent = cookies.filter { host == "www.youtube.com" || $0.wholeSite }
+            let sent = cookies.sent(to: host)
             guard let authorization = Self.authorization(sent, origin: origin, now: now) else { return nil }
             headers["Cookie"] = sent.header
             headers["Authorization"] = authorization

@@ -59,6 +59,7 @@ extension SharedStateTests {
     /// YouTube counts a watch for whoever's cookies come with it, and no one else gets them.
     @Test func aWatchIsReportedAsTheAccountAndToYouTubeAlone() async throws {
         let youTube = youTube(), report = Self.addresses.watchtime
+        try session.save(cookies + Data("www.youtube.com\tFALSE\t/\tTRUE\t0\tONLY_WWW\tone-host\n".utf8))
         await YouTubeAccount.client.report(report)
         #expect(youTube.sent.map(\.url) == [report] && youTube.sent[0].httpMethod == "GET")
         #expect(youTube.sent[0].allHTTPHeaderFields == ["Cookie": "SAPISID=made-up-cookie", "User-Agent": "Mozilla/5.0"])
