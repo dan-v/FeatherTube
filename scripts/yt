@@ -291,22 +291,24 @@ setup() {
 # Real, anonymous answers for every parser that reads one (record_fixtures.py has the requests, the scrubbing and the trimming).
 # Never signed in, no cookies. Fresh, untrimmed answers are checked first: what fails there is a parser YouTube has moved away from.
 fixtures() {
-  local work=$(mktemp -d) name folder previous fresh
+  local work=$(mktemp -d) name previous fresh kept=()
   trap "rm -rf ${(q)work}" EXIT
   mkdir $work/raw $work/trimmed
   FEATHERTUBE_FIXTURE_TOKENS=$work/tokens.json FEATHERTUBE_FIXTURE_CHANNEL=$(python3 -I scripts/record_fixtures.py --channel) \
     swift test --filter FixtureTests.writesTheRecordersTokens >$work/log 2>&1 || { tail -20 $work/log; exit 1; }
   python3 -I scripts/record_fixtures.py --tokens $work/tokens.json --out $work/trimmed --raw $work/raw
-  # A just-ended broadcast can't always be found; the last one recorded stands in. So does the signed-in TV answer, which is
-  # recorded only on purpose: python3 -I scripts/record_fixtures.py --tv-session COOKIES --out Tests/Fixtures
-  for name in player-post-live player-tv; do
-    previous=(Tests/Fixtures/$name.json*)
-    for folder in $work/raw $work/trimmed; do
-      fresh=($folder/$name.json*)
-      (( $#fresh || ! $#previous )) || cp $previous $folder/
-    done
+  # The last one stands in for whatever wasn't recorded this time. YouTube has a just-ended broadcast or a bot check to give only now
+  # and then, the solver's release is the one its test has the checksums of, and the signed-in TV answer is recorded only on purpose:
+  # python3 -I scripts/record_fixtures.py --tv-session COOKIES --out Tests/Fixtures
+  for previous in Tests/Fixtures/*; do
+    name=${${previous:t}%.gz}
+    fresh=($work/trimmed/$name*)
+    (( ! $#fresh )) || continue
+    cp $previous $work/raw/; cp $previous $work/trimmed/
+    kept+=$name
   done
-  replay() { FEATHERTUBE_FIXTURES=$1 swift test --skip-build --filter FixtureTests 2>&1 | { grep -E "✘|^↳|Test run" || true } }
+  (( ! $#kept )) || print "Not recorded this time, so the last ones stand in: ${(j:, :)kept}"
+  replay() { FEATHERTUBE_FIXTURES=$1 run_tests FixtureTests --skip-build | { grep -E "✘|^↳|Test run|^error" || true } }
   replay $work/raw || { print "A parser no longer reads what YouTube sends (above). Tests/Fixtures is unchanged."; exit 1; }
   [[ ${1:-} != --check ]] || return 0
   replay $work/trimmed || { print "Trimming lost something a test needs. Tests/Fixtures is unchanged."; exit 1; }

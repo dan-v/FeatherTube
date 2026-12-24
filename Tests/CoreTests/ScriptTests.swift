@@ -65,4 +65,35 @@ private final class Checkout {
         #expect(try checkout.yt("app") == 0, "\(checkout.said)")
         #expect(checkout.read(installed) == "new\n" && checkout.read("Applications/FeatherTube.app/Contents/Resources/deno") == "deno")
     }
+
+    // MARK: fixtures
+
+    /// Records without the network: a new search and nothing else, though the parsers' tests need every recording there was. PARSERS is what
+    /// those tests do then.
+    private func recorder(parsers: String = #"print "✔ Suite FixtureTests passed after 1 seconds.""#) throws -> Checkout {
+        try Checkout(programs: [
+            "python3": #"[[ $* != *--out* ]] || for folder in ${@[-1]} ${@[-3]}; do print -n new >$folder/search.json; print -n new >$folder/manifest.json; done"#,
+            "swift": #"""
+            [[ $* != *writesTheRecordersTokens* ]] || exit 0
+            for name in search player-tv player-bot-check solver-release; do ls $FEATHERTUBE_FIXTURES/$name.json* >/dev/null; done
+            """# + "\n" + parsers,
+        ], files: Dictionary(uniqueKeysWithValues: recordings.map { ($0, "old") }))
+    }
+    private let recordings = ["search.json", "player-tv.json.gz", "player-bot-check.json", "solver-release.json.gz", "manifest.json"].map { "Tests/Fixtures/" + $0 }
+
+    @Test func recordingsYouTubeDidntGiveThisTimeAreKept() throws {
+        let checkout = try recorder()
+        #expect(try checkout.yt("fixtures", "--check") == 0, "\(checkout.said)")
+        #expect(recordings.map(checkout.read) == ["old", "old", "old", "old", "old"], "a check changes nothing")
+        #expect(try checkout.yt("fixtures") == 0, "\(checkout.said)")
+        #expect(recordings.map(checkout.read) == ["new", "old", "old", "old", "new"])
+        #expect(checkout.said.contains("the last ones stand in: player-bot-check.json, player-tv.json, solver-release.json"), "\(checkout.said)")
+    }
+
+    @Test(arguments: [#"print "✘ Test aSearchPage() failed after 1 seconds."; exit 1"#, "print nothing ran"])
+    func recordingsNoParserReadIsSureOfReplaceNothing(_ parsers: String) throws {
+        let checkout = try recorder(parsers: parsers)
+        #expect(try checkout.yt("fixtures") == 1 && checkout.said.contains("Tests/Fixtures is unchanged"), "\(checkout.said)")
+        #expect(recordings.map(checkout.read) == ["old", "old", "old", "old", "old"])
+    }
 }
