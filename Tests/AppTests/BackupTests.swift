@@ -204,6 +204,26 @@ import TubeCore
         #expect(last.resumePosition(for: video.id) == 108, "the day's first copy, whole")
     }
 
+    /// A copy cut short, by a crash or the power, mustn't pass for its day's: when the day's folder appears, all of it is there.
+    @Test func aDaysCopyIsThereOnlyOnceItIsWhole() async throws {
+        let mac = Mac(), daily = mac.folder.appending(path: "Daily Backups"), manager = FileManager.default, support = mac.folder, today = Date()
+        for n in 1...3_000 { mac.playback.recordWatch(.sample(n), seconds: 50) }
+        mac.playback.flush()
+        // What a crash left.
+        let left = daily.appending(path: "Unfinished")
+        try manager.createDirectory(at: left, withIntermediateDirectories: true)
+        try Data("cut short".utf8).write(to: left.appending(path: HistoryStore.fileName))
+        let day = daily.appending(path: DailyBackups.name(for: today)).path, copy = day + "/" + HistoryStore.fileName
+        func size() -> Int? { (try? manager.attributesOfItem(atPath: copy))?[.size] as? Int }
+
+        let copying = Task.detached { AutomaticBackup.runIfDue(in: support, now: today) == nil }, limit = Date() + 15
+        while !manager.fileExists(atPath: day), Date() < limit {}
+        let atFirst = size()
+        #expect(await copying.value)
+        #expect(atFirst != nil && atFirst == size())
+        #expect(try manager.contentsOfDirectory(atPath: daily.path) == [DailyBackups.name(for: today)])
+    }
+
     /// The good copies are all there is of a history that went missing, however long nobody notices.
     @Test func aStoreThatWentMissingKeepsItsCopies() throws {
         let mac = Mac(), daily = mac.folder.appending(path: "Daily Backups"), today = Date()
