@@ -1,0 +1,555 @@
+import AVFoundation
+import Foundation
+import MediaFixtures
+import Testing
+import TubeCore
+@testable import TestSupport
+@testable import FeatherTube
+
+/// A source in this process that answers with the helper's three lines for the videos it's given, and misses the rest.
+private struct Canned: MediaSource {
+    let name: String, asksAccount: Bool, replies: [String: Data]
+    func wanted(_ ask: MediaAsk, after failures: [SourceFailure]) -> Bool { true }
+    func answer(_ ask: MediaAsk, _ engine: MediaEngine) async throws -> MediaAnswer {
+        guard let reply = ask.videoID.flatMap({ replies[$0] }) else { throw SourceFailure(.video("test")) }
+        var stream = try Resolver.decodeStream(reply)
+        stream.lean = true; stream.answeredInProcess = true; stream.withoutAccount = !asksAccount
+        return MediaAnswer(reply: reply, stream: stream)
+    }
+}
+
+/// YouTube says why this one can't be played.
+private struct Refusing: MediaSource {
+    let name = "refusing", asksAccount = false, message: String
+    func wanted(_ ask: MediaAsk, after failures: [SourceFailure]) -> Bool { true }
+    func answer(_ ask: MediaAsk, _ engine: MediaEngine) async throws -> MediaAnswer { throw Unplayable(message: message) }
+}
+
+/// What the whole app shares: the session, the helper's runs, look-ahead, and the streams and indexes kept for a click.
+/// One at a time, each from a clean start, signed in with made-up cookies. Not run beside the real playback tests, whose
+/// indexes a session change would drop.
+@MainActor @Suite(.serialized, .enabled(if: !RealPlayback.wanted)) final class SharedStateTests {
+    static func cookies(_ value: String) -> Data { Data("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\t\(value)\n".utf8) }
+    let cookies = SharedStateTests.cookies("made-up-cookie"), preferences = FakePreferences(), helper = StandInHelper.shared
+    let session: PremiumSession
+
+    init() throws {
+        helper.reset()
+        helper.answer = Self.minute
+        PremiumSession.preferences = preferences
+        session = PremiumSession()
+        try session.save(cookies)
+    }
+    func finish(_ models: PlayerModel...) async {
+        models.forEach { $0.stop() }
+        helper.holds = false
+        Resolver.standIns = nil
+        PlaybackPrefetch.cancelAll()
+        await until({ Resolver.outstandingHelpers == 0 }, "no helper is left")
+        Resolver.clearPlaybackCache()
+    }
+
+    /// The helper's answer: a minute of silence.
+    static let minute: Data = {
+        let stream: [String: Any] = ["title": "A minute", "duration": 60, "url": TestMedia.minute.absoluteString]
+        return try! JSONSerialization.data(withJSONObject: stream) + Data("\n[]\n[]\n".utf8)
+    }()
+    func url(_ n: Int) -> URL { FeedVideo.sample(n).url }
+    func key(_ n: Int, height: Int = 720) -> String { Resolver.playbackCacheKey(url(n), height: height, av1: false) }
+    /// A server with files that are all index: enough to prepare a stream, not to play it.
+    func indexes() -> DistantServer {
+        let file = FragmentedMedia.header(segments: 60)
+        return .trusted(["high.mp4": file, "low.mp4": file, "audio.m4a": file])
+    }
+
+    // MARK: The session
+
+    @Test func whatsSavedHoldsNoOtherSitesCookies() async throws {
+        try session.save(cookies + Data(".google.com\tTRUE\t/\tTRUE\t0\tSID\tanother-sites\n".utf8))
+        #expect(PremiumSession.read() == cookies)
+        #expect(try Data(contentsOf: PremiumSession.localSessionURL) == cookies)
+        await finish()
+    }
+
+    @Test func aRemovedSessionIsGoneBeforeAnyoneHears() {
+        #expect(session.connected && PremiumSession.read() == cookies && PremiumSession.usesLocalSession)
+        final class Heard: @unchecked Sendable { var read: Data? = Data() }
+        let heard = Heard()
+        let observer = NotificationCenter.default.addObserver(forName: .sessionChanged, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { heard.read = PremiumSession.read() }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        session.disconnect()
+        #expect(heard.read == nil && !session.connected && session.error == nil && PremiumSession.read() == nil)
+        #expect(!FileManager.default.fileExists(atPath: PremiumSession.localSessionURL.path))
+        session.disconnect()
+        #expect(session.error == nil, "removing one that's gone isn't an error")
+    }
+
+    /// The cookies YouTube has replaced stop working before long, so a new set that can't be kept has to be known about.
+    @Test func aRenewedSessionThatCannotBeSavedSaysSo() async throws {
+        let file = PremiumSession.localSessionURL, renewed = Self.cookies("renewed")
+        #expect(!PremiumSession.keep(renewed: Data("# Netscape HTTP Cookie File\n".utf8)), "caught mid-write")
+        #expect(session.error == nil && PremiumSession.read() == cookies)
+        // A folder with something in it can't be replaced by a file.
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file.appending(path: "in-the-way"), withIntermediateDirectories: true)
+        #expect(!PremiumSession.keep(renewed: renewed))
+        #expect(session.error?.contains("could not be saved") == true && PremiumSession.read() == cookies)
+        try FileManager.default.removeItem(at: file)
+        session.error = nil
+        #expect(PremiumSession.keep(renewed: renewed) && session.error == nil && PremiumSession.read() == renewed)
+        await finish()
+    }
+
+    /// A helper started under an old session finishes after it's gone, with that session's cookies.
+    @Test(arguments: [nil, "another-made-up-cookie"]) func whatAnOldSessionsHelperBringsIsRefused(_ next: String?) async throws {
+        helper.stubborn = true
+        let old = Task { try await Resolver().run(["--skip-download", "--", self.url(1).absoluteString], authenticated: true) }
+        await until({ self.helper.runs == 1 })
+        if let next { try session.save(Self.cookies(next)) } else { session.disconnect() }
+        await #expect(throws: CancellationError.self) { try await old.value }
+        #expect(PremiumSession.read() == next.map(Self.cookies))
+        #expect(FileManager.default.fileExists(atPath: PremiumSession.localSessionURL.path) == (next != nil))
+        await finish()
+    }
+
+    /// Eight requests out hold background work back, so a run waits its turn; by then it's someone else's account.
+    @Test func aRunWaitingItsTurnDoesntStartUnderAnotherAccount() async throws {
+        let turn = Answer<Void>()
+        let holders = (0..<8).map { _ in Task { try await RequestPacer.youTube.run { try await turn() } } }
+        await until({ turn.asked == 8 })
+        let queued = Task { try await RequestDemand.$current.withValue(RequestDemand(.background)) {
+            try await Resolver().run(["--skip-download", "--", self.url(1).absoluteString], authenticated: true)
+        } }
+        while await RequestPacer.youTube.snapshot.waiting == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        try session.save(Self.cookies("another-made-up-cookie"))
+        for _ in holders { turn.give(()) }
+        for holder in holders { try await holder.value }
+        await #expect(throws: CancellationError.self) { try await queued.value }
+        #expect(helper.runs == 0)
+        await finish()
+    }
+
+    /// Refused, the saved session is copied again from the browser, and the request made once more.
+    @Test func aRefusedSessionIsCopiedAgainFromTheBrowser() async throws {
+        let browser = try Browser(preferences)
+        _ = try await Resolver().run(["--check-saved-session"], authenticated: true, playbackRequest: true)
+        #expect(helper.signIns == ["saved"])
+        helper.rejectsSavedSession = true; helper.exports(cookies)
+        _ = try await Resolver().run(["--check-saved-session"], authenticated: true, playbackRequest: true)
+        #expect(helper.signIns == ["saved", "saved", "browser"])
+        withExtendedLifetime(browser) {}
+        await finish()
+    }
+
+    /// Nothing says whose cookies the browser's are now: what was read with them isn't shown as this account's.
+    @Test func anAnswerFromAnUncheckedAccountIsAskedForAgain() async throws {
+        let browser = try Browser(preferences)
+        _ = try await Resolver().run(["--check-saved-session"], authenticated: true, forceBrowserRefresh: true)
+        #expect(helper.signIns == ["browser", "saved"] && PremiumSession.read() == cookies)
+        #expect(preferences.object(forKey: PreferenceKey.browserSessionRefreshedAt) is Date, "kept with the rest of the session's, not in this Mac's own")
+        withExtendedLifetime(browser) {}
+        await finish()
+    }
+
+    @Test func quittingLeavesNoHelperAndNoCookies() async throws {
+        func folders() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("FeatherTube-resolver-\(getpid())-") }
+        }
+        helper.holds = true
+        let run = Task { try await Resolver().run(["--skip-download", "--", self.url(1).absoluteString], authenticated: true) }
+        await until({ self.helper.temporaryFolder != nil })
+        let folder = try #require(try folders().first)
+        #expect(helper.temporaryFolder?.hasSuffix(folder) == true, "its own copies go with it")
+        Resolver.quit()
+        #expect(try folders().isEmpty)
+        await #expect(throws: (any Error).self) { try await run.value }
+        #expect(Resolver.outstandingHelpers == 0)
+        await finish()
+    }
+
+    /// A made-up browser profile, remembered as the one the session came from.
+    final class Browser {
+        let database: Database
+        init(_ preferences: UserDefaults) throws {
+            let profile = TestMedia.folder.appending(path: "profile-\(UUID())", directoryHint: .isDirectory)
+            database = try Database(profile.appending(path: "Cookies"))
+            database.run("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT); CREATE TABLE cookies(host_key TEXT, name TEXT); INSERT INTO cookies VALUES ('.youtube.com', 'n')")
+            preferences.set(try profile.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil),
+                            forKey: PreferenceKey.browserProfileBookmark)
+        }
+    }
+    /// This process's own: the app, or tests elsewhere on this Mac, may be making theirs.
+    func copies() -> Set<String> {
+        Set(((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("FeatherTube-session-\(getpid())-") })
+    }
+
+    /// A copy begun while the browser holds its lock, which goes once `meanwhile` has run. A copy waits a second for it: a Mac too busy
+    /// to let go in time gets another go.
+    func copyWhileLocked(_ meanwhile: () -> Void = {}) async throws -> Result<URL?, any Error> {
+        var result: Result<URL?, any Error> = .success(nil)
+        for _ in 0..<5 {
+            let browser = try Browser(preferences), began = ContinuousClock.now
+            browser.database.run("BEGIN EXCLUSIVE")
+            let copying = Task { try await PremiumSession.browserSnapshot()?.folder }
+            // It has begun by the end of this, and met the lock unless the Mac is busy. Not looked for among the copies: thousands of
+            // other files in the temporary folder can take longer to list than it waits.
+            try await Task.sleep(for: .milliseconds(100))
+            meanwhile()
+            browser.database.run("COMMIT")
+            let held = ContinuousClock.now - began
+            result = await copying.result
+            if held < .milliseconds(900) { break }
+        }
+        return result
+    }
+
+    /// This actor holds the lock: a copy waiting for it here would never see it let go.
+    @Test func theCookieCopyWaitsAwayFromTheMainActor() async throws {
+        let folder = try #require(try await copyWhileLocked().get())
+        #expect(try Database(folder.appending(path: "Cookies")).rows("SELECT host_key FROM cookies") == [".youtube.com"])
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    @Test func aCopyThatOutlivesItsSessionIsThrownAway() async throws {
+        let before = copies(), result = try await copyWhileLocked { session.disconnect() }
+        #expect(throws: CancellationError.self) { try result.get() }
+        #expect(copies().subtracting(before).isEmpty)
+    }
+
+    /// A development session may be a real account's: watching here is never told to YouTube, and nothing leaves Watch Later.
+    @Test func aDevelopmentSessionReportsAndRemovesNothing() async {
+        #expect(PremiumSession.watchPingsBlocked && !CommandLine.arguments.contains("--allow-real-watch-pings"))
+        let addresses = WatchTracking(playback: URL(string: "https://s.youtube.com/api/stats/playback?docid=x")!, watchtime: URL(string: "https://s.youtube.com/api/stats/watchtime?docid=x")!)!
+        func watch(_ reporter: WatchReporter) async {
+            reporter.itemChanging(to: FeedVideo.sample(1).id, duration: 180, continuing: false, position: 0)
+            reporter.sync(playing: true, wanted: true, position: 10)
+            reporter.sync(playing: false, wanted: false, position: 50)
+            reporter.released(position: 50)
+            await reporter.settled()
+        }
+        let youTube = youTube()
+        var asked = 0
+        await watch(WatchReporter(tracking: { _ in asked += 1; return addresses }, send: { _ in asked += 1 }, enabled: { true }, historyPaused: { asked += 1; return false }))
+        #expect(asked == 0)
+        // Past the reporter's own guard, the real senders stop too, known addresses or not.
+        await watch(WatchReporter(enabled: { true }, developmentSession: { false }))
+        AccountPlayback.remember(AccountPlayerExtras(tracking: addresses, startSeconds: 90), for: FeedVideo.sample(1).id)
+        #expect(await YouTubeAccount.watchTracking(videoID: FeedVideo.sample(1).id) == nil && AccountPlayback.startSeconds(for: FeedVideo.sample(1).id) == 90)
+        await YouTubeAccount.sendWatchPing(addresses.watchtime)
+        #expect(await YouTubeAccount.watchHistoryPaused(refresh: true) == nil)
+        #expect(youTube.sent.isEmpty)
+        leaveYouTube()
+
+        var removed = 0
+        WatchLaterCleaner(isInWatchLater: { _ in true }, setWatchLater: { _, _ in removed += 1 }, undoManager: { nil }, enabled: { true })
+            .finished(.sample(1), reachedEnd: true, position: 600)
+        // Never turned on: off.
+        WatchLaterCleaner(isInWatchLater: { _ in true }, setWatchLater: { _, _ in removed += 1 }, undoManager: { nil }, signedIn: { true }, developmentSession: { false })
+            .finished(.sample(1), reachedEnd: true, position: 600)
+        #expect(removed == 0)
+    }
+
+    // MARK: What the account said of a video
+
+    static let addresses = WatchTracking(playback: URL(string: "https://s.youtube.com/api/stats/playback?docid=x&len=180")!,
+                                         watchtime: URL(string: "https://s.youtube.com/api/stats/watchtime?docid=x&len=180")!)!
+    func ago(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(-seconds) }
+
+    @Test func whatTheAccountSaidGoesWithItAndWithTime() {
+        let known = FeedVideo.sample(1).id, others = FeedVideo.sample(2).id
+        AccountPlayback.remember(AccountPlayerExtras(tracking: nil, startSeconds: 90), for: known)
+        AccountPlayback.remember(AccountPlayerExtras(tracking: nil, startSeconds: 30), for: others, session: UUID())
+        #expect(AccountPlayback.startSeconds(for: known) == 90 && AccountPlayback.extras(for: others) == nil, "another session's isn't kept")
+        #expect(AccountPlayback.extras(for: known, now: Date().addingTimeInterval(AccountPlayback.lifetime + 1)) == nil)
+        AccountPlayback.remember(AccountPlayerExtras(tracking: nil, startSeconds: 90), for: known)
+        YouTubeAccount.invalidateSession()
+        #expect(AccountPlayback.count == 0)
+    }
+
+    func relaunch(as account: String? = nil) async {
+        PlaybackCacheStore.flush()
+        AccountPlayback.forget(); PlaybackCacheStore.forgetInMemory()
+        await Resolver.restorePersistedPlayback(account: account)
+    }
+    func keep(_ n: Int, _ extras: AccountPlayerExtras, readAt: Date) {
+        AccountPlayback.remember(extras, for: FeedVideo.sample(n).id, now: readAt)
+        PlaybackCacheStore.remember(key: key(n), until: Date().addingTimeInterval(1800), lean: false, reply: Self.minute, videoID: FeedVideo.sample(n).id)
+    }
+
+    /// A start from the kept streams after a relaunch still knows where the account would resume.
+    @Test func aKeptStreamBringsBackWhatTheAccountSaid() async throws {
+        let kept = FeedVideo.sample(3).id
+        keep(3, AccountPlayerExtras(tracking: Self.addresses, startSeconds: 120), readAt: ago(600))
+        keep(4, AccountPlayerExtras(tracking: nil, startSeconds: 200), readAt: ago(AccountPlayback.lifetime + 1))
+        await relaunch()
+        #expect(!String(decoding: try Data(contentsOf: AppFolders.caches.appending(path: "playback-cache.json")), as: UTF8.self).contains("made-up-cookie"),
+                "a hash of the account, never a cookie")
+        // Six hours, and half an hour for the position, from when it was read rather than from the relaunch.
+        let positionGone = ago(600 - AccountPlayback.startLifetime - 60), allGone = ago(600 - AccountPlayback.lifetime - 60)
+        #expect(Resolver.cachedPlayback(key(3))?.title == "A minute" && AccountPlayback.startSeconds(for: kept) == 120)
+        #expect(AccountPlayback.extras(for: kept)?.tracking == Self.addresses && AccountPlayback.extras(for: FeedVideo.sample(4).id) == nil)
+        #expect(AccountPlayback.startSeconds(for: kept, now: positionGone) == nil && AccountPlayback.extras(for: kept, now: positionGone)?.tracking == Self.addresses)
+        #expect(AccountPlayback.extras(for: kept, now: allGone) == nil)
+        await relaunch(as: "another account")
+        #expect(Resolver.cachedPlayback(key(3)) != nil && AccountPlayback.count == 0)
+        // What this launch has read itself wins over the file.
+        AccountPlayback.remember(AccountPlayerExtras(tracking: nil, startSeconds: 30), for: kept)
+        await Resolver.restorePersistedPlayback()
+        #expect(AccountPlayback.startSeconds(for: kept) == 30)
+        await finish()
+    }
+
+    /// The Mac slept, or the app was shut for a day: the addresses kept have run out, and the first click would be refused.
+    @Test func aKeptStreamPastItsTimeDoesntComeBack() async throws {
+        keep(1, AccountPlayerExtras(tracking: nil, startSeconds: nil), readAt: ago(0)); keep(2, AccountPlayerExtras(tracking: nil, startSeconds: nil), readAt: ago(0))
+        PlaybackCacheStore.flush(); PlaybackCacheStore.forgetInMemory()
+        let file = AppFolders.caches.appending(path: "playback-cache.json")
+        var saved = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [JSON])
+        let gone = try #require(saved.firstIndex { $0["key"] as? String == key(1) })
+        saved[gone]["until"] = Date().addingTimeInterval(-1).timeIntervalSinceReferenceDate
+        try JSONSerialization.data(withJSONObject: saved).write(to: file)
+        #expect(await PlaybackCacheStore.load().map(\.entry.key) == [key(2)])
+        await finish()
+    }
+
+    @Test func aPositionPastItsHalfHourDoesntComeBack() async {
+        let old = FeedVideo.sample(5).id
+        keep(5, AccountPlayerExtras(tracking: Self.addresses, startSeconds: 150), readAt: ago(40 * 60))
+        await relaunch()
+        #expect(AccountPlayback.extras(for: old)?.tracking == Self.addresses && AccountPlayback.extras(for: old)?.startSeconds == nil)
+        AccountPlayback.restore(AccountPlayerExtras(tracking: nil, startSeconds: 150), for: FeedVideo.sample(6).id, readAt: ago(40 * 60), session: PremiumSession.generation)
+        #expect(AccountPlayback.extras(for: FeedVideo.sample(6).id) == nil, "a position alone isn't kept at all")
+        await finish()
+    }
+
+    // MARK: Resolving
+
+    /// The answer says where it came from, not its addresses, and still does after a relaunch.
+    @Test func anAnswerFromThisProcessWantsSharperPreviews() async throws {
+        let address = "https://rr1---sn-test.googlevideo.com/videoplayback?c=TVHTML5&itag="
+        let reply = Data("""
+        {"title":"TV answer","duration":600,"vcodec":"avc1","acodec":"mp4a","requested_formats":[{"url":"\(address)137","vcodec":"avc1","acodec":"none","format_id":"137"},{"url":"\(address)140","vcodec":"none","acodec":"mp4a","format_id":"140"}]}
+        []
+        []
+
+        """.utf8)
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [FeedVideo.sample(1).id: reply])]
+        let stream = try await Resolver().resolvePlayback(url(1), height: 1080, av1: false)
+        #expect(stream.answeredInProcess && !stream.withoutAccount && helper.runs == 0)
+        let helpers = try Resolver.decodeStream(reply)
+        #expect(!helpers.answeredInProcess)
+        Resolver.clearPlaybackCache()
+        PlaybackCacheStore.remember(key: key(1), until: Date().addingTimeInterval(600), lean: true, reply: reply, videoID: FeedVideo.sample(1).id, inProcess: true)
+        await relaunch()
+        #expect(Resolver.cachedPlayback(key(1))?.answeredInProcess == true)
+        await finish()
+    }
+
+    @Test func aShortIsRefusedAndNotKept() async throws {
+        helper.answer = Data(#"{"title":"Short","duration":30,"webpage_url":"https://www.youtube.com/shorts/x"}"#.utf8) + Data("\n[]\n[]\n".utf8)
+        let error = await #expect(throws: AppFailure.self) { try await Resolver().resolvePlayback(self.url(8), height: 720, av1: false) }
+        #expect(error?.localizedDescription == "Shorts are disabled." && Resolver.cachedPlayback(key(8)) == nil)
+        await finish()
+    }
+
+    /// Signed in, Premium's answer plays and is kept. On a miss the cookieless one plays, and is asked again before long.
+    @Test func premiumIsKeptAndItsStandInIsnt() async throws {
+        let server = indexes()
+        func reply(video: String, note: String, audio: String) -> Data {
+            Data(String(decoding: server.reply(), as: UTF8.self).replacingOccurrences(of: #""136""#, with: "\"\(video)\"").replacingOccurrences(of: #""720p""#, with: "\"\(note)\"")
+                .replacingOccurrences(of: #""140""#, with: "\"\(audio)\"").replacingOccurrences(of: #""tbr":64"#, with: #""tbr":128"#).utf8)
+        }
+        let account = reply(video: "721", note: "720p Premium", audio: "141"), cookieless = reply(video: "136", note: "720p", audio: "140")
+        Resolver.standIns = [Canned(name: "account", asksAccount: true, replies: [FeedVideo.sample(1).id: account]),
+                             Canned(name: "cookieless", asksAccount: false, replies: [FeedVideo.sample(2).id: cookieless])]
+        let model = PlayerModel.quiet()
+        func open(_ n: Int) async -> String {
+            model.openVideo(.sample(n))
+            await until({ !model.loading && model.player.currentItem != nil }, "video \(n) is in")
+            return Resolver.playbackCacheKey(url(n), height: model.maxHeight, av1: model.allowsAV1(url(n)))
+        }
+        let premium = await open(1)
+        #expect(model.playingPremium && model.premiumTiers == [720] && model.premiumSummary == "720p Premium video, 256 kbps audio")
+        #expect(model.installed?.stream.withoutAccount == false && PlaybackCacheStore.isRemembered(premium))
+        model.stop()
+        let missed = await open(2)
+        #expect(!model.playingPremium && model.installed?.stream.withoutAccount == true && helper.runs == 0)
+        #expect(Resolver.cachedPlayback(missed) != nil && !PlaybackCacheStore.isRemembered(missed), "reused for a while, never kept on disk")
+        await finish(model)
+    }
+
+    /// The setting changes which audio is chosen, so a stream kept for one isn't given to the other.
+    @Test func evenVolumeHasStreamsOfItsOwn() {
+        let normal = key(1), standard = UserDefaults.standard, before = standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer { standard.setVolatileDomain(before, forName: UserDefaults.argumentDomain) }
+        standard.setVolatileDomain(before.merging(["evenVolume": true]) { $1 }, forName: UserDefaults.argumentDomain)
+        #expect(key(1) != normal)
+    }
+
+    // MARK: Opening
+
+    @Test func fiveQuickOpensAndAStopLeaveNothing() async {
+        helper.stubborn = true
+        let model = PlayerModel.quiet()
+        for n in 1...5 {
+            model.openVideo(.sample(n))
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        model.stop()
+        let stopped = model.selectionID
+        await until({ Resolver.outstandingHelpers == 0 }, "every helper has gone")
+        try? await Task.sleep(for: .milliseconds(50))   // whatever they had on its way is here
+        #expect(model.player.currentItem == nil && !model.loading && model.currentURL == nil && model.selectionID == stopped && model.error == nil && !model.hasSelection)
+        await finish(model)
+    }
+
+    @Test func theSecondOfTwoOpensIsTheOneThatPlays() async {
+        helper.holds = true
+        let model = PlayerModel.quiet()
+        model.openVideo(.sample(1))
+        let first = model.selectionID
+        await until({ self.helper.runs == 1 })
+        model.openVideo(.sample(2))
+        #expect(model.selectionID != first && model.loading && model.player.currentItem == nil)
+        helper.holds = false
+        await until({ !model.loading && model.player.currentItem != nil && Resolver.outstandingHelpers == 0 })
+        #expect(model.currentVideo?.id == FeedVideo.sample(2).id && model.error == nil && model.playbackFailure == nil)
+        await finish(model)
+    }
+
+    /// What a hover began is the click's; if it can't be prepared, it's resolved once more.
+    @Test func aClickJoinsTheHoversResolveAndRetriesABrokenOne() async throws {
+        let server = indexes()
+        helper.answer = server.reply()
+        let broken = Data(String(decoding: server.reply(), as: UTF8.self).replacingOccurrences(of: "mp4a.40.2", with: "none").utf8)
+        helper.holds = true; helper.answerOnce(broken)
+        let model = PlayerModel.quiet(), video = FeedVideo.sample(27)
+        PlaybackPrefetch.start(video.url, height: model.maxHeight, av1: model.allowsAV1(video.url), fromPointer: true)
+        await until({ self.helper.runs == 1 })
+        model.openVideo(video)
+        PlaybackPrefetch.cancelPointerStarted(video.url)
+        #expect(Resolver.outstandingHelpers == 1, "the click keeps it")
+        helper.holds = false
+        await until({ !model.loading && model.player.currentItem != nil })
+        let trace = model.startup, stages = trace.stages
+        #expect(helper.runs == 2)
+        #expect(trace.details["resolution"] as? String == "joined_prefetch" && trace.details["reuse_failed"] as? Bool == true)
+        #expect((stages["reuse_retry_resolved"] ?? 0) > (stages["reuse_retry_started"] ?? .infinity))
+        #expect((trace.details["resolver_timing"] as? [String: Double])?["helper_attempts"] == 1)
+        await finish(model)
+    }
+
+    /// An answer nothing can be played from, as when its addresses have run out: resolved once more, and nothing shown.
+    @Test func anAnswerThatWontPlayIsResolvedOnceMore() async throws {
+        let server = indexes()
+        helper.answerOnce(Data(String(decoding: server.reply(), as: UTF8.self).replacingOccurrences(of: "mp4a.40.2", with: "none").utf8))
+        helper.answer = server.reply()
+        let model = PlayerModel.quiet()
+        model.openVideo(.sample(28))
+        await until({ !model.loading && model.player.currentItem != nil })
+        #expect(helper.runs == 2 && model.error == nil)
+        await finish(model)
+    }
+
+    // MARK: Look-ahead
+
+    /// Background work joining look-ahead's resolve leaves it in the background; a click doesn't, and makes it a click's.
+    @Test func onlyAClickPromotesLookAhead() async {
+        helper.holds = true
+        PlaybackPrefetch.start(url(1), height: 720, av1: false)
+        func state() -> (lane: RequestDemand.Lane?, urgent: Bool)? { PlaybackPrefetch.state(key(1)) }
+        #expect(state()?.lane == .background && state()?.urgent == false)
+        let quiet = Task { try await RequestDemand.$current.withValue(RequestDemand(.background)) { try await Resolver().playback(self.url(1), height: 720, av1: false) } }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(state()?.lane == .background && state()?.urgent == false)
+        let click = Resolver()
+        click.qualityOfService = .userInitiated
+        let clicked = Task { try await click.playback(self.url(1), height: 720, av1: false) }
+        await until({ state()?.lane == .interactive && state()?.urgent == true })
+        quiet.cancel(); clicked.cancel()
+        _ = try? await quiet.value; _ = try? await clicked.value
+        await finish()
+    }
+
+    /// Each is a request to YouTube: two at once, the newest.
+    @Test func onlyTwoAreLookedAheadAtOnce() async {
+        helper.holds = true
+        for n in 1...3 { PlaybackPrefetch.start(url(n), height: 720, av1: false) }
+        #expect((1...3).map { PlaybackPrefetch.state(key($0)) != nil } == [false, true, true])
+        await finish()
+    }
+
+    /// One private video in Latest's first row had ended every preview after it.
+    @Test func onlyAFailureThatIsntTheVideosOwnHoldsUpTheNext() async {
+        func goesOn(after message: String) async -> Bool {
+            Resolver.standIns = [Refusing(message: message)]
+            PlaybackPrefetch.start(url(1), height: 720, av1: false)
+            await until({ PlaybackPrefetch.state(key(1)) == nil })
+            PlaybackPrefetch.start(url(2), height: 720, av1: false)
+            defer { PlaybackPrefetch.cancelAll(); PlaybackPrefetch.noteResolved() }
+            return PlaybackPrefetch.state(key(2)) != nil
+        }
+        #expect(await goesOn(after: "Private video. If the owner of this video has granted you access, please sign in."))
+        #expect(await !goesOn(after: "YouTube didn’t answer. Try again."))
+        await finish()
+    }
+
+    /// Near the end the next video is prepared: the one that's next now, whatever changed.
+    @Test func whatsPreparedFollowsUpNext() async {
+        let queue = PlaybackLibrary.empty(), model = PlayerModel.quiet(library: queue)
+        model.continuesQueue = true
+        model.openVideo(.sample(1))
+        await until({ model.player.currentItem?.status == .readyToPlay && !model.loading && model.seekTarget == nil })
+        if model.wantsToPlay { model.togglePlayback() }
+        model.seek(to: 54)
+        await until({ abs(model.seconds - 54) < 0.25 && model.seekTarget == nil })
+        helper.holds = true
+        func prepared(_ n: Int) -> Bool {
+            guard let release = PlaybackPrefetch.claimForPlayback(Resolver.playbackCacheKey(url(n), height: model.maxHeight, av1: model.allowsAV1(url(n)))) else { return false }
+            release(); return true
+        }
+        queue.enqueue(.sample(57))
+        #expect(prepared(57))
+        queue.apply(.insert(.sample(58), at: 0))
+        #expect(!prepared(57) && prepared(58))
+        model.stopsAfterThisVideo = true
+        #expect(!prepared(58))
+        await finish(model)
+    }
+
+    /// With the stream known, a hover reads only its indexes; a press or a click holds on to that when the pointer goes.
+    @Test func aPressAndAClickKeepWhatTheHoverWarms() async throws {
+        let server = indexes()
+        helper.answer = server.reply()
+        let stream = try await Resolver().resolvePlayback(url(1), height: 720, av1: false)
+        for height in [360, 480] { _ = try await Resolver().resolvePlayback(url(1), height: height, av1: false) }
+        let runs = helper.runs
+        IndexStore.shared.clear()
+        #expect(HoverPreview.previewRendition(for: stream)?.url == server.url("low.mp4"))
+        // Both slots taken by guesses: the queue's next video gets one all the same.
+        server.set { $0.hanging = true }
+        for height in [360, 480] { PlaybackPrefetch.start(url(1), height: height, av1: false, fromPointer: true) }
+        PlaybackPrefetch.start(url(1), height: 720, av1: false)
+        let queued = PlaybackPrefetch.claimForPlayback(key(1))
+        #expect(queued != nil)
+        queued?()
+        PlaybackPrefetch.cancelAll(); IndexStore.shared.clear()
+        #expect(IndexedMedia.isCached(stream) == false)
+
+        PlaybackPrefetch.start(url(1), height: 720, av1: false, fromPointer: true)
+        let press = PlaybackPrefetch.prepareForPress(url(1), height: 720, av1: false), second = PlaybackPrefetch.prepareForPress(url(1), height: 720, av1: false)
+        #expect(press != nil && second != nil)
+        press?()
+        PlaybackPrefetch.cancelPointerStarted(url(1))
+        let click = PlaybackPrefetch.claimForPlayback(key(1))
+        #expect(click != nil)
+        second?()
+        server.set { $0.hanging = false }
+        await until({ IndexedMedia.isCached(stream) == true })
+        click?()
+        #expect(helper.runs == runs)
+        await finish()
+    }
+}
