@@ -1,5 +1,6 @@
+import AVFoundation
 import Darwin
-import Foundation
+import MediaFixtures
 import Testing
 @testable import TestSupport
 @testable import FeatherTube
@@ -109,5 +110,20 @@ import Testing
         goes = nil
         #expect(try get(left).hasPrefix("HTTP/1.1 404"))
         #expect(try get(stays.url).hasSuffix("stays"))
+    }
+
+    /// A 403 from here says a size couldn't be read, as with no connection. One from where the media is says YouTube refused it.
+    @MainActor @Test func onlyWhatOthersRefuseIsAmongAnItemsErrors() async throws {
+        let elsewhere = DistantServer()
+        elsewhere.set { $0.refusing = true }
+        for (size, isOurs) in [("video.m3u8", true), (elsewhere.url("video.m3u8").absoluteString, false)] {
+            let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000,CODECS=\"avc1.64001f\",RESOLUTION=320x180\n\(size)\n"
+            let served = try ManifestServer.serve(["master.m3u8": Data(master.utf8)], lazy: ["video.m3u8": { @Sendable in nil }])
+            let item = AVPlayerItem(url: served.url), player = AVPlayer(playerItem: item)
+            await until({ item.status == .failed }, "it has nothing to play")
+            #expect(await item.errorLog?.events.contains { $0.errorStatusCode == -12660 } == true, "a 403, whoever says it")
+            #expect(await item.recentErrors.isEmpty == isOurs)
+            player.replaceCurrentItem(with: nil)
+        }
     }
 }
