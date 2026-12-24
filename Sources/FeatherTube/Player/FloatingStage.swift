@@ -175,7 +175,7 @@ final class FloatingStageView: NSView {
     override func rightMouseDown(with event: NSEvent) {
         owner?.cancelSpring()
         super.rightMouseDown(with: event)
-        owner?.syncHover()   // the menu took the pointer's events while it was open
+        owner?.settle(animated: true)   // on to where it was going; and the menu took the pointer's events while it was open
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -217,15 +217,11 @@ final class FloatingStageView: NSView {
         case .scrub:
             chrome.endScrub(at: chrome.convert(event.locationInWindow, from: nil))
             // Let go outside the window, as is easy from its bottom edge: the exit went by during the drag and no other comes.
-            owner.syncHover()
+            owner.settle(animated: true)
         case .drag(_, _, let moved):
-            if moved { owner.dropped(frame: window.frame) }
-            else {
-                // As on the inline player: the double click's second toggle restores play or pause.
-                // Failed, a click on the picture does nothing: the failure's own pills are the way on.
-                if owner.model.playbackFailure == nil { owner.model.togglePlayback() }
-                if event.clickCount == 2 { owner.returnToMain() }
-            }
+            guard !moved else { owner.dropped(frame: window.frame); return }
+            owner.settle(animated: true)   // the press stopped it on its way
+            PlayerControls(model: owner.model, surface: .floating).clickPicture(event.clickCount) { owner.returnToMain() }
         case .resize:
             owner.resized(to: window.frame)
         }

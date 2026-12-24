@@ -27,7 +27,7 @@ final class FloatingPlayer: NSObject {
     private var peekWatch: Timer?
     private var flagsMonitors: [Any] = []
     var peeking: Bool { peekWatch != nil }
-    private var springLink: CADisplayLink?, springFrom = NSRect.zero, springTo = NSRect.zero, springStart: CFTimeInterval = 0, springEnded: (() -> Void)?
+    private var springLink: CADisplayLink?, springFrom = NSRect.zero, springTo = NSRect.zero, springStart: CFTimeInterval = 0
 
     // Remembered across launches: a place, a size and a screen. A display unplugged and back returns to its place.
     var spot: FloatingSpot = {
@@ -240,7 +240,7 @@ final class FloatingPlayer: NSObject {
         tuckedAt = CACurrentMediaTime()
         stage?.setHovered(false)
         stage?.setTucked(edge)
-        settle(animated: true) { [weak self] in self?.updatePicture() }
+        settle(animated: true)
     }
 
     func untuck() {
@@ -369,7 +369,7 @@ final class FloatingPlayer: NSObject {
         dropped(frame: frame)
     }
 
-    func settle(animated: Bool, completion: (() -> Void)? = nil) { move(to: restingFrame(), animated: animated, completion: completion) }
+    func settle(animated: Bool) { move(to: restingFrame(), animated: animated) }
 
     private func screensChanged() {
         guard isOpen else { return }
@@ -384,7 +384,6 @@ final class FloatingPlayer: NSObject {
         endPeek()
         holdScreen()   // the one it was on may have gone
         settle(animated: false)
-        updatePicture()
     }
 
     private func observeAspect() {
@@ -422,15 +421,15 @@ final class FloatingPlayer: NSObject {
     // MARK: Moving
 
     /// A short display-linked spring, since a window can't have a layer's; the link exists only while moving. Reduce Motion just goes there.
-    func move(to target: NSRect, animated: Bool, completion: (() -> Void)? = nil) {
+    func move(to target: NSRect, animated: Bool) {
         guard let panel, let stage else { return }
         cancelSpring()
         guard animated, !Motion.reduced, panel.isVisible, panel.frame != target else {
             panel.setFrame(target, display: true)
-            finishedMoving(completion)
+            finishedMoving()
             return
         }
-        springFrom = panel.frame; springTo = target; springStart = CACurrentMediaTime(); springEnded = completion
+        springFrom = panel.frame; springTo = target; springStart = CACurrentMediaTime()
         let link = stage.displayLink(target: self, selector: #selector(springStep))
         link.add(to: .main, forMode: .common)
         springLink = link
@@ -452,21 +451,19 @@ final class FloatingPlayer: NSObject {
     }
 
     private func finishSpring() {
-        let completion = springEnded
-        springLink?.invalidate(); springLink = nil; springEnded = nil
+        cancelSpring()
         panel?.setFrame(springTo, display: true)
-        finishedMoving(completion)
+        finishedMoving()
     }
 
-    func cancelSpring() {
-        guard springLink != nil else { return }
-        springLink?.invalidate(); springLink = nil; springEnded = nil
-    }
+    /// Stops it where it is. Whatever does this settles it again after.
+    func cancelSpring() { springLink?.invalidate(); springLink = nil }
 
-    private func finishedMoving(_ completion: (() -> Void)?) {
+    /// A tucked picture lets go only here, once it's out of sight, however many moves it took.
+    private func finishedMoving() {
         panel?.invalidateShadow()
+        updatePicture()
         syncHover()
-        completion?()
     }
 
     /// A window that moves out from under a still pointer gets no exit event, which would leave the clock running.
