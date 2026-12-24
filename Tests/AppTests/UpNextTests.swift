@@ -4,19 +4,21 @@ import TubeCore
 @testable import TestSupport
 @testable import FeatherTube
 
-/// Up Next as the player goes through it.
+/// Up Next as the player goes through it: at the end of a video, by itself or by Next, and past what YouTube won't play.
 @MainActor @Suite struct UpNextTests {
     let first = FeedVideo.sample(1, duration: 60), second = FeedVideo.sample(2, duration: 60), third = FeedVideo.sample(3, duration: 60)
 
-    /// A player and its queue.
+    /// A player and its queue, and a YouTube that won't play some of it.
     @MainActor final class Setup {
         let library = PlaybackLibrary.empty(), reports = WatchReporterTests.Reports()
         private(set) var asked: [String?] = [], finished: [String] = []
         private(set) var model: PlayerModel!
-        init(_ queue: [FeedVideo]) {
+        init(_ queue: [FeedVideo], refusing refused: FeedVideo? = nil, after answer: Answer<Void>? = nil) {
             model = PlayerModel.quiet(library: library, reports: reports.reporter) { [unowned self] url in
                 asked.append(VideoLink.videoID(in: url))
-                return .minute()
+                guard url == refused?.url else { return .minute() }
+                try await answer?()
+                throw AppFailure(message: "This video is private.")
             }
             model.onWatchFinished = { [unowned self] video, reachedEnd, _ in if reachedEnd { finished.append(video.id) } }
             queue.forEach { library.enqueue($0) }
@@ -47,5 +49,64 @@ import TubeCore
         #expect(setup.asked == [first.id, second.id])
         model.stop()
         #expect(setup.finished == [first.id])
+    }
+
+    /// Private, for members, not started yet: it stays in Up Next, and doesn't hold up the rest.
+    @Test(arguments: [false, true]) func whatYouTubeWontPlayIsPassedOver(floating: Bool) async {
+        let setup = Setup([second, third], refusing: second), model = setup.model!
+        model.openVideo(first)
+        await setup.playing(first)
+        if floating { model.floatingPlayerChanged(open: true) }   // where the first one's end stays up meanwhile
+        setup.end()
+        await setup.playing(third)
+        #expect(model.error == "Skipped “\(second.title)”. This video is private." && model.playbackFailure == nil)
+        await until({ setup.library.queue.map(\.id) == [second.id] })
+        setup.end()
+        await until({ model.phase == .ended })
+        #expect(setup.asked == [first.id, second.id, third.id], "nor is it asked for again at every end")
+        model.stop()
+    }
+
+    @Test func nextGoesPastTheOneThatFailed() async {
+        let setup = Setup([second, third], refusing: second), model = setup.model!
+        model.openVideo(second)
+        await until({ model.phase == .failed })
+        #expect(model.playbackFailure == FailureMessage.Kind.privateVideo.message && model.currentVideo?.id == second.id, "chosen by hand, it says so in its place")
+        #expect(setup.library.nextVideo?.id == third.id)
+        model.stop()
+    }
+
+    /// An answer can be there at once (a prefetch that failed): each open then starts inside the last one's failure.
+    @Test func theOneAfterARefusalCanBeStopped() async {
+        let answer = Answer<Void>(), library = PlaybackLibrary.empty(), playable = third
+        var cancelled: Bool?
+        let model = PlayerModel.quiet(library: library) { url in
+            guard url == playable.url else { throw AppFailure(message: "This video is private.") }
+            try await answer()
+            cancelled = Task.isCancelled
+            return .minute()
+        }
+        library.enqueue(second); library.enqueue(third)
+        model.openVideo(first, trigger: .queue)
+        #expect(answer.isWaiting && model.currentVideo?.id == third.id)
+        #expect(model.error == "Skipped “\(second.title)”. This video is private.", "the last one, as when they take their time")
+        model.stop()
+        answer.give(())
+        await until({ cancelled != nil })
+        #expect(cancelled == true)
+    }
+
+    @Test(arguments: [true, false]) func pausedOrToldToStopThereItStays(paused: Bool) async {
+        let answer = Answer<Void>(), setup = Setup([second, third], refusing: second, after: answer), model = setup.model!
+        if !paused { model.stopAfterQueuedID = second.id }
+        model.openVideo(first)
+        await setup.playing(first)
+        setup.end()
+        await until({ answer.isWaiting })
+        if paused { model.togglePlayback() }
+        answer.give(())
+        await until({ model.phase == .failed })
+        #expect(model.currentVideo?.id == second.id && setup.asked == [first.id, second.id] && setup.library.queue.count == 2)
+        model.stop()
     }
 }

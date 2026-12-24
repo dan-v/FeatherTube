@@ -40,9 +40,10 @@ import TubeCore
 
         // An open's failure. Every combination of the facts that route it, against the rules spelled out once more.
         var claims = 0
-        for bits in 0..<(1 << 12) {
+        for bits in 0..<(1 << 13) {
             func bit(_ n: Int) -> Bool { bits & (1 << n) != 0 }
             var f = FailureRoute.OpenFailure()
+            f.refused = bit(0); f.superseded = bit(12)
             f.decoding = bit(1); f.av1Retryable = bit(2); f.connectionFailure = bit(3); f.resolved = bit(4)
             f.switching = bit(5); f.keptSelectionPlaysOn = bit(6); f.hasItem = bit(7); f.itemIsFailed = bit(7) && bit(8); f.ended = bit(9)
             f.wantsToPlay = bit(10); f.queue = bit(11)
@@ -55,7 +56,8 @@ import TubeCore
             else if !f.decoding && !unreachable && f.resolved && claimable { expected = .reresolve }
             else {
                 let queueAdvance = f.queue && f.ended
-                let shown = FailureRoute.Shown(rollsBack: f.switching, restoresKept: f.keptSelectionPlaysOn, stopsFailedItem: f.hasItem && f.itemIsFailed)
+                let shown = FailureRoute.Shown(rollsBack: f.switching, restoresKept: f.keptSelectionPlaysOn, stopsFailedItem: f.hasItem && f.itemIsFailed,
+                                               goesOn: f.queue && f.refused && !f.superseded)
                 expected = unreachable && (f.wantsToPlay || queueAdvance) && (!f.hasItem || f.itemIsFailed || queueAdvance) ? .waitForNetwork(shown) : .show(shown)
             }
             #expect(route == expected, "Open failure \(f): \(route), expected \(expected)")
@@ -74,6 +76,10 @@ import TubeCore
                      "A failed click in the Floating Player: its video has its menus back, and plays on rather than waiting")
         var next = FailureRoute.OpenFailure(); next.queue = true; next.ended = true; next.hasItem = true; next.connectionFailure = true
         #expect(FailureRoute.open(next, claimable: true) == .waitForNetwork(.init()), "The queue's next video waits for the network")
+        next.connectionFailure = false; next.refused = true
+        #expect(FailureRoute.open(next, claimable: true) == .show(.init(goesOn: true)), "One YouTube won't play doesn't stop the queue")
+        next.superseded = true
+        #expect(FailureRoute.open(next, claimable: true) == .show(.init()), "Paused meanwhile: nothing starts by itself")
         var cold = FailureRoute.OpenFailure(); cold.connectionFailure = true; cold.wantsToPlay = true
         #expect(FailureRoute.open(cold, claimable: true) == .waitForNetwork(.init()),
                      "Couldn't connect: one more try if the path is up, or once it is")

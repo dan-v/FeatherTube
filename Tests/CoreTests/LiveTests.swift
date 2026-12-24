@@ -65,6 +65,16 @@ import TubeCore
         #expect(FailureMessage.Kind.botCheck.retryable && !FailureMessage.Kind.botCheck.videoSpecific && RequestPacer.isThrottle(message: Self.botCheck))
     }
 
+    /// Up Next names what it goes on past, whatever its title says, and the notice shows that as it is.
+    @Test func whatWasSkippedAndWhy() {
+        #expect(FailureMessage.skipped("Home", because: FailureMessage.Kind.privateVideo.message) == "Skipped “Home”. This video is private.")
+        #expect(FailureMessage.skipped("Final", because: FailureMessage.paid(channel: "Peacock", live: true)) == "Skipped “Final”. This is a paid Peacock broadcast.")
+        for kind in FailureMessage.Kind.allCases where kind.videoSpecific {
+            let said = FailureMessage.skipped("Video unavailable. This video is private", because: kind.message)
+            #expect(FailureMessage.summary(said) == said && said.count < 130, "\(said)")
+        }
+    }
+
     /// Helper errors become one of a few causes the player can act on; anything unrecognised is said plainly.
     @Test func failureKinds() {
         let cases: [(String, FailureMessage.Kind)] = [

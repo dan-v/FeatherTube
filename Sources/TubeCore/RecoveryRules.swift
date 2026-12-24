@@ -75,8 +75,10 @@ public enum FailureRoute: Equatable, Sendable {
         public var restoresKept = false
         /// The failed item is still in and reports ready and waiting: paused, or it would be a spinner for good.
         public var stopsFailedItem = false
-        public init(rollsBack: Bool = false, restoresKept: Bool = false, stopsFailedItem: Bool = false) {
-            self.rollsBack = rollsBack; self.restoresKept = restoresKept; self.stopsFailedItem = stopsFailedItem
+        /// YouTube won't play the queue's next video: it goes on to the one after.
+        public var goesOn = false
+        public init(rollsBack: Bool = false, restoresKept: Bool = false, stopsFailedItem: Bool = false, goesOn: Bool = false) {
+            self.rollsBack = rollsBack; self.restoresKept = restoresKept; self.stopsFailedItem = stopsFailedItem; self.goesOn = goesOn
         }
     }
 
@@ -86,6 +88,8 @@ public enum FailureRoute: Equatable, Sendable {
         public var decoding = false, av1Retryable = false
         /// The error says the connection failed.
         public var connectionFailure = false
+        /// YouTube won't play this one, whatever is tried (`FailureMessage.Kind.videoSpecific`).
+        public var refused = false
         /// The stream had resolved (its codec is known) before the failure.
         public var resolved = false
         /// The open was a switch of the video playing.
@@ -97,6 +101,8 @@ public enum FailureRoute: Equatable, Sendable {
         public var wantsToPlay = false
         /// The open was the queue's next video (`OpenTrigger.queue`).
         public var queue = false
+        /// Play or pause was asked for since.
+        public var superseded = false
         public init() {}
 
         /// The queue was moving on from a video that's over.
@@ -113,7 +119,8 @@ public enum FailureRoute: Equatable, Sendable {
         if f.decoding && f.av1Retryable { return .retryWithoutAV1 }
         let unreachable = !f.decoding && f.connectionFailure
         if !f.decoding && !unreachable && f.resolved && claimable() { return .reresolve }
-        let shown = Shown(rollsBack: f.switching, restoresKept: f.keptSelectionPlaysOn, stopsFailedItem: f.hasItem && f.itemIsFailed)
+        let shown = Shown(rollsBack: f.switching, restoresKept: f.keptSelectionPlaysOn, stopsFailedItem: f.hasItem && f.itemIsFailed,
+                          goesOn: f.queue && f.refused && !f.superseded)
         return unreachable && f.waitsForNetwork ? .waitForNetwork(shown) : .show(shown)
     }
 

@@ -67,8 +67,8 @@ public enum FailureMessage {
 
     public static func summary(_ raw: String) -> String {
         let message = said(raw) ?? "Playback could not continue. Try again."
-        // Ours, naming the channel: kept as it is.
-        if message.hasSuffix(paidTail) { return message }
+        // Ours, naming the channel or the video: kept as it is.
+        if message.hasSuffix(paidTail) || message.hasPrefix(skippedHead) { return message }
         let lower = message.lowercased()
         if saysRateLimited(message) { return rateLimited }
         if saysBotCheck(message) { return Kind.botCheck.message }
@@ -85,6 +85,13 @@ public enum FailureMessage {
         if lower.contains("no longer available") || lower.contains("this video is unavailable") || lower == "video unavailable" || lower.hasPrefix("video unavailable.") { return Kind.removed.message }
         return isHelpers(raw) ? unexplained : String(message.prefix(400))
     }
+
+    /// Up Next going on past a video: which one, and the first thing its failure says.
+    public static func skipped(_ title: String, because message: String) -> String {
+        let reason = message.hasSuffix(paidTail) ? paidHeadline(message) : message.components(separatedBy: ". ")[0]
+        return skippedHead + title + "”. " + reason + (reason.hasSuffix(".") ? "" : ".")
+    }
+    private static let skippedHead = "Skipped “"
 
     /// Why playback failed, read from the message `summary` produced, so the player can offer the one action that helps.
     public enum Kind: String, CaseIterable, Sendable {

@@ -48,7 +48,8 @@ struct OpenTicket: Equatable {
     /// Runs the open's work up to its first suspension now, before SwiftUI renders the watch page, so the resolve (or the
     /// prefetched stream's preparation) starts this turn instead of after the render.
     func start(_ work: @escaping @MainActor () async -> Void) {
-        task = Task.immediate { await work() }
+        let ticket = ticket, started = Task.immediate { await work() }
+        if isCurrent(ticket) { task = started }   // one that failed without a wait can have started the next by now
     }
 
     /// The current open got to its end: its resolver is done.

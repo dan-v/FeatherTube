@@ -810,6 +810,7 @@ final class PlayerModel {
         facts.hasItem = player.currentItem != nil
         facts.itemIsFailed = itemIsFailed
         facts.ended = state.ended; facts.wantsToPlay = wantsToPlay; facts.queue = request.trigger == .queue
+        facts.superseded = request.revision != state.intent.revision
         return facts
     }
 
@@ -826,6 +827,7 @@ final class PlayerModel {
         failure.decoding = PlaybackRecovery.isDecodeFailure(error)
         failure.av1Retryable = recovery.canRetryWithoutAV1(codec: resolvedCodec, url: url)
         failure.connectionFailure = FailureMessage.isConnectionFailure(error)
+        failure.refused = FailureMessage.Kind(message: FailureMessage.summary(error.localizedDescription)).videoSpecific
         failure.resolved = !resolvedCodec.isEmpty
         let route = FailureRoute.open(failure, claimable: recovery.canClaim(url.absoluteString))
         if !request.resolver.playbackTimings.isEmpty { startup.details["resolver_timing"] = request.resolver.playbackTimings }
@@ -874,6 +876,12 @@ final class PlayerModel {
         // The stage says what went wrong; the title under it stays the video's, or nothing when it isn't known.
         if player.currentItem == nil { title = video?.title ?? "" }
         if playbackFailure != nil { endCarried() }
+        if let video, FailureMessage.Kind(message: summary).videoSpecific { library?.noteRefused(id: video.id) }
+        // Up Next goes on past it, unless that's the one to stop after.
+        if shown.goesOn, let video, !queueAhead.stops(at: video.id), let next = library?.nextVideo {
+            openVideo(next, revealPlayer: false, trigger: .queue)
+            if self.error == nil { self.error = FailureMessage.skipped(DockMenu.short(video.title), because: summary) }
+        }
     }
 
     private typealias Resolution = (stream: Stream, source: Resolver.PlaybackSource)

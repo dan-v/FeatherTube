@@ -117,7 +117,7 @@ The layout of the controls is settled. Don't rearrange it in passing.
 
 - **Mini picture:** the video in a corner of the window, 320 pt wide, when you browse while it plays.
 - **Floating Player:** over other apps and never taking their keys, except ⌃⌥Space, which moves it out of the way. Hold ⌥ to click through it. It lines up with screen edges and can tuck behind one.
-- **Up Next:** a 360 × 480 popover. Rows drag, and move with ⌥↑ and ⌥↓.
+- **Up Next:** a 360 × 480 popover. Rows drag, and move with ⌥↑ and ⌥↓. What YouTube won't play is passed over with a notice, and keeps its place.
 
 ## 6. Loading, empty and failed
 
