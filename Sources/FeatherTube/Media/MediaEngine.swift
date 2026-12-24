@@ -77,7 +77,7 @@ actor MediaEngine {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, Int)
     private nonisolated let transport: Transport
     nonisolated let challenges: Challenges
-    nonisolated let streams = StreamCache()
+    nonisolated let streams: StreamCache
     private nonisolated let health = Mutex<[String: SourceHealth]>([:])
     /// The account's path as Settings tells it: nil for an answer with its formats, else why there was none.
     private nonisolated let accountHealth: @Sendable (_ failure: String?) -> Void
@@ -89,6 +89,7 @@ actor MediaEngine {
          networkSince: @escaping @Sendable () -> Date = { NetworkConditions.shared.since },
          accountHealth: @escaping @Sendable (String?) -> Void = { failure in Task { @MainActor in NativePremium.noteHealth(failure: failure) } }) {
         self.transport = transport; self.challenges = challenges; self.defaults = defaults; self.networkSince = networkSince; self.accountHealth = accountHealth
+        streams = StreamCache(networkSince: networkSince)
     }
 
     // MARK: The order
@@ -355,25 +356,40 @@ struct Challenges: Sendable {
         stuck: { Solver.shared.stuck })
 }
 
-/// Resolved streams with the time they stop being reusable (their signed URLs' expiry, less a margin). Read in the same turn as a
-/// click, so not behind the engine's queue.
+/// Resolved streams with the time they stop being reusable (their signed URLs' expiry, less a margin). They're signed for the Mac's
+/// public address too, so after a change of network they're handed out only once a new answer shows it's still the same. Read in the
+/// same turn as a click, so not behind the engine's queue.
 final class StreamCache: Sendable {
-    private let kept = Mutex<[String: (stream: Stream, until: Date)]>([:])
+    private struct Entry { let stream: Stream, until: Date, viewer: String?; var network: Date }
+    private let kept = Mutex<[String: Entry]>([:])
+    private let networkSince: @Sendable () -> Date
+    init(networkSince: @escaping @Sendable () -> Date) { self.networkSince = networkSince }
 
-    subscript(key: String) -> Stream? { kept.withLock { $0[key].flatMap { Date() < $0.until ? $0.stream : nil } } }
+    subscript(key: String) -> Stream? {
+        let network = networkSince()
+        return kept.withLock { $0[key].flatMap { Date() < $0.until && $0.network == network ? $0.stream : nil } }
+    }
 
     func keep(_ stream: Stream, for key: String, until: Date) {
-        let now = Date()
+        let now = Date(), new = entry(stream, until: until)
         kept.withLock { kept in
             // Expired answers go (each holds every format's signed URL, the description, captions and storyboards, ~100–200 KB),
             // then the soonest to expire past 32.
             kept = kept.filter { $0.value.until > now }
             if kept.count >= 32, let oldest = kept.min(by: { $0.value.until < $1.value.until })?.key { kept[oldest] = nil }
-            kept[key] = (stream, until)
+            // The Mac only slept, say: what was signed for this address before still answers.
+            if let viewer = new.viewer { for key in kept.keys where kept[key]?.viewer == viewer { kept[key]?.network = new.network } }
+            kept[key] = new
         }
     }
     /// From before the last quit: a newer one stays.
-    func restore(_ stream: Stream, for key: String, until: Date) { kept.withLock { if $0[key] == nil { $0[key] = (stream, until) } } }
+    func restore(_ stream: Stream, for key: String, until: Date) {
+        let old = entry(stream, until: until)
+        kept.withLock { if $0[key] == nil { $0[key] = old } }
+    }
+    private func entry(_ stream: Stream, until: Date) -> Entry {
+        Entry(stream: stream, until: until, viewer: stream.requested_formats?.first.flatMap { MediaAddress.viewer($0.url) }, network: networkSince())
+    }
     func forget(_ key: String) { kept.withLock { $0[key] = nil } }
     func clear() { kept.withLock { $0.removeAll() } }
 }

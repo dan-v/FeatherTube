@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreImage
 import Foundation
+import Synchronization
 import Testing
 import TubeCore
 @testable import TestSupport
@@ -29,12 +30,31 @@ import TubeCore
 
     /// An address that has run out can only be refused, so its stream is as good as unknown.
     @Test func aStreamPastItsTimeIsntHandedOut() {
-        let cache = StreamCache(), now = Date()
+        let cache = StreamCache(networkSince: { .distantPast }), now = Date()
         cache.keep(.minute(), for: "good", until: now + 60)
         cache.restore(.minute(), for: "restored", until: now - 1)
         #expect(cache["good"] != nil && cache["restored"] == nil)
         cache.keep(.minute(), for: "gone", until: now - 1)
         #expect(cache["good"] != nil && cache["gone"] == nil)
+    }
+
+    /// Nor is one signed for the address the Mac had on another network. The next answer says whether that's still its address.
+    @Test func aStreamFromAnotherNetworkIsntHandedOut() throws {
+        func signed(for viewer: String) throws -> FeatherTube.Stream {
+            try stream(#"{"title":"","requested_formats":[{"url":"https://rr1---sn-test.googlevideo.com/videoplayback?ip=\#(viewer)"}]}"#)
+        }
+        let network = Mutex(Date.distantPast), later = Date() + 3600
+        let cache = StreamCache(networkSince: { network.withLock { $0 } })
+        cache.keep(try signed(for: "192.0.2.1"), for: "home", until: later)
+        cache.restore(try signed(for: "192.0.2.1"), for: "restored", until: later)
+        #expect(cache["home"] != nil && cache["restored"] != nil)
+        network.withLock { $0 = Date() }
+        #expect(cache["home"] == nil && cache["restored"] == nil)
+        cache.keep(try signed(for: "198.51.100.7"), for: "away", until: later)
+        #expect(cache["away"] != nil && cache["home"] == nil && cache["restored"] == nil)
+        network.withLock { $0 = Date() + 1 }
+        cache.keep(try signed(for: "192.0.2.1"), for: "back", until: later)
+        #expect(cache["home"] != nil && cache["restored"] != nil && cache["away"] == nil)
     }
 
     /// A look-ahead that fails for one video doesn't hold back every other.
