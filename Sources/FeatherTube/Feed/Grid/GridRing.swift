@@ -81,7 +81,7 @@ import TubeCore
         ring.isHidden = index == nil
         guard let index, let paint = grid.paint else { return }
         ring.borderColor = paint.ring
-        ring.frame = GridPaint.ringFrame(around: grid.pictureFrame(index))
+        GridPaint.put(ring, around: grid.pictureFrame(index), radius: grid.content.shape.radius)
     }
 
     func end() { ended = true; rest?.cancel() }

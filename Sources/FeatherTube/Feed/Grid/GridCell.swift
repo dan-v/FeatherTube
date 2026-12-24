@@ -203,7 +203,7 @@ struct GridCard: Equatable {
         let ring = pickedRing ?? { let ring = GridPaint.ringLayer(); root.addSublayer(ring); pickedRing = ring; return ring }()
         ring.borderColor = paint.pickedRing
         ring.isHidden = false
-        ring.frame = GridPaint.ringFrame(around: picture.frame)
+        GridPaint.put(ring, around: picture.frame, radius: picture.cornerRadius)
     }
 
     /// The little give of a pressed card.
@@ -347,10 +347,11 @@ final class StillLayers: NSObject, CALayerDelegate, @unchecked Sendable {   // h
 
     /// The ring sits 4 pt outside the picture, its corners concentric with it.
     static func ringFrame(around picture: CGRect) -> CGRect { picture.insetBy(dx: -4, dy: -4) }
+    static func put(_ ring: CALayer, around picture: CGRect, radius: CGFloat) { ring.frame = ringFrame(around: picture); ring.cornerRadius = radius + 4 }
     static func ringLayer() -> CALayer {
         let ring = CALayer()
         ring.delegate = StillLayers.shared
-        ring.borderWidth = 2.5; ring.cornerRadius = Radius.card + 4; ring.cornerCurve = .continuous
+        ring.borderWidth = 2.5; ring.cornerCurve = .continuous
         return ring
     }
 }

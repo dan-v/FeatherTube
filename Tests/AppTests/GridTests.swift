@@ -396,6 +396,16 @@ import TubeCore
         app.playback.stop()
     }
 
+    /// A playlist's pictures are small and less round than a card's.
+    @Test func theRingIsAsRoundAsThePictureItIsAround() throws {
+        for (shape, radius) in [(GridShape(cardWidth: 320), Radius.card), (GridShape(rowWidth: 990), Radius.control)] {
+            let stage = stage { $0.shape = shape }
+            stage.grid.ring?.put(on: 0)
+            let ring = try #require(stage.grid.layer?.sublayers?.first { $0.zPosition == 6 && !$0.isHidden })
+            #expect(ring.cornerRadius == radius + 4 && ring.frame.minX == stage.grid.pictureFrame(0).minX - 4)
+        }
+    }
+
     @Test func aHeadingCoversCardsButNotTheRingOfTheRowUnderIt() async throws {
         let stage = stage([6, 30]), paint = try #require(stage.grid.paint)
         func near(_ point: CGPoint, _ color: CGColor) throws -> Bool {
