@@ -52,12 +52,13 @@ import TubeCore
     }
 
     @Test func withEveryCardDismissedThereIsStillMoreToLoad() async {
-        /// How long the page is once its cards have gone.
+        /// How long the page is once its cards have gone. Until the message is laid out, which is 320 pt by itself, the page guesses.
         func length(all: Bool) async -> CGFloat {
             let stage = await onPopular(all: all)
             stage.app.edits.dismiss([.sample(5), .sample(6), .sample(7)])
-            await until({ stage.layOut(); return stage.grid == nil })
-            return stage.scroll?.documentView?.frame.height ?? 0
+            func length() -> CGFloat { stage.layOut(); return stage.grid == nil ? stage.scroll?.documentView?.frame.height ?? 0 : 0 }
+            await until({ length() > 320 }, "the message")
+            return length()
         }
         let whole = await length(all: true), longer = await length(all: false)
         #expect(longer >= whole + 40, "Load More")
