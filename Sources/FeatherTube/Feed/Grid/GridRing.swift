@@ -14,6 +14,7 @@ import TubeCore
         self.grid = grid; self.app = app; self.page = page
         ring.zPosition = 6; ring.isHidden = true
         grid.layer?.addSublayer(ring)
+        app.ringedVideo = { [weak self] in self?.card }
         watch()
     }
 

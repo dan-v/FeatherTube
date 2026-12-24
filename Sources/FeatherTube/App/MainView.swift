@@ -124,8 +124,8 @@ struct PaletteLayer: View {
             PaletteCommand(command.title(app), command.symbol(app), { command.perform(app) }, id: "cmd:" + command.rawValue, keys: command.keys)
         }
         // The selected card's actions, by name and key, as the grid's keys and the card's menu have them.
-        if let id = app.ringed, !app.expandedPlayer, let video = app.loadedVideos.first(where: { $0.id == id }) {
-            let queued = app.playbackLibrary.isQueued(id)
+        if !app.expandedPlayer, let video = app.ringedVideo() {
+            let id = video.id, queued = app.playbackLibrary.isQueued(id)
             let detail = "Selected video"
             commands += [
                 PaletteCommand("Play “\(video.title)”", "play.fill", { app.play(video) }, id: "sel:play", detail: detail, keys: "↩"),

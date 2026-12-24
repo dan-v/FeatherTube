@@ -38,6 +38,9 @@ final class AppModel {
     /// The card with the arrow keys' ring, a video or a channel; nil while the pointer drives. Where the arrows go on from after that is
     /// the page's to remember (`PageMemory.ring`).
     var ringed: String?
+    /// The video with the ring while it's in sight, whatever page it's on: what ⌘K acts on, as the grid's keys do. The grid on show
+    /// answers (`GridRing`).
+    @ObservationIgnored var ringedVideo: () -> FeedVideo? = { nil }
     /// What a key just did where the card doesn't show it, said briefly at the foot of the window (`ConfirmationNotice`).
     private(set) var confirmation: (text: String, id: UUID)?
     func confirm(_ text: String) { confirmation = (text, UUID()) }
