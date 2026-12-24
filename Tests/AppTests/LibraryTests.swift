@@ -125,6 +125,16 @@ import TubeCore
         #expect(library.accountHistoryVideos.count == 1)
     }
 
+    /// Far down this Mac's history, nothing of YouTube's is being read yet.
+    @Test func theOtherHistoryWaitsForNoTop() async {
+        let library = library()
+        library.selection = .history
+        library.setFeedScrolled(true)
+        library.selectHistorySource(.youtube)
+        await give([.sample(1)], to: feeds.history, for: library)
+        #expect(library.accountHistoryVideos == [.sample(1)] && !library.page("history").hasNews)
+    }
+
     // MARK: Signing in and out
 
     /// As a sign-in or a sign-out is announced.

@@ -55,8 +55,8 @@ private struct FeedPageView: View {
     private var historyQuery: String { isLocalHistory ? app.navigator.searchText.trimmingCharacters(in: .whitespaces) : "" }
     private var anchorKey: String {
         page + (search.map { "\u{1F}\($0.query)\u{1F}\($0.channel ?? "")\u{1F}\($0.filter.hashValue)" } ?? "")
-            // A channel's tabs and sorts are different lists: each keeps its own place (Popular's isn't Latest's).
-            + (channel != nil ? "\u{1F}\(channelTab)\u{1F}\(channelSort)" : "")
+            // A channel's tabs and sorts are different lists, and so are the two histories: each keeps its own place (Popular's isn't Latest's).
+            + (channel != nil ? "\u{1F}\(channelTab)\u{1F}\(channelSort)" : route == .history ? "\u{1F}\(library.historySource)" : "")
     }
     private var metrics: GridMetrics {
         let content = width - 2 * TubeStyle.gutter
@@ -327,6 +327,8 @@ private struct FeedPageView: View {
     /// The page is where it was left, or at its top: where that is says whether a refresh held for the way back goes in.
     private func settled() {
         guard library.selection == route else { return }
+        // Said of the list before it, if there was one on this page.
+        grid.away = nil
         library.scrollSettled(away: (grid.view?.pageOffset ?? 0) > 120)
     }
 

@@ -354,6 +354,8 @@ final class Library {
         guard historySource != source else { return }
         historySource = source
         if selection == .history {
+            // Another list, on screen from its own place: an answer for it doesn't wait for the last one's top.
+            resetFeedUpdateHold()
             if source == .local, requests.page == "history" { cancelRefresh() }
             else { loadSelectedPageIfNeeded() }
         }
