@@ -1,0 +1,3 @@
+import FeatherTube
+
+FeatherTubeApp.main()
