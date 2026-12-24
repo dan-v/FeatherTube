@@ -217,7 +217,7 @@ extension LibraryTests {
         await give([.sample(3)], to: feeds.home, for: library)
         library.refresh(recommended: true)
         await fail(feeds.home, AppFailure(message: "WARNING: repeated detail\nERROR: [youtube:tab] UC______________________: YouTube said: This channel does not exist.\n"), for: library)
-        #expect(library.pageErrorSummary == "This channel does not exist.")
+        #expect(library.pageError.map(FailureMessage.pageSummary) == "This channel does not exist.")
         #expect(library.error == nil && library.homeVideos == [.sample(3)])
         library.selection = .search()
         #expect(library.pageError == nil)

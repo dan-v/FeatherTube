@@ -55,6 +55,7 @@ private struct FeedPageView: View {
     /// History's own toolbar search: what you type narrows it by title or channel as you type, here, with no request.
     /// Read only on History, so typing elsewhere doesn't redraw other pages.
     private var historyQuery: String { isLocalHistory ? app.navigator.searchText.trimmingCharacters(in: .whitespaces) : "" }
+    private var shown: ShownList { ShownList(library: library, page: page, tab: channelTab, sort: channelSort) }
     /// What this list remembers. A channel's tabs and orders are lists of their own: Popular's place isn't Latest's.
     private var list: PageMemory {
         app.navigator.memory(of: route.channelID == nil ? key : key + "\u{1F}\(channelTab)\u{1F}\(channelSort)")
@@ -84,13 +85,7 @@ private struct FeedPageView: View {
         case .history: return isLocalHistory ? app.playbackLibrary.history.map(\.video) : library.accountHistoryVideos
         case .latest: return library.videos
         case .playlist: return library.videos(forPlaylistPage: page)
-        default:
-            switch channelTab {
-            case .videos where channelSort != .latest: return library.channelPages.uploads(of: page, by: channelSort).videos
-            case .videos: return library.videos(forChannelID: page)
-            case .live: return library.channelPages.streams(of: page).videos
-            case .playlists, .about: return []
-            }
+        default: return shown.isPagesOwn ? library.videos(forChannelID: page) : shown.videos?.videos ?? []
         }
     }
 
@@ -231,17 +226,17 @@ private struct FeedPageView: View {
             if route.isSearch { SearchFilters().padding(.bottom, Space.s16) }
             if let found = searchExtras { SearchExtrasRows(found: found, grid: cardGrid).padding(.bottom, GridMetrics.rowSpacing) }
             // Over videos already showing, a banner; with nothing to show, the empty state says it alone.
-            if let error = library.pageError, !listing.isEmpty { errorBanner(error).padding(.bottom, GridMetrics.rowSpacing) }
+            if let failure = shown.failure, !shown.isEmpty(listing) { errorBanner(failure).padding(.bottom, GridMetrics.rowSpacing) }
             if let channel, channelTab == .playlists { channelPlaylists(channel) }
             else if let channel, channelTab == .about { channelAbout(channel) }
             else if width == 0 {}   // nothing is listed yet, which isn't a page with nothing on it
             else if listing.isEmpty {
                 empty(state, metrics: metrics)
-                if channelTab == .videos, channelSort == .latest, let more, !library.refreshing, library.pageError == nil { continuationControl(more) }
+                if let list = shown.continued, !shown.loading, shown.failure == nil { continuationControl(list) }
             }
             else {
                 FeedGrid(content: gridContent(listing, metrics: metrics), hooks: hooks(listing), handle: grid, page: list, scrolled: scrolled, settled: settled)
-                if let more { moreFooter(more).padding(.top, metrics.rowGap) }
+                if let list = shown.continued { moreFooter(list).padding(.top, metrics.rowGap) }
             }
         }
     }
@@ -340,43 +335,28 @@ private struct FeedPageView: View {
 
     private var layoutVideos: [FeedVideo] { grid.videos }
 
-    /// A list with a next page, and how it's asked for: the page's own, or a channel's videos in another order.
-    private struct More {
-        let list: Page
-        /// `retry`: after a failure, or a page that added nothing.
-        let load: (_ retry: Bool) -> Void
-    }
-    private var more: More? {
-        guard channelTab == .videos else { return nil }
-        guard channelSort == .latest else {
-            let list = library.channelPages.uploads(of: page, by: channelSort)
-            return list.more == nil ? nil : More(list: list) { list.loadMore(retry: $0) }
-        }
-        return library.hasMore(page) ? More(list: library.page(page)) { library.loadMore(page, retry: $0) } : nil
-    }
-
     /// The next page is fetched while the grid's end is within a screen of view, so it's usually there before you are. Refused, because
     /// another page is being read or a video covers this one, it's asked for again on the next scroll or once that's over.
     ///
     /// Asked of the grid, not the placeholders under it, whose last place can be from before a page arrived: trusting that loaded a big
     /// channel page after page, to its first video.
     private func askForMore() {
-        if grid.view?.endInView == true, !app.expandedPlayer, let more { more.load(false) }
+        if grid.view?.endInView == true, !app.expandedPlayer { shown.loadMore() }
     }
     /// How SwiftUI asks: once the new rows are laid out. Its callbacks can also run inside the scroll's own request, before that is noted
     /// as under way, and would make a second one.
     private func askSoon() { DispatchQueue.main.async { askForMore() } }
 
-    @ViewBuilder private func moreFooter(_ more: More) -> some View {
-        if more.list.moreError != nil || more.list.manualContinuation {
-            continuationControl(more)
+    @ViewBuilder private func moreFooter(_ list: Page) -> some View {
+        if list.moreError != nil || list.manualContinuation {
+            continuationControl(list)
         } else {
             // The shape of what's coming, so the next page settles into place instead of replacing a spinner.
             skeletonRow
                 .onGeometryChange(for: Bool.self, of: { proxy in
                     proxy.frame(in: .named("feed-scroll")).minY < 2 * (proxy.bounds(of: .named("feed-scroll"))?.height ?? 0)
                 }) { near in if near { askSoon() } }
-                .modifier(OnceFree(list: more.list, then: askSoon))
+                .modifier(OnceFree(list: list, then: askSoon))
         }
     }
 
@@ -414,28 +394,29 @@ private struct FeedPageView: View {
         .accessibilityElement().accessibilityLabel("Loading more videos")
     }
 
-    @ViewBuilder private func continuationControl(_ more: More) -> some View {
-        if more.list.loadingMore {
+    @ViewBuilder private func continuationControl(_ list: Page) -> some View {
+        if list.loadingMore {
             InlineProgress(text: "Loading more videos…")
                 .frame(maxWidth: .infinity, minHeight: 40)
-        } else if let message = more.list.moreError {
-            InlineBanner(text: message) { if library.pageNeedsAccount { reconnectButton } else { Button("Try Again") { more.load(true) } } }
+        } else if let message = list.moreError {
+            InlineBanner(text: message) { if shown.failure?.needsAccount == true { reconnectButton } else { Button("Try Again") { shown.loadMore(retry: true) } } }
         } else {
-            Button("Load More Videos") { more.load(true) }.pageButtons()
+            Button("Load More Videos") { shown.loadMore(retry: true) }.pageButtons()
                 .frame(maxWidth: .infinity, minHeight: 40)
         }
     }
 
     /// What stands where the cards would: the page's own, or the channel tab's or order's.
     private var state: EmptyFeed {
-        if channel != nil, channelTab == .live || channelSort != .latest {
-            let live = channelTab == .live
-            let list = live ? library.channelPages.streams(of: page) : library.channelPages.uploads(of: page, by: channelSort)
-            return .list(loading: list.refreshing || list.read == nil, failure: list.error?.localizedDescription,
-                         failed: live ? "Couldn’t load live streams" : "Couldn’t load videos", none: live ? EmptyFeed.noStreams : EmptyFeed.noUploads)
+        guard shown.isPagesOwn else {
+            let (failed, none) = switch channelTab {
+            case .live: ("Couldn’t load live streams", EmptyFeed.noStreams)
+            case .playlists: ("Couldn’t load playlists", EmptyFeed.noPlaylists)
+            default: ("Couldn’t load videos", EmptyFeed.noUploads)
+            }
+            return .list(loading: shown.loading, failure: shown.failure?.message, failed: failed, none: none)
         }
-        return .page(route, loading: library.refreshing,
-                     failure: library.pageError.map { .init(message: $0, needsAccount: library.pageNeedsAccount) },
+        return .page(route, loading: shown.loading, failure: shown.failure,
                      unknownChannel: route.channelID != nil && library.selectedChannel == nil,
                      search: .init(query: library.searchQuery, inChannel: library.searchChannel != nil, filtered: library.searchFilter != SearchFilter()),
                      historyQuery: historyQuery, localHistory: isLocalHistory)
@@ -470,9 +451,8 @@ private struct FeedPageView: View {
 
     /// The tab or order on screen, or the page.
     private func tryAgain() {
-        guard let channel, channelTab != .videos || channelSort != .latest else { app.retryPage(); return }
-        if channelTab == .videos { library.channelPages.load(channelSort, of: channel, force: true) }
-        else { library.channelPages.load(channelTab, of: channel, force: true) }
+        if let channel, library.channelPages.refreshShown(channel) { return }
+        app.retryPage()
     }
 
     private var reconnectButton: some View {
@@ -480,40 +460,36 @@ private struct FeedPageView: View {
             .disabled(app.session.connecting)
     }
 
-    private func errorBanner(_ error: String) -> some View {
-        InlineBanner(text: library.pageErrorSummary ?? error, dismiss: library.dismissPageError) {
-            if library.pageNeedsAccount {
+    private func errorBanner(_ failure: EmptyFeed.Failure) -> some View {
+        InlineBanner(text: FailureMessage.pageSummary(failure.message), dismiss: shown.dismissFailure) {
+            if failure.needsAccount {
                 reconnectButton
             } else {
-                Button("Try Again", action: app.retryPage).disabled(library.refreshing)
+                Button("Try Again", action: tryAgain).disabled(shown.loading)
             }
         }
     }
 
     /// A channel's playlists in the feed's columns; each opens the playlist page.
     @ViewBuilder private func channelPlaylists(_ channel: Channel) -> some View {
-        let shown = grid, grid = cardGrid
+        let handle = grid, grid = cardGrid
         if let playlists = library.channelPages.playlists.values[channel.id], !playlists.isEmpty {
             LazyVStack(alignment: .leading, spacing: 0) { ForEach(stride(from: 0, to: playlists.count, by: grid.columns).map { $0 }, id: \.self) { start in
                 HStack(alignment: .top, spacing: GridMetrics.spacing) {
                     ForEach(playlists[start..<min(start + grid.columns, playlists.count)]) { PlaylistCard(playlist: $0, width: grid.cardWidth) }
                 }
                 .padding(.bottom, grid.rowGap)
-            } }.background(ListPlace(page: list, isShown: { shown.list === $0 }))
+            } }.background(ListPlace(page: list, isShown: { handle.list === $0 }))
         } else {
-            let tab = library.channelPages.playlists
-            empty(.list(loading: tab.loading.contains(channel.id) || tab.values[channel.id] == nil, failure: tab.errors[channel.id],
-                        failed: "Couldn’t load playlists", none: EmptyFeed.noPlaylists), metrics: grid)
+            empty(state, metrics: grid)
         }
     }
 
     @ViewBuilder private func channelAbout(_ channel: Channel) -> some View {
         if let about = library.channelPages.about.values[channel.id] {
             ChannelAboutText(page: about)
-        } else if let message = library.channelPages.about.errors[channel.id] {
-            PageMessage(failed: "Couldn’t load this channel’s details", message) {
-                Button("Try Again") { library.channelPages.load(.about, of: channel, force: true) }.pageButtons()
-            }
+        } else if let failure = shown.failure {
+            PageMessage(failed: "Couldn’t load this channel’s details", failure.message) { Button("Try Again", action: tryAgain).pageButtons() }
         } else {
             InlineProgress(text: "Loading…").frame(maxWidth: .infinity, minHeight: 320)
         }
@@ -522,7 +498,7 @@ private struct FeedPageView: View {
     /// The banner, the avatar and what YouTube says of the channel, then its tabs and, on Videos, the order chips.
     private func channelHeader(_ channel: Channel) -> some View {
         ChannelHeaderView(channel: channel, header: library.header(forChannelID: channel.id), width: max(0, width - 2 * TubeStyle.gutter),
-                          freshness: FeedFreshness.label(updated: library.lastUpdated(for: page), failed: library.pageError != nil, refreshing: library.refreshing),
+                          freshness: FeedFreshness.label(updated: shown.read, failed: shown.failure != nil, refreshing: shown.loading),
                           tab: $channelTab, sort: $channelSort)
             .onChange(of: channelTab, initial: true) { _, tab in
                 app.navigator.channelViews[channel.id] = (tab, channelSort)

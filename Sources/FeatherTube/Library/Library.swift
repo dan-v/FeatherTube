@@ -152,7 +152,6 @@ final class Library {
     var refreshing: Bool { canRefreshSelection && selectedPageState.refreshing }
     var progress: String { refreshing ? selectedPageState.progress : "" }
     var pageError: String? { canRefreshSelection ? selectedPageState.error?.localizedDescription : nil }
-    var pageErrorSummary: String? { pageError.map(FailureMessage.pageSummary) }
     var pageNeedsAccount: Bool { canRefreshSelection && selectedPageState.error is SessionRejected }
     var error: String?
     /// When the Latest shown was read: what the sidebar's "updated" says, what its freshness is judged by, and how far back the next
