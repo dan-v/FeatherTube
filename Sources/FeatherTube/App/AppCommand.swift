@@ -237,7 +237,7 @@ enum AppCommand: String, CaseIterable {
         case .forward: app.goForward()
         case .shortcuts: MainWindow.front { app.showingShortcuts.toggle() }
         case .palette: MainWindow.front { app.showingPalette.toggle() }
-        case .sidebar: withAnimation(Motion.snappy) { app.sidebarVisible.toggle() }
+        case .sidebar: withAnimation(Motion.move) { app.sidebarVisible.toggle() }
         case .upNext: MainWindow.front { app.showingQueue.toggle() }
         case .dismissed: app.showDismissed.toggle()
         case .selectVideos: app.selectVideosRequest &+= 1

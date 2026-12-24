@@ -60,7 +60,7 @@ final class CompactScrubPreview: NSView {
         guard shown ? (isHidden || hiding) : !isHidden else { return }
         fades &+= 1; let fade = fades
         hiding = !shown
-        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : (shown ? 0.12 : 0.1)
+        let duration = Motion.reduced ? 0 : (shown ? Motion.fastSeconds : 0.1)
         if shown, isHidden { alphaValue = 0; isHidden = false }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = duration

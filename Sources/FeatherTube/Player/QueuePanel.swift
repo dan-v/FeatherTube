@@ -54,7 +54,7 @@ struct QueuePanel: View {
                             for (step, video) in moved.enumerated() { move(video, insertion + step) }
                         }
                 }.listStyle(.inset).scrollContentBackground(.hidden)
-                    .animation(Motion.snappy, value: library.queue.map(\.id))
+                    .animation(Motion.move, value: library.queue.map(\.id))
                     .focused($listFocused)
                     // Open, the keys are the list's: the first row, or where it was.
                     .onAppear { if selected.map(library.isQueued) != true { selected = library.queue.first?.id }; listFocused = true }

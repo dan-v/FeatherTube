@@ -180,7 +180,7 @@ private struct SwipeIndicator: View {
                     .accessibilityHidden(true)
             }
         }
-        .animation(Motion.reduced ? nil : Motion.snappy, value: ready)
+        .animation(Motion.move, value: ready)
         .allowsHitTesting(false)
     }
 }
@@ -409,7 +409,7 @@ private struct DetailColumn: View {
     @ToolbarContentBuilder private func toolbar(expanded: Bool) -> some ToolbarContent {
         // Sidebar and Back share one glass capsule on the left (the system toggle is replaced so they sit together).
         ToolbarItem(placement: .navigation) {
-            Button { withAnimation(Motion.snappy) { app.sidebarVisible.toggle() } } label: {
+            Button { withAnimation(Motion.move) { app.sidebarVisible.toggle() } } label: {
                 Label(app.sidebarVisible ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left").fontWeight(.medium)
             }.help(app.sidebarVisible ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)")
         }

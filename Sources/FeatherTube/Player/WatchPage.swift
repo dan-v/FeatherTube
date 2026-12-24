@@ -76,7 +76,7 @@ struct WatchPage: View {
                     PlayerStage(height: stage.height, availableWidth: stage.width)
                         .frame(width: stage.width, height: stage.height)
                         .clipShape(RoundedRectangle(cornerRadius: WatchLayout.cornerRadius, style: .continuous))
-                        .animation(Motion.snappy, value: stage)
+                        .animation(Motion.move, value: stage)
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { app.playerFrame = $0 }
                         // Mostly scrolled out of view: the mini picture takes over, in the corner (MiniPicture).
                         .onGeometryChange(for: Bool.self, of: { $0.frame(in: .named(WatchLayout.scrollSpace)).maxY < 80 }) { away in
@@ -95,7 +95,7 @@ struct WatchPage: View {
                 }.frame(maxWidth: .infinity, alignment: .top)
             }
             .coordinateSpace(name: WatchLayout.scrollSpace)
-            .onChange(of: app.watchTopRequest) { _, _ in withAnimation(Motion.scroll) { reader.scrollTo("watchTop", anchor: .top) } }
+            .onChange(of: app.watchTopRequest) { _, _ in withAnimation(Motion.move) { reader.scrollTo("watchTop", anchor: .top) } }
             .modifier(WatchScrolling(reader: reader))
             // A new video, not a switch of the same one (quality, audio, a recovery): those keep your place.
             .onChange(of: playback.currentVideo?.id) { _, _ in reader.scrollTo("watchTop", anchor: .top) }
@@ -432,7 +432,7 @@ private struct WatchDescription: View {
             #endif
     }
 
-    private func toggle() { withAnimation(Motion.snappy) { expanded.toggle() } }
+    private func toggle() { withAnimation(Motion.move) { expanded.toggle() } }
 
     /// Plain text on the page, three lines of it until it's opened. Folded, a click anywhere on it opens it; open, the text is selectable.
     private func description(_ description: AttributedString, canMeasureOverflow: Bool) -> some View {
