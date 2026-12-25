@@ -152,6 +152,8 @@ bundle_tools() {
   fi
   rm -rf "$resources/HelperPlugins"
   cp -R Resources/HelperPlugins "$resources/HelperPlugins"
+  # The licences ask to go wherever the programs do.
+  cp LICENSE THIRD_PARTY.md "$resources/"
 }
 
 # Each checkout has its own app, pipe, data folder and bundle ID, so several can run at once without sharing preferences or saved

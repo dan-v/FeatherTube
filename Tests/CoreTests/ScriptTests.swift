@@ -61,7 +61,7 @@ private final class Checkout {
             "python3": "[[ $3 != swap ]] || exec /usr/bin/python3 \"$@\"\n" + python,
         ].merging(others) { $1 }, files: [
             "Resources/Info.plist": "", "Resources/HelperPlugins/plugin.py": "", ".tools/resolver/yt-dlp_macos": "", ".tools/deno": "deno", ".tools/versions.json": "{}",
-            installed: "old",
+            "LICENSE": "ours", "THIRD_PARTY.md": "theirs", installed: "old",
         ])
     }
     private let installed = "Applications/FeatherTube.app/Contents/MacOS/FeatherTube"
@@ -76,6 +76,8 @@ private final class Checkout {
         let checkout = try appBuilder()
         #expect(try checkout.yt("app") == 0, "\(checkout.said)")
         #expect(checkout.read(installed) == "new\n" && checkout.read("Applications/FeatherTube.app/Contents/Resources/deno") == "deno")
+        #expect(checkout.read("Applications/FeatherTube.app/Contents/Resources/LICENSE") == "ours")
+        #expect(checkout.read("Applications/FeatherTube.app/Contents/Resources/THIRD_PARTY.md") == "theirs")
         #expect(try checkout.names(in: "Applications") == ["FeatherTube.app"])
     }
 
