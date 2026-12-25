@@ -63,4 +63,4 @@ The first time, copy `dist/FeatherTube.app` to `/Applications` yourself. `script
 
 [RELEASING.md](RELEASING.md) covers CI and releases, and [DESIGN.md](DESIGN.md) has the design rules.
 
-The app bundles [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://github.com/denoland/deno), which `scripts/yt setup` downloads from their own releases. yt-dlp's source is under the Unlicense, but its built executable includes code under the GPLv3 or later ([its licences](https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt)). Deno is under the MIT licence. Segments to skip come from [SponsorBlock](https://sponsor.ajay.app).
+The app bundles [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://github.com/denoland/deno), which `scripts/yt setup` downloads from their own releases. [THIRD_PARTY.md](../THIRD_PARTY.md) has their licences, and a copy goes into every built app. Segments to skip come from [SponsorBlock](https://sponsor.ajay.app).

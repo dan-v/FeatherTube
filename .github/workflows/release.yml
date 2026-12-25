@@ -112,6 +112,8 @@ jobs:
           xattr -dr com.apple.quarantine "/Applications/$NAME.app"
           \`\`\`
 
+          It contains yt-dlp and Deno. [Their licences and source](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/THIRD_PARTY.md)
+
           SHA-256 \`$(shasum -a 256 "$ZIP" | cut -d' ' -f1)\`
           NOTES
           gh release create "v$VERSION" "$ZIP" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
