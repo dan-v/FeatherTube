@@ -1,0 +1,778 @@
+{
+ "at": "2026-12-26 11:46",
+ "mac": "Apple M1 Pro",
+ "macos": "27.3.1",
+ "videos": [
+  "aqz-KE-bpKQ",
+  "R6MlUcmOul8",
+  "eRsGyueVLvQ",
+  "WhWc3b3KhnY",
+  "mN0zPOpADL4",
+  "_cMxraX_5RE"
+ ],
+ "quiet": [
+  {
+   "mac_w": null,
+   "load": 3.3994140625
+  },
+  {
+   "mac_w": null,
+   "load": 5.7099609375
+  },
+  {
+   "mac_w": null,
+   "load": 2.18701171875
+  }
+ ],
+ "players": {
+  "lite": {
+   "version": "0.4.0",
+   "size_mb": 229.1875,
+   "rounds": [
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 9.304952409532335,
+      "elsewhere_pct": 76.76276496086814
+     },
+     "cold_s": 3.98136390405125,
+     "warm_s": 0.47328082119929604,
+     "play": {
+      "cpu_pct": 6.248175089751042,
+      "cpu_w": 0.007870193907387666,
+      "memory_mb": 227.6588134765625,
+      "processes": 4,
+      "sensor_w": 11.544229125976562,
+      "elsewhere_pct": 106.16136234417188,
+      "width": 1920,
+      "height": 818,
+      "shown": null,
+      "codecs": null,
+      "quality": null,
+      "dropped": 0,
+      "advanced_s": 20.409881583999997
+     },
+     "paused": {
+      "cpu_pct": 0.24285505019165832,
+      "cpu_w": 8.719629334688924e-05,
+      "memory_mb": 193.2213134765625,
+      "processes": 4,
+      "sensor_w": 9.90478819066828,
+      "elsewhere_pct": 88.56241911944107
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.919663535224068,
+      "elsewhere_pct": 80.39564450735344
+     },
+     "cold_s": 1.6535035131964833,
+     "warm_s": 0.6561024255352095,
+     "play": {
+      "cpu_pct": 6.376121542082938,
+      "cpu_w": 0.007905601604975531,
+      "memory_mb": 220.97903442382812,
+      "processes": 4,
+      "sensor_w": 11.314756870269775,
+      "elsewhere_pct": 101.91846504291732,
+      "width": 1920,
+      "height": 804,
+      "shown": null,
+      "codecs": null,
+      "quality": null,
+      "dropped": 0,
+      "advanced_s": 20.460572376000002
+     },
+     "paused": {
+      "cpu_pct": 0.24688440368099285,
+      "cpu_w": 8.563413544397864e-05,
+      "memory_mb": 200.50244903564453,
+      "processes": 4,
+      "sensor_w": 9.688231814991344,
+      "elsewhere_pct": 88.72827766420808
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.566134770711264,
+      "elsewhere_pct": 80.32329213853225
+     },
+     "cold_s": 2.2323745163157582,
+     "warm_s": 1.105032137595117,
+     "play": {
+      "cpu_pct": 8.168401129238795,
+      "cpu_w": 0.00973118764869167,
+      "memory_mb": 334.35401153564453,
+      "processes": 4,
+      "sensor_w": 11.179850721359253,
+      "elsewhere_pct": 108.84710369647911,
+      "width": 1920,
+      "height": 804,
+      "shown": null,
+      "codecs": null,
+      "quality": null,
+      "dropped": 0,
+      "advanced_s": 20.451205125
+     },
+     "paused": {
+      "cpu_pct": 0.2451081499634135,
+      "cpu_w": 0.00015404323499214367,
+      "memory_mb": 297.72119903564453,
+      "processes": 4,
+      "sensor_w": 9.536059466275303,
+      "elsewhere_pct": 90.50423180886499
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.634453667534721,
+      "elsewhere_pct": 87.42696012507078
+     },
+     "cold_s": 1.445056478783954,
+     "warm_s": 1.288385274587199,
+     "play": {
+      "cpu_pct": 6.392090113653197,
+      "cpu_w": 0.008229248766186376,
+      "memory_mb": 224.97124481201172,
+      "processes": 4,
+      "sensor_w": 11.149915170669555,
+      "elsewhere_pct": 103.17535914366677,
+      "width": 1920,
+      "height": 804,
+      "shown": null,
+      "codecs": null,
+      "quality": null,
+      "dropped": 0,
+      "advanced_s": 20.433008917000002
+     },
+     "paused": {
+      "cpu_pct": 0.22773875963177562,
+      "cpu_w": 8.514982674666795e-05,
+      "memory_mb": 204.2525177001953,
+      "processes": 4,
+      "sensor_w": 9.312254558910023,
+      "elsewhere_pct": 86.64846211654398
+     }
+    }
+   ]
+  },
+  "chrome": {
+   "version": "159.0.8154.113",
+   "size_mb": 755.93359375,
+   "rounds": [
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.85215006934272,
+      "elsewhere_pct": 81.78878130278994
+     },
+     "cold_s": 2.4741530418395996,
+     "warm_s": 1.2368800640106201,
+     "click_s": 0.9037070274353027,
+     "play": {
+      "cpu_pct": 63.433791441647934,
+      "cpu_w": 0.29547668953621026,
+      "memory_mb": 901.2601776123047,
+      "processes": 24,
+      "sensor_w": 11.402410840988159,
+      "elsewhere_pct": 86.67145672097644,
+      "width": 2048,
+      "height": 872,
+      "shown": "996x424",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.467243999999997
+     },
+     "paused": {
+      "cpu_pct": 8.250188844734609,
+      "cpu_w": 0.03127371763976836,
+      "memory_mb": 859.9071960449219,
+      "processes": 17,
+      "sensor_w": 10.403397993607955,
+      "elsewhere_pct": 99.04046722849857
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.793331146240234,
+      "elsewhere_pct": 80.68928194447231
+     },
+     "cold_s": 2.353667974472046,
+     "warm_s": 1.4902098178863525,
+     "click_s": 0.3199896812438965,
+     "play": {
+      "cpu_pct": 61.38481292246312,
+      "cpu_w": 0.2721197706254547,
+      "memory_mb": 937.4794425964355,
+      "processes": 26,
+      "sensor_w": 11.588625526428222,
+      "elsewhere_pct": 94.47474247321409,
+      "width": 2048,
+      "height": 858,
+      "shown": "995x417",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.447635
+     },
+     "paused": {
+      "cpu_pct": 6.874267478758239,
+      "cpu_w": 0.033374889700719376,
+      "memory_mb": 888.5170974731445,
+      "processes": 18,
+      "sensor_w": 10.282183733853428,
+      "elsewhere_pct": 98.61348684990989
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.731469790140787,
+      "elsewhere_pct": 79.71568049170978
+     },
+     "cold_s": 2.327437162399292,
+     "warm_s": 1.2933096885681152,
+     "click_s": 0.3561439514160156,
+     "play": {
+      "cpu_pct": 65.01561978025421,
+      "cpu_w": 0.3536922347299093,
+      "memory_mb": 896.5628280639648,
+      "processes": 24,
+      "sensor_w": 11.463000965118407,
+      "elsewhere_pct": 85.29619958204711,
+      "width": 2048,
+      "height": 858,
+      "shown": "995x417",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.432698000000002
+     },
+     "paused": {
+      "cpu_pct": 7.1193053022596935,
+      "cpu_w": 0.03673749170020262,
+      "memory_mb": 843.4543228149414,
+      "processes": 18,
+      "sensor_w": 10.390433571555398,
+      "elsewhere_pct": 93.37809004590223
+     },
+     "problems": [
+      "first launch: no first picture within 45 s"
+     ]
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.52610895368788,
+      "elsewhere_pct": 82.37889023288241
+     },
+     "cold_s": 2.425067901611328,
+     "warm_s": 1.3373630046844482,
+     "click_s": 22.20339822769165,
+     "play": {
+      "cpu_pct": 61.0026220198848,
+      "cpu_w": 0.30526221669642256,
+      "memory_mb": 916.0399055480957,
+      "processes": 19,
+      "sensor_w": 11.695082664489746,
+      "elsewhere_pct": 90.11721939985563,
+      "width": 2048,
+      "height": 858,
+      "shown": "988x414",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.338635999999997
+     },
+     "paused": {
+      "cpu_pct": 3.4039847029809964,
+      "cpu_w": 0.004384595868519923,
+      "memory_mb": 919.1258316040039,
+      "processes": 17,
+      "sensor_w": 9.506347569552334,
+      "elsewhere_pct": 87.68191447002249
+     }
+    }
+   ]
+  },
+  "chrome-h264": {
+   "version": "159.0.8154.113",
+   "size_mb": 755.93359375,
+   "rounds": [
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 9.59454345703125,
+      "elsewhere_pct": 80.65122549061863
+     },
+     "cold_s": 2.5306553840637207,
+     "warm_s": 1.1160061359405518,
+     "click_s": 0.8721001148223877,
+     "play": {
+      "cpu_pct": 40.725082051170844,
+      "cpu_w": 0.14283925534935243,
+      "memory_mb": 877.1213150024414,
+      "processes": 26,
+      "sensor_w": 11.772077083587646,
+      "elsewhere_pct": 88.89022807756372,
+      "width": 1920,
+      "height": 818,
+      "shown": "988x421",
+      "codecs": "avc1.640028 (137) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.450723000000004
+     },
+     "paused": {
+      "cpu_pct": 9.814111179140344,
+      "cpu_w": 0.07548063640141167,
+      "memory_mb": 844.6576538085938,
+      "processes": 19,
+      "sensor_w": 10.814731337807395,
+      "elsewhere_pct": 90.82423773402401
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 9.17847474416097,
+      "elsewhere_pct": 84.28970327872925
+     },
+     "cold_s": 2.6800756454467773,
+     "warm_s": 1.3112022876739502,
+     "click_s": 0.588062047958374,
+     "play": {
+      "cpu_pct": 39.93632574007541,
+      "cpu_w": 0.1376890405627948,
+      "memory_mb": 869.1183853149414,
+      "processes": 26,
+      "sensor_w": 11.521869993209839,
+      "elsewhere_pct": 90.48021496157727,
+      "width": 1920,
+      "height": 804,
+      "shown": "996x417",
+      "codecs": "avc1.640028 (137) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.4332
+     },
+     "paused": {
+      "cpu_pct": 6.642599443861559,
+      "cpu_w": 0.02850652925689226,
+      "memory_mb": 835.7356185913086,
+      "processes": 19,
+      "sensor_w": 10.752666820179332,
+      "elsewhere_pct": 103.48265792520398
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.539370324876574,
+      "elsewhere_pct": 80.08254667763087
+     },
+     "cold_s": 2.3934450149536133,
+     "warm_s": 1.1876959800720215,
+     "click_s": 0.3833138942718506,
+     "play": {
+      "cpu_pct": 40.822204203586786,
+      "cpu_w": 0.1417308530722044,
+      "memory_mb": 876.0168914794922,
+      "processes": 25,
+      "sensor_w": 10.681768798828125,
+      "elsewhere_pct": 91.310453062297,
+      "width": 1920,
+      "height": 804,
+      "shown": "996x417",
+      "codecs": "avc1.640028 (137) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.499218
+     },
+     "paused": {
+      "cpu_pct": 7.897882708966472,
+      "cpu_w": 0.03783720930033487,
+      "memory_mb": 842.3137435913086,
+      "processes": 20,
+      "sensor_w": 10.232020118019797,
+      "elsewhere_pct": 96.23702801432843
+     },
+     "problems": [
+      "first launch: no first picture within 45 s"
+     ]
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.790298673841688,
+      "elsewhere_pct": 115.61121935511119
+     },
+     "cold_s": 2.171437978744507,
+     "warm_s": 1.9008150100708008,
+     "play": {
+      "cpu_pct": 42.67193235272587,
+      "cpu_w": 0.1489421395595518,
+      "memory_mb": 926.5710983276367,
+      "processes": 17,
+      "sensor_w": 10.854481077194214,
+      "elsewhere_pct": 90.8589024250821,
+      "width": 1920,
+      "height": 804,
+      "shown": "996x417",
+      "codecs": "avc1.640028 (137) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.404776
+     },
+     "paused": {
+      "cpu_pct": 3.479999524112803,
+      "cpu_w": 0.0048902266960182015,
+      "memory_mb": 798.4226608276367,
+      "processes": 17,
+      "sensor_w": 9.47994258187034,
+      "elsewhere_pct": 84.95326506375015
+     },
+     "problems": [
+      "click: no first picture within 45 s"
+     ]
+    }
+   ]
+  },
+  "firefox": {
+   "version": "143.0.4",
+   "size_mb": 442.72265625,
+   "rounds": [
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 9.225366062588161,
+      "elsewhere_pct": 92.20314972119871
+     },
+     "cold_s": 3.818173885345459,
+     "warm_s": 1.3462622165679932,
+     "play": {
+      "cpu_pct": 68.61866216089267,
+      "cpu_w": 0.43168234507619346,
+      "memory_mb": 1762.6712036132812,
+      "processes": 14,
+      "sensor_w": 13.219481801986694,
+      "elsewhere_pct": 86.30613912575488,
+      "width": 2048,
+      "height": 872,
+      "shown": "996x424",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.442207999999997
+     },
+     "paused": {
+      "cpu_pct": 14.621804572354986,
+      "cpu_w": 0.1898696334204805,
+      "memory_mb": 1660.780532836914,
+      "processes": 14,
+      "sensor_w": 11.079055439342152,
+      "elsewhere_pct": 72.68363431555689
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.904925452338325,
+      "elsewhere_pct": 83.27829710006117
+     },
+     "cold_s": 3.580521583557129,
+     "warm_s": 2.092573881149292,
+     "play": {
+      "cpu_pct": 68.69882118562253,
+      "cpu_w": 0.43535096136338297,
+      "memory_mb": 1720.5214157104492,
+      "processes": 14,
+      "sensor_w": 12.556308698654174,
+      "elsewhere_pct": 88.5671080817605,
+      "width": 2048,
+      "height": 858,
+      "shown": "995x417",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.431313
+     },
+     "paused": {
+      "cpu_pct": 13.513277481100017,
+      "cpu_w": 0.1582599723962036,
+      "memory_mb": 1617.982307434082,
+      "processes": 14,
+      "sensor_w": 10.168940630826084,
+      "elsewhere_pct": 72.85207508676427
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.851488325330946,
+      "elsewhere_pct": 90.11143299336663
+     },
+     "cold_s": 3.385143756866455,
+     "warm_s": 1.9327528476715088,
+     "play": {
+      "cpu_pct": 63.1043374816603,
+      "cpu_w": 0.2626171662110651,
+      "memory_mb": 1538.856185913086,
+      "processes": 14,
+      "sensor_w": 11.662955379486084,
+      "elsewhere_pct": 87.4881845001839,
+      "width": 2048,
+      "height": 858,
+      "shown": "995x417",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.463187
+     },
+     "paused": {
+      "cpu_pct": 11.033682257964145,
+      "cpu_w": 0.1025698980250707,
+      "memory_mb": 1442.9498672485352,
+      "processes": 14,
+      "sensor_w": 10.08932096307928,
+      "elsewhere_pct": 84.26151934018802
+     },
+     "problems": [
+      "first launch: no first picture within 45 s"
+     ]
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.617618878682455,
+      "elsewhere_pct": 91.97204661783216
+     },
+     "cold_s": 3.5899269580841064,
+     "warm_s": 1.260378122329712,
+     "play": {
+      "cpu_pct": 68.4638896528499,
+      "cpu_w": 0.4352300212723649,
+      "memory_mb": 1591.9980239868164,
+      "processes": 14,
+      "sensor_w": 12.351435947418214,
+      "elsewhere_pct": 86.66639478127229,
+      "width": 2048,
+      "height": 858,
+      "shown": "995x417",
+      "codecs": "av01.0.08M.08 (400) / opus (251)",
+      "quality": "hd1080",
+      "dropped": 0,
+      "advanced_s": 20.377145999999996
+     },
+     "paused": {
+      "cpu_pct": 7.86104214691005,
+      "cpu_w": 0.034127347286580095,
+      "memory_mb": 1480.2636032104492,
+      "processes": 14,
+      "sensor_w": 9.716599984602494,
+      "elsewhere_pct": 88.14292612944587
+     }
+    }
+   ]
+  },
+  "freetube": {
+   "version": "0.26.1",
+   "size_mb": 311.9140625,
+   "rounds": [
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 9.238956027560764,
+      "elsewhere_pct": 73.5154624317587
+     },
+     "cold_s": 4.661649942398071,
+     "warm_s": 1.7524690628051758,
+     "play": {
+      "cpu_pct": 25.21253192187064,
+      "cpu_w": 0.05895686011319239,
+      "memory_mb": 378.53278732299805,
+      "processes": 11,
+      "sensor_w": 10.470430517196656,
+      "elsewhere_pct": 104.30668821674462,
+      "width": 1920,
+      "height": 818,
+      "shown": "1064x453",
+      "codecs": "",
+      "quality": "",
+      "dropped": 0,
+      "advanced_s": 20.438596999999998
+     },
+     "paused": {
+      "cpu_pct": 3.5557513655978688,
+      "cpu_w": 0.009690512116000048,
+      "memory_mb": 363.30625915527344,
+      "processes": 11,
+      "sensor_w": 9.790299849076705,
+      "elsewhere_pct": 82.29633586315657
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.783757633633083,
+      "elsewhere_pct": 77.18242325909628
+     },
+     "cold_s": 4.998471021652222,
+     "warm_s": 2.1268908977508545,
+     "play": {
+      "cpu_pct": 24.185162327319855,
+      "cpu_w": 0.04340270331633879,
+      "memory_mb": 412.07971954345703,
+      "processes": 11,
+      "sensor_w": 10.158259868621826,
+      "elsewhere_pct": 91.39195005359447,
+      "width": 1920,
+      "height": 804,
+      "shown": "1064x446",
+      "codecs": "",
+      "quality": "",
+      "dropped": 0,
+      "advanced_s": 20.4312
+     },
+     "paused": {
+      "cpu_pct": 2.126288013869747,
+      "cpu_w": 0.0006167287353929933,
+      "memory_mb": 374.1657257080078,
+      "processes": 11,
+      "sensor_w": 9.5691425150091,
+      "elsewhere_pct": 85.28472612642236
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.776024288601345,
+      "elsewhere_pct": 79.61985962169656
+     },
+     "cold_s": 4.064596176147461,
+     "warm_s": 1.9603972434997559,
+     "play": {
+      "cpu_pct": 26.17051863796921,
+      "cpu_w": 0.05026119754590055,
+      "memory_mb": 358.8064880371094,
+      "processes": 11,
+      "sensor_w": 9.698976755142212,
+      "elsewhere_pct": 88.4626184130931,
+      "width": 1920,
+      "height": 804,
+      "shown": "1064x446",
+      "codecs": "",
+      "quality": "",
+      "dropped": 0,
+      "advanced_s": 20.418482
+     },
+     "paused": {
+      "cpu_pct": 2.0552752951614437,
+      "cpu_w": 0.0005760724454072989,
+      "memory_mb": 357.3533630371094,
+      "processes": 11,
+      "sensor_w": 9.268600030378861,
+      "elsewhere_pct": 83.25957878552552
+     }
+    },
+    {
+     "before": {
+      "cpu_pct": 0.0,
+      "cpu_w": 0.0,
+      "memory_mb": 0.0,
+      "processes": 0,
+      "sensor_w": 8.605959786309135,
+      "elsewhere_pct": 81.23334478139319
+     },
+     "cold_s": 3.5150279998779297,
+     "warm_s": 1.6148509979248047,
+     "play": {
+      "cpu_pct": 25.165731518246652,
+      "cpu_w": 0.0442614803914739,
+      "memory_mb": 410.970458984375,
+      "processes": 11,
+      "sensor_w": 9.94361662864685,
+      "elsewhere_pct": 86.4109810686549,
+      "width": 1920,
+      "height": 804,
+      "shown": "1064x446",
+      "codecs": "",
+      "quality": "",
+      "dropped": 0,
+      "advanced_s": 20.427125999999998
+     },
+     "paused": {
+      "cpu_pct": 2.0408167758127385,
+      "cpu_w": 0.0007044046615095626,
+      "memory_mb": 360.4313735961914,
+      "processes": 11,
+      "sensor_w": 9.680977908047764,
+      "elsewhere_pct": 101.3308274491675
+     }
+    }
+   ]
+  }
+ }
+}

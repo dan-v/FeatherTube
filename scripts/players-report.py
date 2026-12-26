@@ -5,7 +5,17 @@
 """
 import json, pathlib, statistics, sys
 
-NAMES = {"lite": "FeatherTube", "brave": "Brave", "chrome": "Chrome", "firefox": "Firefox", "freetube": "FreeTube"}
+NAMES = {"lite": "FeatherTube", "brave": "Brave", "chrome": "Chrome", "chrome-h264": "Chrome, H.264", "safari": "Safari", "firefox": "Firefox", "freetube": "FreeTube"}
+
+
+def above(round_, part, read):
+    """What the Mac used with this player beyond what it used just before it: with whatever macOS does for the player counted too."""
+    if part not in round_ or "before" not in round_:
+        return None
+    now, before = read(round_[part]), read(round_["before"])
+    return None if now is None or before is None else now - before
+
+
 ROWS = [("Start the player and see the video", "s", 1, lambda r: r.get("cold_s")),
         ("Open another video by its address", "s", 1, lambda r: r.get("warm_s")),
         ("Click a video in a loaded page", "s", 1, lambda r: r.get("click_s")),
@@ -14,6 +24,9 @@ ROWS = [("Start the player and see the video", "s", 1, lambda r: r.get("cold_s")
         ("CPU power while playing", "mW", 0, lambda r: r["play"]["cpu_w"] * 1000 if "play" in r else None),
         ("CPU paused, % of one core", "", 1, lambda r: r.get("paused", {}).get("cpu_pct")),
         ("The whole Mac's power while playing", "W", 1, lambda r: r.get("play", {}).get("mac_w")),
+        ("The whole Mac's power above idle, playing", "W", 1, lambda r: above(r, "play", lambda m: m.get("sensor_w"))),
+        ("The whole Mac's CPU above idle, playing", "", 0, lambda r: above(r, "play", lambda m: m["elsewhere_pct"] + m["cpu_pct"])),
+        ("The whole Mac's power above idle, paused", "W", 1, lambda r: above(r, "paused", lambda m: m.get("sensor_w"))),
         ("Frames dropped", "", 0, lambda r: r.get("play", {}).get("dropped")),
         ("Processes", "", 0, lambda r: r.get("play", {}).get("processes"))]
 
