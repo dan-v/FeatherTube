@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """The same YouTube videos in this app and in other players, measured the same way from outside.
 
-  scripts/yt bench players                       every player found on this Mac, 2 short rounds in shuffled order: a quarter of an hour
+  scripts/yt bench players                       every player found on this Mac, 2 short rounds in shuffled order: about two minutes a player and round
   scripts/yt bench players --long                4 rounds with over two minutes of playback each, which the Mac's own power reading
                                                  needs: about two hours
-  scripts/yt bench players --only lite,brave     some of them (lite, brave, chrome, firefox, freetube)
+  scripts/yt bench players --only lite,brave     some of them (lite, brave, chrome, chrome-h264, firefox, safari, freetube)
   scripts/yt bench players --rounds N --play S   rounds, and seconds of playback measured in each
   scripts/yt bench players --freetube PATH       FreeTube.app, wherever it is; it's never installed
+  scripts/yt bench players --trial               doesn't wait for a quiet Mac, to try the script itself
 
 What each round does with each player, signed out, in a new profile that has been opened on YouTube once and closed again, so
 nobody is measured doing its first-run chores or with empty caches:
@@ -14,6 +15,7 @@ nobody is measured doing its first-run chores or with empty caches:
   warm    open another video by its address while it runs: seconds from asking to its first picture
   click   (youtube.com) click that video in a page already loaded, which spares the browser a page load
   play    1080p for a while: CPU, energy and memory of all its processes, the whole Mac's power, dropped frames
+  before  the Mac without a player, just before each one: its power and CPU then are what the player's are read against
   paused  the same, paused
 The first picture is the first frame of the video itself, not an advertisement or a thumbnail: requestVideoFrameCallback in a
 browser, AVPlayerLayer.isReadyForDisplay in the app. Memory is the footprint Activity Monitor shows. A player's processes are the
@@ -23,7 +25,7 @@ and covers what no process is charged for: the screen, the GPU, the window serve
 It takes over the screen: each player's window has to be in front for its frames to be drawn. Leave the Mac alone, plugged in, with
 nothing else busy; it says so in the results if that wasn't so. Results: .build/players/results.json, every sample included.
 """
-import argparse, base64, ctypes, json, os, pathlib, plistlib, random, re, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, urllib.request
+import argparse, base64, ctypes, json, os, pathlib, plistlib, random, re, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / ".build/players"
@@ -92,6 +94,32 @@ def mac_power():
         return None
 
 
+class PowerSensor:
+    """The whole Mac's power in watts from its own sensor (SMC key PSTR, about once a second), or None."""
+    def __init__(self):
+        kit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
+        kit.IOServiceMatching.restype = ctypes.c_void_p
+        kit.IOServiceGetMatchingService.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        self.call = kit.IOConnectCallStructMethod
+        self.call.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t)]
+        self.link = ctypes.c_uint32()
+        service = kit.IOServiceGetMatchingService(0, kit.IOServiceMatching(b"AppleSMC"))
+        self.works = kit.IOServiceOpen(service, ctypes.c_uint32.in_dll(system, "mach_task_self_").value, 0, ctypes.byref(self.link)) == 0
+
+    def watts(self):
+        if not self.works:
+            return None
+        ask, answer, size = bytearray(80), (ctypes.c_uint8 * 80)(), ctypes.c_size_t(80)
+        struct.pack_into("<I", ask, 0, int.from_bytes(b"PSTR", "big"))
+        struct.pack_into("<I", ask, 28, 4)
+        ask[42] = 5   # read a key
+        failed = self.call(self.link, 2, bytes(ask), 80, answer, ctypes.byref(size))
+        return None if failed or answer[40] else struct.unpack_from("<f", bytes(answer), 48)[0]
+
+
+sensor = PowerSensor()
+
+
 def busy_seconds():
     """Processor time the whole Mac has spent working, in core-seconds since it started."""
     ticks, count = (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)   # user, system, idle, nice, in hundredths
@@ -101,11 +129,16 @@ def busy_seconds():
 
 system.mach_host_self.restype = ctypes.c_uint32
 host = system.mach_host_self()
-QUIET = 60   # per cent of one core that may be busy, of all the Mac's, before a start is timed
+QUIET = 120   # the desktop at rest takes 70 to 100; per cent of one core that may be busy, of all the Mac's, before a start is timed
+
+
+TRIAL = False   # --trial: doesn't wait for a quiet Mac
 
 
 def quiet_moment(limit=300):
     """Waits for whatever else is working on this Mac to pause: a build beside it would slow any player's start."""
+    if TRIAL:
+        return
     waited = time.time()
     while time.time() - waited < limit:
         before = busy_seconds()
@@ -117,7 +150,7 @@ def quiet_moment(limit=300):
 
 def measure(main, seconds):
     """CPU, energy and memory of `main` and everything it's responsible for, and the Mac's power, over `seconds`."""
-    last, cpu, energy, footprints, power, began = {}, 0, 0, [], [mac_power()], time.time()
+    last, cpu, energy, footprints, power, watts, began = {}, 0, 0, [], [mac_power()], [], time.time()
     busy = busy_seconds()
     while True:
         total = 0
@@ -132,6 +165,8 @@ def measure(main, seconds):
                 energy += now.energy - before.energy
             last[pid] = now
         footprints.append(total)
+        if (now_w := sensor.watts()) is not None:
+            watts.append(now_w)
         if (told := mac_power()) != power[-1]:
             power.append(told)
         if time.time() - began >= seconds:
@@ -141,6 +176,8 @@ def measure(main, seconds):
     result = {"cpu_pct": cpu * timebase.numer / timebase.denom / 1e9 / elapsed * 100, "cpu_w": energy / 1e9 / elapsed,
               "memory_mb": statistics.median(footprints) / 2 ** 20, "processes": len(last)}
     # What everything else used meanwhile, the window server included: far above the other samples, something else was working.
+    if watts:
+        result["sensor_w"] = statistics.mean(watts)
     result["elsewhere_pct"] = (busy_seconds() - busy) / elapsed * 100 - result["cpu_pct"]
     # The controller adds to its sums about once a minute, so only what lies between two of its additions is this player's alone.
     if len(power) > 2 and power[-1][1] > power[1][1]:
@@ -269,7 +306,7 @@ class Browser:
         """In a page of search results that has long settled."""
         self.navigate(f"https://www.youtube.com/results?search_query=%22{video}%22")
         find = f"""(() => {{ const link = [...document.querySelectorAll('a[href*="{video}"]')].find(a => a.getBoundingClientRect().height > 40);
-            if (!link) return null; const box = link.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] }})()"""
+            if (!link) return null; link.scrollIntoView({{ block: 'center' }}); const box = link.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] }})()"""
         wait_for(lambda: self.evaluate(find), 30, "search result", step=0.2)
         time.sleep(5)
         x, y = self.evaluate(find)
@@ -293,6 +330,96 @@ class Browser:
 
     def forget(self):
         shutil.rmtree(self.profile, ignore_errors=True)
+
+
+# YouTube sends a browser AV1 or VP9 unless it says it can't play them. FeatherTube plays H.264 at 1080p on this Mac's chip.
+ONLY_H264 = """(() => { const other = type => /av01|vp0?9|vp8/i.test(type || '');
+  for (const kind of [window.MediaSource, window.ManagedMediaSource]) if (kind) { const asked = kind.isTypeSupported.bind(kind); kind.isTypeSupported = type => !other(type) && asked(type) }
+  const can = HTMLMediaElement.prototype.canPlayType; HTMLMediaElement.prototype.canPlayType = function (type) { return other(type) ? '' : can.call(this, type) };
+  const info = navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+  if (info) navigator.mediaCapabilities.decodingInfo = async about => other(about.video && about.video.contentType) ? { supported: false, smooth: false, powerEfficient: false } : info(about) })();"""
+
+
+class BrowserH264(Browser):
+    """The same browser given the codec FeatherTube plays, to tell the codec's part of a difference from the app's."""
+    def connect(self):
+        super().connect()
+        self.page.call("Page.addScriptToEvaluateOnNewDocument", source=ONLY_H264)
+
+
+class Safari:
+    """In the clean, private window of `safaridriver`: none of the person's history, sign-ins or extensions.
+    Needs Settings > Developer > Allow remote automation. WebDriver can't put a script ahead of a page, so it goes in right after."""
+    name, clicks, app = "safari", False, pathlib.Path("/Applications/Safari.app")
+
+    def prepare(self):
+        pass
+
+    def size_mb(self):
+        return 0   # part of macOS
+
+    def version(self):
+        return plistlib.loads((self.app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+
+    def ask(self, method, path, body=None):
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method=method, headers={"Content-Type": "application/json"},
+                                         data=json.dumps(body).encode() if body is not None else None)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return json.load(answer)["value"]
+        except urllib.error.HTTPError as failed:
+            raise Failed(json.load(failed)["value"]["message"])
+
+    def launch(self):
+        if subprocess.run(["pgrep", "-x", "Safari"], capture_output=True).stdout:
+            raise Failed("Safari is open; it's the person's, so it's left alone")
+        self.port = free_port()
+        self.driver = subprocess.Popen(["safaridriver", "-p", str(self.port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def up():
+            try:
+                return self.ask("GET", "/status")
+            except OSError:
+                return None
+        wait_for(up, 10, "safaridriver")
+        began = time.time()
+        self.id = self.ask("POST", "/session", {"capabilities": {"alwaysMatch": {"browserName": "safari", "pageLoadStrategy": "none"}}})["sessionId"]
+        self.main = wait_for(lambda: next(iter(int(p) for p in subprocess.run(["pgrep", "-x", "Safari"], capture_output=True, text=True).stdout.split()), None), 5, "Safari")
+        self.ask("POST", f"/session/{self.id}/window/rect", {"x": 20, "y": 40, "width": SIZE[0], "height": SIZE[1]})
+        return began
+
+    def evaluate(self, script):
+        return self.ask("POST", f"/session/{self.id}/execute/sync", {"script": f"return {script}", "args": []})
+
+    def open(self, video):
+        asked = time.time()
+        self.ask("POST", f"/session/{self.id}/url", {"url": address(video)})
+
+        def seen():
+            return self.evaluate(f"(location.href.includes('{video}') && ({WATCH}, window.__seen || {{}})['{video}'])")
+        return wait_for(seen, 45, "first picture")["at"] - asked
+
+    def settle(self):
+        self.evaluate(f"document.getElementById('movie_player')?.setPlaybackQualityRange?.('hd{HEIGHT}', 'hd{HEIGHT}')")
+        self.evaluate(f"{VIDEO}.muted = true")
+
+    def stats(self):
+        return self.evaluate(STATS) or {}
+
+    def pause(self):
+        self.evaluate(f"{VIDEO}.pause()")
+
+    def quit(self):
+        if hasattr(self, "id"):
+            try:
+                self.ask("DELETE", f"/session/{self.id}")
+            except (Failed, OSError):
+                pass
+        if getattr(self, "main", None):
+            end(self.main)
+        self.driver.terminate()
+
+    def forget(self):
+        pass
 
 
 class Firefox(Browser):
@@ -357,6 +484,8 @@ class Lite:
 
     def prepare(self):
         self.home = pathlib.Path(tempfile.mkdtemp(prefix="lite-", dir=OUT))
+        # 40 channels and 300 videos with real pictures behind the player, as a person would have: an empty window would be lighter.
+        subprocess.run([sys.executable, str(ROOT / "scripts/made-up-home.py"), str(self.home)], check=True, stdout=subprocess.DEVNULL)
 
     def size_mb(self):
         return folder_mb(self.app)
@@ -457,8 +586,8 @@ def one_round(player, videos, play):
     result, problems = {}, []
     first, second, third, before = videos
     player.prepare()
-    player.launch()
     try:
+        player.launch()
         player.open(before)
         time.sleep(5)
     except Failed as failed:
@@ -467,6 +596,7 @@ def one_round(player, videos, play):
         player.quit()
     time.sleep(3)
     quiet_moment()
+    result["before"] = measure(0, 8)   # the Mac without a player, just before: what its power and total CPU are read against
     began = player.launch()
     try:
         ready = time.time() - began
@@ -503,6 +633,7 @@ def one_round(player, videos, play):
 def chosen(only, freetube, build):
     """The players asked for, or else every one on this Mac. The development app is one once it's built."""
     wanted = [Lite(), Browser("brave", "/Applications/Brave Browser.app"), Browser("chrome", "/Applications/Google Chrome.app"),
+              BrowserH264("chrome-h264", "/Applications/Google Chrome.app"), Safari(),
               Firefox("firefox", "/Applications/Firefox.app")]
     if freetube:
         wanted.append(FreeTube("freetube", freetube))
@@ -526,9 +657,12 @@ def main():
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--play", type=int)
     parser.add_argument("--freetube")
+    parser.add_argument("--trial", action="store_true", help="don't wait for a quiet Mac; the numbers mean nothing")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--long", action="store_true")
     options = parser.parse_args()
+    global TRIAL
+    TRIAL = options.trial
     options.rounds = options.rounds or (4 if options.long else 2)
     options.play = options.play or (130 if options.long else 20)
     OUT.mkdir(parents=True, exist_ok=True)
