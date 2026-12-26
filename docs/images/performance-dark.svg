@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="896" height="152" viewBox="0 0 896 152" role="img" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Inter,Helvetica,Arial,sans-serif" font-size="13">
+<text x="0" y="15" font-size="15" font-weight="600" fill="#f0f6fc">Memory while playing</text>
+<path d="M88.5 30V150" stroke="#3d444d"/>
+<text x="0" y="52" fill="#f0f6fc" font-weight="600">FeatherTube</text><path d="M89 41h13.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H89z" fill="#f5222d"/><text x="114.2" y="52" fill="#f0f6fc" font-weight="600">226 MB</text>
+<text x="0" y="80" fill="#9198a1">FreeTube</text><path d="M89 69h26.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H89z" fill="#4d5661"/><text x="127.1" y="80" fill="#9198a1">395 MB</text>
+<text x="0" y="108" fill="#9198a1">Chrome</text><path d="M89 97h65.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H89z" fill="#4d5661"/><text x="166.2" y="108" fill="#9198a1">909 MB</text>
+<text x="0" y="136" fill="#9198a1">Firefox</text><path d="M89 125h122.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H89z" fill="#4d5661"/><text x="223.0" y="136" fill="#9198a1">1,656 MB</text>
+<text x="312" y="15" font-size="15" font-weight="600" fill="#f0f6fc">Processor while playing</text>
+<path d="M400.5 30V150" stroke="#3d444d"/>
+<text x="312" y="52" fill="#f0f6fc" font-weight="600">FeatherTube</text><path d="M401 41h53.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H401z" fill="#f5222d"/><text x="466.6" y="52" fill="#f0f6fc" font-weight="600">32%</text>
+<text x="312" y="80" fill="#9198a1">FreeTube</text><path d="M401 69h62.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H401z" fill="#4d5661"/><text x="475.6" y="80" fill="#9198a1">37%</text>
+<text x="312" y="108" fill="#9198a1">Chrome</text><path d="M401 97h122.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H401z" fill="#4d5661"/><text x="535.0" y="108" fill="#9198a1">70%</text>
+<text x="312" y="136" fill="#9198a1">Firefox</text><path d="M401 125h109.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H401z" fill="#4d5661"/><text x="522.4" y="136" fill="#9198a1">63%</text>
+<text x="624" y="15" font-size="15" font-weight="600" fill="#f0f6fc">Launch to first picture</text>
+<path d="M712.5 30V150" stroke="#3d444d"/>
+<text x="624" y="52" fill="#f0f6fc" font-weight="600">FeatherTube</text><path d="M713 41h50.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H713z" fill="#f5222d"/><text x="775.4" y="52" fill="#f0f6fc" font-weight="600">1.9 s</text>
+<text x="624" y="80" fill="#9198a1">FreeTube</text><path d="M713 69h122.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H713z" fill="#4d5661"/><text x="847.0" y="80" fill="#9198a1">4.4 s</text>
+<text x="624" y="108" fill="#9198a1">Chrome</text><path d="M713 97h64.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H713z" fill="#4d5661"/><text x="789.7" y="108" fill="#9198a1">2.4 s</text>
+<text x="624" y="136" fill="#9198a1">Firefox</text><path d="M713 125h99.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H713z" fill="#4d5661"/><text x="824.1" y="136" fill="#9198a1">3.6 s</text>
+</svg>
